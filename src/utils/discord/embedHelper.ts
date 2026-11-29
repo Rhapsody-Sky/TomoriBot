@@ -1,3 +1,4 @@
+import { appendDashboardSetupLink } from "@/web/dashboard/setupLinks";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -55,6 +56,19 @@ function truncateFieldValue(value: string): string {
     return value;
   }
   return `${value.substring(0, MAX_FIELD_VALUE_LENGTH - 3)}...`;
+}
+
+export function addSetupLinkToEmbedOptions(
+  locale: string,
+  options: StandardEmbedOptions,
+  guildId: string | null | undefined,
+): StandardEmbedOptions {
+  const key =
+    options.descriptionKey ?? (options.description ? options.titleKey.replace(/_title$/, "_description") : null);
+  if (!key) return options;
+  const description = options.description ?? localizer(locale, key, options.descriptionVars);
+  const linked = appendDashboardSetupLink(locale, description, key, guildId);
+  return description === linked ? options : { ...options, description: linked };
 }
 
 export function createStandardEmbed(locale: string, options: StandardEmbedOptions): EmbedBuilder {
@@ -187,7 +201,10 @@ export async function sendStandardEmbed(
   options: StandardEmbedOptions,
   webhookContext?: WebhookEmbedContext,
 ): Promise<void> {
-  const embed = createStandardEmbed(locale, options);
+  const embed = createStandardEmbed(
+    locale,
+    addSetupLinkToEmbedOptions(locale, options, "guildId" in channel ? channel.guildId : null),
+  );
   const modalButtons = prepareEmbedModalButtons(locale, options, "Error");
   const { disabledRow: disabledModalRow, components } = modalButtons;
   let sentMessage: Message | undefined;

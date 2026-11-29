@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import { computePersonaNudgeFingerprint } from "@/modules/natural-nudges/db/types";
 import {
   ButtonStyle,
@@ -450,9 +451,9 @@ export function buildNudgeStudioPayload(input: NudgeStudioRenderInput): {
   };
 }
 
-export function buildNudgeStudioTerminalPayload(locale: string, key: string) {
+export function buildNudgeStudioTerminalPayload(locale: string, key: string, guildId?: string | null) {
   return {
-    components: [buildPanelContainer([text(localizer(locale, key))])],
+    components: [buildPanelContainer([text(localizedDashboardSetupNotice(locale, key, guildId))])],
     flags: MessageFlags.IsComponentsV2 as const,
   };
 }

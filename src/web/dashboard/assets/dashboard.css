@@ -1001,3 +1001,44 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
 #tool-phrase-panel .item p {
   overflow-wrap: anywhere;
 }
+
+[data-setup-entry] {
+  max-inline-size: 38rem;
+  min-block-size: 100dvh;
+  padding: var(--space-8) var(--space-4);
+  align-content: safe center;
+  gap: var(--space-6);
+}
+
+[data-setup-entry] > header {
+  padding-inline: var(--pad);
+}
+
+[data-setup-introduction] {
+  gap: var(--space-2);
+}
+
+#setup-wizard fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#setup-wizard details[open] > .stack {
+  margin-block-start: var(--space-4);
+}
+
+[data-setup-review] {
+  margin-block: 0;
+}
+
+[data-setup-review] .item {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+[data-setup-review] dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}

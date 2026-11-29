@@ -10,6 +10,7 @@ import type {
 export interface DiscordOAuthUser {
   id: string;
   username: string;
+  locale?: string;
   global_name?: string | null;
   avatar?: string | null;
 }

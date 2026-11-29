@@ -98,6 +98,17 @@ import type {
 import { renderDashboardHtml } from "./ui";
 import { DashboardSiteService, cleanSiteHtml, siteCopy, siteInterfaceCopy } from "./siteService";
 import { escapeToBuffer } from "hono/utils/html";
+import { getCachedBlacklistStatusOrThrow } from "@/utils/cache/userCache";
+import { readSetupHealth } from "@/utils/discord/interactions/setupRoutes";
+import {
+  DASHBOARD_SETUP_API,
+  DASHBOARD_SETUP_PATH,
+  parseSetupTarget,
+  setupQuery,
+  type SetupTarget,
+} from "./setupLinks";
+import { finishDashboardSetup, initialSetup, loadDashboardSetupOptions, setupDestination } from "./setupService";
+import { renderDashboardSetup, renderDashboardSetupNotice } from "./setupUi";
 
 const BASE_PATH = "/settings";
 const LOGIT_BIAS_IMPORT_BYTES = 2 * 1024 * 1024;
@@ -160,6 +171,7 @@ const dashboardAssets = {
   "quill.js": { path: "node_modules/quill/dist/quill.js", contentType: "application/javascript; charset=utf-8" },
   "quill.core.css": { path: "node_modules/quill/dist/quill.core.css", contentType: "text/css; charset=utf-8" },
   "site.js": { path: "src/web/dashboard/assets/site.js", contentType: "application/javascript; charset=utf-8" },
+  "setup.js": { path: "src/web/dashboard/assets/setup.js", contentType: "application/javascript; charset=utf-8" },
   "ui-kit.css": { path: "src/web/dashboard/assets/ui-kit.css", contentType: "text/css; charset=utf-8" },
   "dashboard.css": { path: "src/web/dashboard/assets/dashboard.css", contentType: "text/css; charset=utf-8" },
   "controls.css": { path: "src/web/dashboard/assets/controls.css", contentType: "text/css; charset=utf-8" },
@@ -611,6 +623,140 @@ export function createDashboardApp(client: Client) {
 
   app.get("/", (context) => context.redirect(BASE_PATH));
   app.get(BASE_PATH, (context) => context.html(renderDashboardHtml()));
+
+  const requireSetupContext = async (
+    context: Context,
+    session: DashboardSession,
+    target: SetupTarget,
+    locale: string,
+  ) => {
+    const workspaceKey = target.guildId ?? session.user.id;
+    const needsManage = target.kind === "server" || target.kind === "provider";
+    let guild: Guild | null = null;
+    let name = localizer(
+      locale,
+      target.kind === "personal" ? "general.dashboard.setup_account" : "general.dashboard.direct_messages",
+    );
+    if (target.guildId) {
+      const shared = await assertGuildAccess(session, client, target.guildId, core);
+      guild = client.guilds.cache.get(target.guildId) ?? null;
+      const member = shared && guild && (await fetchDashboardGuildMember(guild, session.user.id));
+      if (
+        !shared ||
+        shared.isDirectMessage ||
+        !member ||
+        (needsManage && !member.permissions.has(PermissionFlagsBits.ManageGuild))
+      )
+        throw new DashboardServiceError(
+          "setup_forbidden",
+          403,
+          localizer(
+            locale,
+            needsManage ? "commands.setup.wizard.permission_denied" : "general.dashboard.setup_forbidden",
+          ),
+        );
+      if (await getCachedBlacklistStatusOrThrow(workspaceKey, session.user.id))
+        throw new DashboardServiceError(
+          "setup_forbidden",
+          403,
+          localizer(locale, "general.errors.blacklisted_description"),
+        );
+      name = shared.name;
+    }
+    const actorResult = await requireActor(context, core, sessions, config);
+    if (actorResult instanceof Response)
+      throw new DashboardServiceError(
+        "setup_unavailable",
+        503,
+        localizer(locale, "general.dashboard.setup_unavailable"),
+      );
+    const snapshot = initialSetup(target) ? null : await core.loadGuildSnapshot(workspaceKey);
+    return {
+      target,
+      guild,
+      workspaceKey,
+      name,
+      locale: resolveSupportedLocale(actorResult.actor.user.language_pref),
+      actor: actorResult.actor,
+      snapshot,
+    };
+  };
+
+  app.get(DASHBOARD_SETUP_PATH, async (context) => {
+    context.header("Cache-Control", "private, no-store");
+    const target = parseSetupTarget(new URL(context.req.url).searchParams);
+    if (!target) return context.notFound();
+    const query = setupQuery(target);
+    const session = getSession(context, config, sessions);
+    if (!session) {
+      const params = new URLSearchParams({ setup: query });
+      return context.html(
+        renderDashboardSetupNotice(
+          "en-US",
+          target,
+          localizer("en-US", "general.dashboard.setup_sign_in"),
+          `${BASE_PATH}/login?${params}`,
+        ),
+      );
+    }
+    const locale = resolveSupportedLocale(session.user.locale ?? "en-US");
+    try {
+      const setup = await requireSetupContext(context, session, target, locale);
+      if (initialSetup(target)) {
+        const health = await readSetupHealth(setup.workspaceKey);
+        if (health === "already-setup") return context.redirect(setupDestination(target, setup.workspaceKey, true));
+        if (health === "broken")
+          return context.html(
+            renderDashboardSetupNotice(
+              setup.locale,
+              target,
+              localizer(setup.locale, "general.dashboard.setup_unavailable"),
+            ),
+            409,
+          );
+      }
+      if (target.kind === "provider" && !setup.snapshot) {
+        const firstSetup: SetupTarget = target.guildId ? { kind: "server", guildId: target.guildId } : { kind: "dm" };
+        return context.redirect(`${DASHBOARD_SETUP_PATH}?${setupQuery(firstSetup)}`);
+      }
+      const options = await loadDashboardSetupOptions(setup);
+      return context.html(renderDashboardSetup(setup.locale, target, options, session.csrfToken, query));
+    } catch (error) {
+      if (!(error instanceof DashboardServiceError)) log.error("Dashboard setup could not be opened", error);
+      const message =
+        error instanceof DashboardServiceError
+          ? error.message
+          : localizer(locale, "general.dashboard.setup_unavailable");
+      return context.html(
+        renderDashboardSetupNotice(locale, target, message),
+        error instanceof DashboardServiceError ? error.status : 500,
+      );
+    }
+  });
+
+  app.post(DASHBOARD_SETUP_API, bodyLimit({ maxSize: 16_384 }), async (context) => {
+    context.header("Cache-Control", "private, no-store");
+    const session = getSession(context, config, sessions);
+    const target = parseSetupTarget(new URL(context.req.url).searchParams);
+    if (!target) return context.notFound();
+    if (!session) return jsonError(context, new DashboardServiceError("auth_required", 401, "Sign in required."));
+    const csrfError = requireMutationCsrf(context, session);
+    if (csrfError) return csrfError;
+    const locale = resolveSupportedLocale(session.user.locale ?? "en-US");
+    try {
+      const setup = await requireSetupContext(context, session, target, locale);
+      const redirect = await finishDashboardSetup(setup, core, await context.req.json().catch(() => null));
+      if (initialSetup(target)) session.guildCache = undefined;
+      return context.json({ redirect });
+    } catch (error) {
+      if (error instanceof DashboardServiceError) return jsonError(context, error);
+      log.error("Dashboard setup mutation failed", undefined, {
+        metadata: { kind: target.kind, error: error instanceof Error ? error.name : "unknown" },
+      });
+      return jsonError(context, localizer(locale, "general.dashboard.setup_failed"));
+    }
+  });
+
   app.get(`${BASE_PATH}/api/site`, async (context) => {
     context.header("Cache-Control", "no-store");
     const entries = await site.list();
@@ -703,6 +849,7 @@ export function createDashboardApp(client: Client) {
     context.header(
       "Cache-Control",
       assetName === "controls.js" ||
+        assetName === "setup.js" ||
         assetName === "site.js" ||
         assetName === "ui-kit.css" ||
         assetName === "dashboard.css" ||
@@ -727,7 +874,14 @@ export function createDashboardApp(client: Client) {
       return context.html(renderOAuthError("unconfigured"), 503);
     }
     const state = randomToken();
-    setSignedCookie(context, config, OAUTH_STATE_COOKIE, state, OAUTH_STATE_TTL_SECONDS);
+    const target = parseSetupTarget(new URLSearchParams(context.req.query("setup")));
+    setSignedCookie(
+      context,
+      config,
+      OAUTH_STATE_COOKIE,
+      target ? `${state}|${setupQuery(target)}` : state,
+      OAUTH_STATE_TTL_SECONDS,
+    );
     const params = new URLSearchParams({
       client_id: config.clientId,
       redirect_uri: config.redirectUri,
@@ -741,7 +895,7 @@ export function createDashboardApp(client: Client) {
   app.get(`${BASE_PATH}/oauth/callback`, async (context) => {
     const code = context.req.query("code");
     const state = context.req.query("state");
-    const expectedState = readSignedCookie(context, config, OAUTH_STATE_COOKIE);
+    const [expectedState, setupReturn] = readSignedCookie(context, config, OAUTH_STATE_COOKIE)?.split("|", 2) ?? [];
     clearDashboardCookie(context, config, OAUTH_STATE_COOKIE);
     if (!code || !state || !expectedState || state !== expectedState) {
       return context.html(renderOAuthError("invalid_state"), 400);
@@ -752,7 +906,8 @@ export function createDashboardApp(client: Client) {
       const user = await loadOAuthUser(token.access_token);
       const session = sessions.create(user, token.access_token, token.expires_in);
       setSignedCookie(context, config, SESSION_COOKIE, session.id, SESSION_TTL_MS / 1000);
-      return context.redirect(BASE_PATH);
+      const target = parseSetupTarget(new URLSearchParams(setupReturn));
+      return context.redirect(target ? `${DASHBOARD_SETUP_PATH}?${setupQuery(target)}` : BASE_PATH);
     } catch (error) {
       await log.error("Dashboard OAuth callback failed", error);
       return context.html(renderOAuthError("failed"), 502);

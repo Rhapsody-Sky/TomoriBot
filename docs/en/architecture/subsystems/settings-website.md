@@ -8,6 +8,17 @@ TomoriBot can host an optional Discord OAuth dashboard at `/settings` from the
 same Bun process as the bot. The dashboard is an add-on: bot startup and command
 handling do not depend on it.
 
+When the dashboard is enabled, setup notices in Discord link to the wizard for
+that server, DM workspace, or personal account. Discord sign-in returns to the
+same wizard. The setup page opens on its own and sends the user to the dashboard
+when setup completes. Server setup and provider recovery require current Manage
+Server permission. DM setup uses the signed-in user's own workspace. Personal
+provider setup saves to that user's account.
+
+The web wizard uses the same setup transaction and provider operations as Discord.
+The hosted deployment's policy confirmations still apply to first-time setup.
+The Discord commands are available on installations with or without a dashboard.
+
 ## Current Coverage
 
 The sidebar opens with the selected server's workspace. `My account` holds

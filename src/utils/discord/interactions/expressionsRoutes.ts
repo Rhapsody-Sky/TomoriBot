@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import { createHash, randomUUID } from "node:crypto";
 import {
   MessageFlags,
@@ -342,7 +343,7 @@ async function deny(
   key: keyof typeof DENY_RECEIPTS,
 ): Promise<void> {
   if (interaction.deferred || interaction.replied) {
-    await deliverGuardedPanel(interaction, buildExpressionsTerminalPayload(locale, key), {
+    await deliverGuardedPanel(interaction, buildExpressionsTerminalPayload(locale, key, interaction.guildId), {
       method: "editReply",
       locale,
     });
@@ -352,7 +353,7 @@ async function deny(
   await replyPanelReceipt(interaction, {
     tone,
     heading: localizer(locale, headingKey),
-    detail: localizer(locale, key),
+    detail: localizedDashboardSetupNotice(locale, key, interaction.guildId),
   });
 }
 

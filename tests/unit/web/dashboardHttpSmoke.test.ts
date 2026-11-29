@@ -6,6 +6,7 @@ import {
   ChannelType,
   Collection,
   DiscordAPIError,
+  MessageFlags,
   PermissionFlagsBits,
   PermissionsBitField,
   RESTJSONErrorCodes,
@@ -60,6 +61,9 @@ import * as speechTargets from "@/utils/provider/speechEndpointResolver";
 import * as speechRepository from "@/utils/db/repositories/SpeechRepository";
 import * as moderation from "@/utils/moderation/moderationOperations";
 import { presetRepository } from "@/utils/db/repositories/PresetRepository";
+import { serverRepository } from "@/utils/db/repositories/ServerRepository";
+import { appendDashboardSetupLink } from "@/web/dashboard/setupLinks";
+import { execute as openDashboard } from "@/commands/dashboard";
 import { PRESET_EXPORT_VERSION, presetExportSchema } from "@/types/preset/presetExport";
 import { embedMetadataInPNG, extractMetadataFromPNG } from "@/utils/image/pngMetadata";
 import * as avatarStorage from "@/utils/storage/avatarStorage";
@@ -78,6 +82,90 @@ const tinyPersonaAvatar = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
   "base64",
 );
+
+describe("dashboard setup entry", () => {
+  const guildId = "123456789012345678";
+  const actorId = "987654321098765432";
+  beforeAll(() => initializeLocalizer());
+  afterEach(() => mock.restore());
+  useEnvSandbox(["WEB_SETTINGS_ENABLED", "WEB_SETTINGS_PUBLIC_URL", "RUN_ENV"]);
+
+  it("keeps the setup destination through OAuth and rejects an invalid target", async () => {
+    const { app, config } = createDashboardApp(fakeClient);
+    config.clientSecret = "test-secret";
+    config.sessionSecret = "test-signing";
+    const target = `case=server&guild=${guildId}`;
+    const entry = await app.request(`/settings/setup?${target}`);
+    const html = await entry.text();
+    expect(html).toContain(localizedCopy("en-US", "general.dashboard.setup_sign_in_button"));
+    expect(html).not.toContain("/settings/assets/app.js");
+    expect(entry.headers.get("cache-control")).toContain("no-store");
+    expect((await app.request(`/settings/setup?case=dm&guild=${guildId}`)).status).toBe(404);
+    const start = await app.request(`/settings/login?${new URLSearchParams({ setup: target })}`);
+    const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
+    spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ access_token: "test-token", expires_in: 3600 }))
+      .mockResolvedValueOnce(Response.json({ id: actorId, username: "Mirri" }));
+    const callback = await app.request(`/settings/oauth/callback?code=test&state=${state}`, {
+      headers: { Cookie: start.headers.get("set-cookie")?.split(";")[0] ?? "" },
+    });
+    expect(callback.headers.get("location")).toBe(`/settings/setup?${target}`);
+  });
+
+  it("rechecks Manage Server at the write and refuses requests without CSRF", async () => {
+    const guild = {
+      members: { fetch: mock(async () => ({ permissions: new PermissionsBitField() })) },
+    } as unknown as Guild;
+    const client = { ...fakeClient, guilds: { cache: new Map([[guildId, guild]]) } } as unknown as Client;
+    const { app, config } = createDashboardApp(client);
+    config.sessionSecret = "test-signing";
+    const session = new DashboardSessionStore().create({ id: actorId, username: "Mirri" }, "test", 3600);
+    session.guildCache = {
+      fetchedAt: Date.now(),
+      guilds: [{ id: guildId, name: "Test server", iconUrl: null, memberCount: 5, canManage: true }],
+    };
+    spyOn(DashboardSessionStore.prototype, "get").mockReturnValue(session);
+    const signature = createHmac("sha256", config.sessionSecret).update(session.id).digest("base64url");
+    const cookies = { Cookie: `${SESSION_COOKIE}=${session.id}.${signature}` };
+    const save = spyOn(serverRepository, "setup");
+    const endpoint = `/settings/api/setup?case=server&guild=${guildId}`;
+    const withoutCsrf = await app.request(endpoint, { method: "POST", headers: cookies });
+    const withoutPermission = await app.request(endpoint, {
+      method: "POST",
+      headers: { ...cookies, "X-CSRF-Token": session.csrfToken },
+    });
+    expect(withoutCsrf.status).toBe(403);
+    expect(await withoutCsrf.json()).toMatchObject({ error: { code: "csrf_failed" } });
+    expect(withoutPermission.status).toBe(403);
+    expect(await withoutPermission.json()).toMatchObject({ error: { code: "setup_forbidden" } });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("links Discord notices to the needed scope and renders a private dashboard card", async () => {
+    process.env.WEB_SETTINGS_ENABLED = "true";
+    process.env.WEB_SETTINGS_PUBLIC_URL = "https://example.test";
+    for (const [key, context, scope] of [
+      ["events.addBot.setup_prompt_description", guildId, `case=server&guild=${guildId}`],
+      ["general.errors.tomori_not_setup_description", null, "case=dm"],
+      ["general.errors.personal_provider_required_description", guildId, `case=personal&guild=${guildId}`],
+      ["general.errors.api_key_missing_description", guildId, `case=provider&guild=${guildId}`],
+    ] as const) {
+      const notice = localizedCopy("en-US", key);
+      expect(appendDashboardSetupLink("en-US", notice, key, context)).toContain(
+        `https://example.test/settings/setup?${scope}`,
+      );
+    }
+    const reply = mock(async (_payload: unknown) => {});
+    await openDashboard(fakeClient, { reply } as never, createUserRow(), "en-US");
+    const card = reply.mock.calls[0]?.[0];
+    expect(JSON.stringify(card)).toContain(
+      localizedCopy("en-US", "general.dashboard.command_open", {
+        url: "https://example.test/settings",
+      }),
+    );
+    expect(card).toMatchObject({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+  });
+});
 
 describe("dashboard HTTP shell", () => {
   const { app } = createDashboardApp(fakeClient);

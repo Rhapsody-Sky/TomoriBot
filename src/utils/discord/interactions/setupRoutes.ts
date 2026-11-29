@@ -271,7 +271,7 @@ function describeSetupSettingsRejection(rawTimezone: string | undefined, timezon
 
 // Main-persona checks bypass the cached reader because DB-failure fallback returns stale empty data and would
 // misreport an existing workspace as `ready`.
-async function readSetupHealth(workspaceKey: string): Promise<SetupHealthStatus> {
+export async function readSetupHealth(workspaceKey: string): Promise<SetupHealthStatus> {
   const serverId = await serverRepository.loadServerIdByDiscId(workspaceKey);
   if (!serverId) return "ready";
   if (!(await personaRepository.hasMainPersona(serverId))) return "ready";
@@ -567,7 +567,7 @@ async function applySetupDraftWrite(
     return;
   }
   if (write.status === "missing") {
-    await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale), {
+    await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale, interaction.guildId), {
       locale,
       method,
       receipt: setupNoticeReceipt(locale, "expired"),
@@ -595,7 +595,10 @@ function isCatalogProviderCurrent(access: SetupDraftProviderAccess): boolean {
 
 // Sentinel `null` means still valid; commit must recheck all gates because catalog rows or workspace state can change
 // after panel creation.
-async function revalidateSetupCommit(draft: SetupDraftRecord, locale: string): Promise<SetupRevalidation | null> {
+export async function revalidateSetupCommit(
+  draft: SetupDraftRecord,
+  locale: string,
+): Promise<SetupRevalidation | null> {
   if (isHostedPolicyEnvironment() !== draft.requiresPolicies) {
     return { notice: localizer(locale, "commands.setup.wizard.env_mismatch"), scope: "none" };
   }
@@ -692,6 +695,33 @@ function resolveSystemPromptText(draft: SetupDraftRecord, catalogs: SetupSetting
   const prompt = draft.startingSettings?.systemPrompt;
   if (!prompt || prompt.kind === "built-in") return null;
   return catalogs.promptTexts.get(prompt.presetName) ?? null;
+}
+
+export async function commitWorkspaceSetup(
+  guild: Guild | null,
+  draft: SetupDraftRecord,
+  locale: string,
+  catalogs: SetupSettingsCatalogs,
+) {
+  const settings = draft.startingSettings;
+  const access = draft.providerAccess;
+  if (!settings || !access || !isSetupDraftComplete(draft)) throw new Error("Workspace setup is incomplete");
+  const setupConfig: SetupConfig = {
+    serverId: draft.workspaceKey,
+    presetId: settings.presetId,
+    humanizer: settings.humanizer,
+    tomoriName: getDefaultBotName(locale),
+    timezoneOffset: settings.timezoneOffset,
+    features: settings.features,
+    locale,
+    registrationLocale: locale,
+    providerAccess: toSetupProviderAccess(access),
+    systemPrompt: resolveSystemPromptText(draft, catalogs),
+  };
+  const result = await serverRepository.setup(draft.context === "guild" ? guild : null, setupConfig);
+  invalidateTomoriStateCache(draft.workspaceKey);
+  if (result.server.server_id) invalidateNaturalNudgeConfigCache(result.server.server_id);
+  return result;
 }
 
 // Explicit permission check is needed because Discord serves interaction-token replies even when the bot lacks
@@ -800,6 +830,17 @@ async function applySetupPresetAvatar(
   }
 }
 
+export async function applyWorkspaceSetupEffects(
+  guild: Guild | null,
+  workspaceKey: string,
+  preset: TomoriPresetRow | null,
+  presetId: number,
+  presetName: string,
+) {
+  await syncGuildExpressionsAfterSetup(guild, workspaceKey);
+  return applySetupPresetAvatar(guild, preset, presetId, presetName);
+}
+
 // Non-critical steps report into the receipt without throwing, whereas the boolean return reflects receipt delivery
 // so callers know if the wizard UI stayed live.
 async function runSetupPostCommitEffects(input: {
@@ -817,11 +858,13 @@ async function runSetupPostCommitEffects(input: {
   const { draft, locale, access } = input;
   const guild = "guild" in input.interaction ? (input.interaction.guild ?? null) : null;
 
-  if (draft.context === "guild") {
-    await syncGuildExpressionsAfterSetup(guild, draft.workspaceKey);
-  }
-
-  const status = await applySetupPresetAvatar(guild, input.presetRow, input.presetId, input.presetName);
+  const status = await applyWorkspaceSetupEffects(
+    draft.context === "guild" ? guild : null,
+    draft.workspaceKey,
+    input.presetRow,
+    input.presetId,
+    input.presetName,
+  );
   const avatarUpdateFailed = status === "failed";
 
   const footerKey =
@@ -900,7 +943,7 @@ async function finishSetupWizardDraft(
 
   if (claim.status !== "claimed") {
     // Answer missing claims explicitly because a silent return reads as a failed interaction when expired or raced.
-    await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale), {
+    await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale, interaction.guildId), {
       locale,
       method: "editReply",
       receipt: setupNoticeReceipt(locale, "expired"),
@@ -919,7 +962,7 @@ async function finishSetupWizardDraft(
 
     if (drift) {
       if (drift.scope === "none") {
-        await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale), {
+        await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale, interaction.guildId), {
           locale,
           method: "editReply",
           receipt: setupNoticeReceipt(locale, "expired"),
@@ -943,7 +986,7 @@ async function finishSetupWizardDraft(
         return { status: "drift", notice: drift.notice, scope: drift.scope };
       }
 
-      await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale), {
+      await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale, interaction.guildId), {
         locale,
         method: "editReply",
         receipt: setupNoticeReceipt(locale, "expired"),
@@ -1002,7 +1045,7 @@ async function finishSetupWizardDraft(
           settingsCatalogs: catalogs,
         });
       } else {
-        await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale), {
+        await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale, interaction.guildId), {
           locale,
           method: "editReply",
           receipt: setupNoticeReceipt(locale, "expired"),
@@ -1029,25 +1072,12 @@ async function finishSetupWizardDraft(
           ? (access.connection?.label ?? "")
           : "";
 
-    const setupConfig: SetupConfig = {
-      serverId: workspaceKey,
-      presetId: presetRow.persona_preset_id,
-      humanizer: startingSettings.humanizer,
-      tomoriName: getDefaultBotName(locale),
-      timezoneOffset: startingSettings.timezoneOffset,
-      features: startingSettings.features,
-      locale,
-      registrationLocale: locale,
-      providerAccess: toSetupProviderAccess(access),
-      systemPrompt: resolveSystemPromptText(claimedDraft, catalogs),
-    };
-
     let setupResult: Awaited<ReturnType<typeof serverRepository.setup>>;
     try {
-      setupResult = await serverRepository.setup(context === "guild" ? (interaction.guild ?? null) : null, setupConfig);
+      setupResult = await commitWorkspaceSetup(interaction.guild ?? null, claimedDraft, locale, catalogs);
     } catch (error) {
       log.error("[Setup] Setup transaction failed:", error);
-      await deliverGuardedPanel(interaction, buildSetupCommitFailedPayload(locale), {
+      await deliverGuardedPanel(interaction, buildSetupCommitFailedPayload(locale, interaction.guildId), {
         locale,
         method: "editReply",
         receipt: setupNoticeReceipt(locale, "commit-failed"),
@@ -1056,9 +1086,6 @@ async function finishSetupWizardDraft(
     }
 
     committed = true;
-    // Only now, with the rows committed: every reader below this line must see the new workspace.
-    invalidateTomoriStateCache(workspaceKey);
-    if (setupResult.server.server_id) invalidateNaturalNudgeConfigCache(setupResult.server.server_id);
     if (access.mode === "option") {
       const option = findProviderOption(access.value);
       if (option?.setup?.committed) {
@@ -1097,7 +1124,7 @@ async function finishSetupWizardDraft(
     if (!receiptDelivered) {
       // Still consumed on exit so retries start fresh while telling the user delivery could not confirm.
       try {
-        await deliverGuardedPanel(interaction, buildSetupCommitFailedPayload(locale), {
+        await deliverGuardedPanel(interaction, buildSetupCommitFailedPayload(locale, interaction.guildId), {
           locale,
           method: "editReply",
           receipt: setupNoticeReceipt(locale, "commit-failed"),
@@ -1118,7 +1145,7 @@ async function finishSetupWizardDraft(
       error,
     );
     try {
-      await deliverGuardedPanel(interaction, buildSetupCommitFailedPayload(locale), {
+      await deliverGuardedPanel(interaction, buildSetupCommitFailedPayload(locale, interaction.guildId), {
         locale,
         method: "editReply",
         receipt: setupNoticeReceipt(locale, "commit-failed"),
@@ -1217,7 +1244,7 @@ export const setupInteractionRoute: GlobalInteractionRoute = {
 
     const readResult = readSetupDraft(nonce, actorDiscId, workspaceKey, context);
     if (readResult.status === "missing") {
-      const expiredPayload = buildSetupExpiredPayload(locale);
+      const expiredPayload = buildSetupExpiredPayload(locale, interaction.guildId);
       await deliverGuardedPanel(interaction, expiredPayload, {
         locale,
         method: "update",
@@ -1340,7 +1367,7 @@ export const setupInteractionRoute: GlobalInteractionRoute = {
           return;
         }
 
-        await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale), {
+        await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale, interaction.guildId), {
           locale,
           method: "editReply",
           receipt: setupNoticeReceipt(locale, "expired"),
@@ -1457,7 +1484,7 @@ export const setupInteractionRoute: GlobalInteractionRoute = {
           return;
         }
 
-        await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale), {
+        await deliverGuardedPanel(interaction, buildSetupExpiredPayload(locale, interaction.guildId), {
           locale,
           method: "editReply",
           receipt: setupNoticeReceipt(locale, "expired"),

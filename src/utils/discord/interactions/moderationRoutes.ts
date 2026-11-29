@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import {
   ChannelType,
   ComponentType,
@@ -177,14 +178,14 @@ function isAuthorized(interaction: GlobalRoutableInteraction | ChatInputCommandI
   return Boolean(interaction.guildId && (interaction.memberPermissions?.has("ManageGuild") ?? false));
 }
 
-function terminalPayload(locale: string, key: string): InteractionEditReplyOptions {
+function terminalPayload(locale: string, key: string, guildId?: string | null): InteractionEditReplyOptions {
   return validateAndFallbackPanelPayload(
     {
       components: [
         buildPanelContainer([
           {
             type: ComponentType.TextDisplay,
-            content: localizer(locale, key),
+            content: localizedDashboardSetupNotice(locale, key, guildId),
           },
         ]),
       ],
@@ -488,7 +489,7 @@ export function createModerationInteractionRoute(
           await replyPanelReceipt(interaction, {
             tone: "error",
             heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-            detail: localizer(route.locale, "commands.moderation.not_setup"),
+            detail: localizedDashboardSetupNotice(route.locale, "commands.moderation.not_setup", interaction.guildId),
           });
           return;
         }
@@ -527,7 +528,7 @@ export function createModerationInteractionRoute(
           await replyPanelReceipt(interaction, {
             tone: "error",
             heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-            detail: localizer(route.locale, "commands.moderation.not_setup"),
+            detail: localizedDashboardSetupNotice(route.locale, "commands.moderation.not_setup", interaction.guildId),
           });
           return;
         }
@@ -560,7 +561,9 @@ export function createModerationInteractionRoute(
 
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -670,7 +673,9 @@ export function createModerationInteractionRoute(
 
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -743,7 +748,9 @@ export function createModerationInteractionRoute(
 
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -835,7 +842,11 @@ export function createModerationInteractionRoute(
               : {
                   tone: "error",
                   heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-                  detail: localizer(route.locale, "commands.moderation.not_setup"),
+                  detail: localizedDashboardSetupNotice(
+                    route.locale,
+                    "commands.moderation.not_setup",
+                    interaction.guildId,
+                  ),
                 },
           );
           return;
@@ -876,7 +887,11 @@ export function createModerationInteractionRoute(
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope || !presented || scope.readStatus !== "fresh") {
           await interaction.editReply(
-            terminalPayload(route.locale, scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup"),
+            terminalPayload(
+              route.locale,
+              scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup",
+              interaction.guildId,
+            ),
           );
           return;
         }
@@ -949,7 +964,9 @@ export function createModerationInteractionRoute(
 
         const scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -995,7 +1012,9 @@ export function createModerationInteractionRoute(
 
         const scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -1013,7 +1032,9 @@ export function createModerationInteractionRoute(
 
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -1146,7 +1167,7 @@ export function createModerationInteractionRoute(
           await replyPanelReceipt(interaction, {
             tone: "error",
             heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-            detail: localizer(route.locale, "commands.moderation.not_setup"),
+            detail: localizedDashboardSetupNotice(route.locale, "commands.moderation.not_setup", interaction.guildId),
           });
           return;
         }
@@ -1187,7 +1208,9 @@ export function createModerationInteractionRoute(
 
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -1347,7 +1370,11 @@ export function createModerationInteractionRoute(
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope || !presented || scope.readStatus !== "fresh") {
           await interaction.editReply(
-            terminalPayload(route.locale, scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup"),
+            terminalPayload(
+              route.locale,
+              scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup",
+              interaction.guildId,
+            ),
           );
           return;
         }
@@ -1425,7 +1452,9 @@ export function createModerationInteractionRoute(
 
         const scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -1486,7 +1515,9 @@ export function createModerationInteractionRoute(
 
         const scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -1504,7 +1535,9 @@ export function createModerationInteractionRoute(
 
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -1601,7 +1634,7 @@ export function createModerationInteractionRoute(
           await replyPanelReceipt(interaction, {
             tone: "error",
             heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-            detail: localizer(route.locale, "commands.moderation.not_setup"),
+            detail: localizedDashboardSetupNotice(route.locale, "commands.moderation.not_setup", interaction.guildId),
           });
           return;
         }
@@ -1634,7 +1667,9 @@ export function createModerationInteractionRoute(
 
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
         if (scope.readStatus !== "fresh") {
@@ -1757,7 +1792,11 @@ export function createModerationInteractionRoute(
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope || !presented || scope.readStatus !== "fresh") {
           await interaction.editReply(
-            terminalPayload(route.locale, scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup"),
+            terminalPayload(
+              route.locale,
+              scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup",
+              interaction.guildId,
+            ),
           );
           return;
         }
@@ -1831,7 +1870,9 @@ export function createModerationInteractionRoute(
 
         const scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
         const isPresent = scope.whitelist.roles.some((role) => role.role_disc_id === route.roleId);
@@ -1872,7 +1913,9 @@ export function createModerationInteractionRoute(
         }
         const scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
         await repaint(interaction, route.locale, "whitelist", "roles", 0, scope);
@@ -1888,7 +1931,9 @@ export function createModerationInteractionRoute(
 
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
         const isPresent = scope.whitelist.roles.some((role) => role.role_disc_id === route.roleId);
@@ -1966,7 +2011,11 @@ export function createModerationInteractionRoute(
               : {
                   tone: "error",
                   heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-                  detail: localizer(route.locale, "commands.moderation.not_setup"),
+                  detail: localizedDashboardSetupNotice(
+                    route.locale,
+                    "commands.moderation.not_setup",
+                    interaction.guildId,
+                  ),
                 },
           );
           return;
@@ -2001,7 +2050,11 @@ export function createModerationInteractionRoute(
           channels.some((channel) => !channel || channel.type !== ChannelType.GuildText)
         ) {
           await interaction.editReply(
-            terminalPayload(route.locale, scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup"),
+            terminalPayload(
+              route.locale,
+              scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup",
+              interaction.guildId,
+            ),
           );
           return;
         }
@@ -2071,7 +2124,11 @@ export function createModerationInteractionRoute(
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope || !presented || scope.readStatus !== "fresh") {
           await interaction.editReply(
-            terminalPayload(route.locale, scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup"),
+            terminalPayload(
+              route.locale,
+              scope ? "commands.moderation.unavailable" : "commands.moderation.not_setup",
+              interaction.guildId,
+            ),
           );
           return;
         }
@@ -2149,7 +2206,7 @@ export function createModerationInteractionRoute(
           await replyPanelReceipt(interaction, {
             tone: "error",
             heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-            detail: localizer(route.locale, "commands.moderation.not_setup"),
+            detail: localizedDashboardSetupNotice(route.locale, "commands.moderation.not_setup", interaction.guildId),
           });
           return;
         }
@@ -2210,7 +2267,9 @@ export function createModerationInteractionRoute(
 
         let scope = await dependencies.resolveScope(interaction, false);
         if (!scope) {
-          await interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId),
+          );
           return;
         }
 
@@ -2348,7 +2407,8 @@ export function createModerationInteractionRoute(
         authorize: () => isAuthorized(interaction),
         onDenied: () => interaction.editReply(terminalPayload(route.locale, "commands.moderation.permission_denied")),
         load: () => dependencies.resolveScope(interaction, route.action === "retry"),
-        onMissing: () => interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup")),
+        onMissing: () =>
+          interaction.editReply(terminalPayload(route.locale, "commands.moderation.not_setup", interaction.guildId)),
       });
 
       if (!scope) return;
@@ -2422,7 +2482,11 @@ export async function buildInitialModerationPanel(
 
   const scope = await deps.resolveScope(interaction);
   if (!scope) {
-    return terminalPayload(locale, "commands.moderation.not_setup") as ModerationPanelPayloadOrTerminal;
+    return terminalPayload(
+      locale,
+      "commands.moderation.not_setup",
+      interaction.guildId,
+    ) as ModerationPanelPayloadOrTerminal;
   }
 
   const destination = requestedPage ? resolvePanelPage(listModerationPageDestinations(locale), requestedPage) : null;

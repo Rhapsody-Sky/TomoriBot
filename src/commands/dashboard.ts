@@ -1,24 +1,26 @@
-import type { ChatInputCommandInteraction, Client, SlashCommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
+import { MessageFlags, type ChatInputCommandInteraction, type Client, type SlashCommandBuilder } from "discord.js";
 import type { UserRow } from "@/types/db/schema";
+import { buildNoticeContainer } from "@/utils/discord/ui/interactionCore";
+import { localizer } from "@/utils/text/localizer";
 import { getDashboardRuntimeConfig } from "@/web/dashboard/runtimeConfig";
 
 export const configureCommand = (command: SlashCommandBuilder) =>
-  command.setName("dashboard").setDescription("Open the TomoriBot settings dashboard");
+  command.setName("dashboard").setDescription(localizer("en-US", "general.dashboard.command_description"));
 
 export async function execute(
   client: Client,
   interaction: ChatInputCommandInteraction,
   _userData: UserRow,
-  _locale: string,
+  locale: string,
 ): Promise<void> {
   const config = getDashboardRuntimeConfig(client);
-  const content = config.enabled
-    ? `[Open the TomoriBot dashboard](${config.publicUrl}/settings)`
-    : "The TomoriBot dashboard is not enabled on this installation.";
-
   await interaction.reply({
-    content,
-    flags: MessageFlags.Ephemeral,
+    components: buildNoticeContainer({
+      locale,
+      titleKey: config.enabled ? "general.dashboard.command_open" : "general.dashboard.command_disabled",
+      titleVars: { url: `${config.publicUrl}/settings` },
+      minimal: true,
+    }),
+    flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
   });
 }

@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import type { Client, InteractionEditReplyOptions, StringSelectMenuInteraction } from "discord.js";
 import type { TomoriState, UserRow } from "@/types/db/schema";
 import { getCachedTomoriState } from "@/utils/cache/tomoriStateCache";
@@ -70,12 +71,12 @@ function invalidStatusPayload(locale: string): InteractionEditReplyOptions {
   });
 }
 
-function unavailableStatusPayload(locale: string): InteractionEditReplyOptions {
+function unavailableStatusPayload(locale: string, guildId: string | null): InteractionEditReplyOptions {
   return buildDashboardPagePayload({
     locale,
     page: {
       titleKey: "general.errors.tomori_not_setup_title",
-      description: localizer(locale, "general.errors.tomori_not_setup_description"),
+      description: localizedDashboardSetupNotice(locale, "general.errors.tomori_not_setup_description", guildId),
       fields: [],
     },
   });
@@ -148,14 +149,14 @@ export function createStatusInteractionRoute(overrides: Partial<StatusRouteDepen
 
       const userData = await dependencies.loadUserByDiscordId(interaction.user.id);
       if (!userData) {
-        await interaction.editReply(unavailableStatusPayload(route.locale));
+        await interaction.editReply(unavailableStatusPayload(route.locale, interaction.guildId));
         return;
       }
 
       const serverDiscId = interaction.guildId ?? interaction.user.id;
       const tomoriState = await dependencies.getCachedTomoriState(serverDiscId);
       if (!tomoriState) {
-        await interaction.editReply(unavailableStatusPayload(route.locale));
+        await interaction.editReply(unavailableStatusPayload(route.locale, interaction.guildId));
         return;
       }
 
@@ -177,7 +178,7 @@ export function createStatusInteractionRoute(overrides: Partial<StatusRouteDepen
             persona.persona_id > 0,
         );
         if (validPersonas.length === 0) {
-          await interaction.editReply(unavailableStatusPayload(route.locale));
+          await interaction.editReply(unavailableStatusPayload(route.locale, interaction.guildId));
           return;
         }
         selectedPersona =

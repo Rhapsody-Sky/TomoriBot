@@ -30,7 +30,7 @@ function derivePublicUrl(host: string, port: number): string {
   return `http://${publicHost}:${port}`;
 }
 
-export function getDashboardRuntimeConfig(client: Client): DashboardRuntimeConfig {
+export function getDashboardRuntimeConfig(client?: Client): DashboardRuntimeConfig {
   const enabled = parseBoolean(process.env.WEB_SETTINGS_ENABLED) ?? false;
   const host = process.env.WEB_SETTINGS_HOST?.trim() || "127.0.0.1";
   const parsedPort = Number.parseInt(process.env.WEB_SETTINGS_PORT || "3001", 10);
@@ -46,8 +46,8 @@ export function getDashboardRuntimeConfig(client: Client): DashboardRuntimeConfi
     clientId:
       process.env.WEB_SETTINGS_DISCORD_CLIENT_ID?.trim() ||
       process.env.DISCORD_CLIENT_ID?.trim() ||
-      client.application?.id ||
-      client.user?.id ||
+      client?.application?.id ||
+      client?.user?.id ||
       "",
     clientSecret:
       process.env.WEB_SETTINGS_DISCORD_CLIENT_SECRET?.trim() || process.env.DISCORD_CLIENT_SECRET?.trim() || "",

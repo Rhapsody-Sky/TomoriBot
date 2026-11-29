@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import {
   ComponentType,
   MessageFlags,
@@ -116,14 +117,14 @@ function takeNodeSnapshot(nonce: string): { presetId: number; identifiers: strin
     : undefined;
 }
 
-function terminalPayload(locale: string, key: string): InteractionEditReplyOptions {
+function terminalPayload(locale: string, key: string, guildId?: string | null): InteractionEditReplyOptions {
   return validateAndFallbackPanelPayload(
     {
       components: [
         buildPanelContainer([
           {
             type: ComponentType.TextDisplay,
-            content: localizer(locale, key),
+            content: localizedDashboardSetupNotice(locale, key, guildId),
           },
         ]),
       ],
@@ -422,7 +423,9 @@ export function createStPresetsInteractionRoute(
           onMissing: () =>
             dependencies.onMissing
               ? dependencies.onMissing(interaction, route)
-              : interaction.editReply(terminalPayload(route.locale, "commands.st-presets.not_setup")),
+              : interaction.editReply(
+                  terminalPayload(route.locale, "commands.st-presets.not_setup", interaction.guildId),
+                ),
         });
         if (!initialScope) return;
         let scope = initialScope;
@@ -555,7 +558,7 @@ export function createStPresetsInteractionRoute(
           await replyPanelReceipt(interaction, {
             tone: "error",
             heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-            detail: localizer(route.locale, "commands.st-presets.not_setup"),
+            detail: localizedDashboardSetupNotice(route.locale, "commands.st-presets.not_setup", interaction.guildId),
           });
           return;
         }
@@ -635,7 +638,7 @@ export function createStPresetsInteractionRoute(
           await replyPanelReceipt(interaction, {
             tone: "error",
             heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-            detail: localizer(route.locale, "commands.st-presets.not_setup"),
+            detail: localizedDashboardSetupNotice(route.locale, "commands.st-presets.not_setup", interaction.guildId),
           });
           return;
         }
@@ -729,7 +732,9 @@ export function createStPresetsInteractionRoute(
           if (route.action === "add-submit") dependencies.takeFileUpload(interaction.id, route.nonce);
           if (route.action === "nodes-submit") dependencies.takeNodeSnapshot(route.nonce);
           if (dependencies.onMissing) return dependencies.onMissing(interaction, route);
-          return interaction.editReply(terminalPayload(route.locale, "commands.st-presets.not_setup"));
+          return interaction.editReply(
+            terminalPayload(route.locale, "commands.st-presets.not_setup", interaction.guildId),
+          );
         },
       });
       if (!initialScope) return;

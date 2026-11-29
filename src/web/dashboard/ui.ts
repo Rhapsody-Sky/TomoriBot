@@ -1,16 +1,22 @@
+import { escapeToBuffer } from "hono/utils/html";
 import english from "@/locales/en-US/general";
 
 const loadingTitle = english.general.dashboard.interface_entry_loading;
 
-export function renderDashboardHtml(content?: string): string {
+export function renderDashboardHtml(
+  content?: string,
+  standalone?: { locale: string; title: string; setupForm?: boolean },
+): string {
+  const title = [""];
+  escapeToBuffer(standalone?.title ?? "TomoriBot Control Room", title);
   return `<!doctype html>
-<html lang="en">
+<html lang="${standalone?.locale ?? "en"}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="dark light">
     <meta name="theme-color" content="#16131c">
-    <title>TomoriBot Control Room</title>
+    <title>${title.join("")}</title>
     <link rel="icon" href="/settings/assets/tomori_companion_logo.svg">
     <link rel="stylesheet" href="/settings/assets/ui-kit.css?v=3">
     <link rel="stylesheet" href="/settings/assets/dashboard.css?v=7">
@@ -18,12 +24,15 @@ export function renderDashboardHtml(content?: string): string {
     <link rel="stylesheet" href="/settings/assets/collection.css">
   </head>
   <body data-palette="tomori" data-theme="dark" data-motion="full" data-surface="glass" data-color-mode="colorful" data-halftone="on" data-layout="boxed">
-    ${content === undefined ? '<script src="/settings/assets/design.js"></script>' : ""}
+    ${content === undefined || standalone ? '<script src="/settings/assets/design.js"></script>' : ""}
     <div class="bg-field" aria-hidden="true">
       <div class="bg-halftone"></div>
       <div class="bg-halftone warm"></div>
       <div class="bg-stripes"></div>
-      <div class="bg-corner-tag"></div>
+      ${
+        standalone
+          ? ""
+          : `<div class="bg-corner-tag"></div>
       <div class="sparkles">
         <span class="spark">✦</span><span class="spark teal">✧</span><span class="spark pink">✦</span>
         <span class="spark">✧</span><span class="spark teal">✦</span><span class="spark pink">✧</span>
@@ -31,9 +40,13 @@ export function renderDashboardHtml(content?: string): string {
       <div class="float-hearts">
         <span class="heart">♡</span><span class="heart teal">✦</span><span class="heart gold">♡</span>
         <span class="heart">✧</span><span class="heart teal">♡</span>
-      </div>
+      </div>`
+      }
     </div>
-    <div id="app" class="app-shell">
+    ${
+      standalone
+        ? content
+        : `<div id="app" class="app-shell">
       ${
         content ??
         `<main class="app-main" data-dashboard-entry="loading" aria-busy="true">
@@ -50,9 +63,11 @@ export function renderDashboardHtml(content?: string): string {
       </main>`
       }
     </div>
-    <div id="toast-region" class="toasts" role="status"></div>
+    <div id="toast-region" class="toasts" role="status"></div>`
+    }
     <script src="/settings/assets/controls.js" defer></script>
     <script src="/settings/assets/fx.js" defer></script>
+    ${standalone?.setupForm ? '<script src="/settings/assets/setup.js" defer></script>' : ""}
     ${content === undefined ? '<script src="/settings/assets/site.js" defer></script>' : ""}
     ${content === undefined ? '<script src="/settings/assets/natural-nudges.js" defer></script>' : ""}
     ${content === undefined ? '<script src="/settings/assets/app.js?v=2" defer></script>' : ""}

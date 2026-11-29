@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import {
   ButtonStyle,
   ComponentType,
@@ -1299,7 +1300,7 @@ ${localizer(locale, "commands.personal.config.models_description")}`,
         components.push({
           type: ComponentType.TextDisplay,
           content: `### ${localizer(locale, "commands.personal.config.parameters_title")}
-${localizer(locale, "commands.personal.config.no_text_providers")}`,
+${localizedDashboardSetupNotice(locale, "commands.personal.config.no_text_providers", null)}`,
         });
       } else {
         components.push({
@@ -1391,7 +1392,7 @@ ${localizer(locale, "commands.personal.config.parameters_description")}`,
         components.push({
           type: ComponentType.TextDisplay,
           content: `### ${localizer(locale, "commands.personal.config.fallbacks_title")}
-${localizer(locale, "commands.personal.config.no_text_providers_fallbacks")}`,
+${localizedDashboardSetupNotice(locale, "commands.personal.config.no_text_providers_fallbacks", null)}`,
         });
       } else {
         components.push({

@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import type { DraftPicker } from "@/utils/discord/ui/responseDraftingPanel";
 import type {
   ResponseDraftingView,
@@ -363,6 +364,7 @@ export function terminalPayload(
   locale: string,
   key: string,
   variables?: LocalizerVariables,
+  guildId?: string | null,
 ): InteractionEditReplyOptions {
   return validateAndFallbackPanelPayload(
     {
@@ -370,7 +372,7 @@ export function terminalPayload(
         buildPanelContainer([
           {
             type: ComponentType.TextDisplay,
-            content: localizer(locale, key, variables),
+            content: localizedDashboardSetupNotice(locale, key, guildId, variables),
           },
         ]),
       ],
@@ -423,7 +425,7 @@ export function missingScopeReceipt(
     : {
         tone: "error",
         heading: localizer(locale, "general.errors.tomori_not_setup_title"),
-        detail: localizer(locale, key),
+        detail: localizedDashboardSetupNotice(locale, key, interaction.guildId),
       };
 }
 

@@ -363,7 +363,12 @@ import {
   isModalRoleSelectField,
   isModalChannelSelectField,
 } from "../../../types/discord/modal";
-import { createStandardEmbed, createSummaryEmbed, prepareEmbedModalButtons } from "../embedHelper";
+import {
+  addSetupLinkToEmbedOptions,
+  createStandardEmbed,
+  createSummaryEmbed,
+  prepareEmbedModalButtons,
+} from "../embedHelper";
 import { buildDocsLinkRow } from "@/utils/discord/docsLinks";
 
 const PROMPT_TIMEOUT = 60000;
@@ -966,13 +971,15 @@ export async function replyInfoEmbed(
     finalOptions.footerKey = "general.errors.tomori_not_setup_dm_footer";
   }
 
+  const linkedOptions = addSetupLinkToEmbedOptions(locale, finalOptions, interaction.guildId);
+
   // Render a V2 notice if this reply already has IsComponentsV2 because Discord rejects embed edits on V2 replies.
   if (hasComponentsV2Reply(interaction)) {
-    await replyNoticeContainerV2(interaction, standardOptionsToNotice(locale, finalOptions));
+    await replyNoticeContainerV2(interaction, standardOptionsToNotice(locale, linkedOptions));
     return;
   }
 
-  const embed = createStandardEmbed(locale, finalOptions);
+  const embed = createStandardEmbed(locale, linkedOptions);
   const modalButtons = prepareEmbedModalButtons(locale, finalOptions, "Interaction error");
   const { components } = modalButtons;
   const embeds = [embed];

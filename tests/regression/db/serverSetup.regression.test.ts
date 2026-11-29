@@ -1,12 +1,17 @@
 import { type HumanizerSettings, humanizerSettingsFromDegree } from "@/constants/humanizer";
 import { SETUP_FEATURES, type SetupFeature } from "@/types/db/schema";
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
-import type { Guild } from "discord.js";
+import { createHmac } from "node:crypto";
+import type { Client, Guild } from "discord.js";
 import { configRepository } from "@/utils/db/repositories/ConfigRepository";
 import { SERVER_SINGLETON_RESET_TABLES } from "@/utils/db/repositories/ResetRepository";
 import { serverRepository } from "@/utils/db/repositories/ServerRepository";
 import * as cacheStore from "@/utils/cache/tomoriStateCacheStore";
 import { encryptApiKey } from "@/utils/security/crypto";
+import { ProviderFactory } from "@/utils/provider/providerFactory";
+import { initializeLocalizer } from "@/utils/text/localizer";
+import { DashboardSessionStore, SESSION_COOKIE } from "@/web/dashboard/auth";
+import { createDashboardApp } from "@/web/dashboard/server";
 import { cleanupFixtures, insertFixtures } from "./setup/fixtures";
 import { DB_TESTS_AVAILABLE, setupTestDb, testSql } from "./setup/testDb";
 
@@ -19,6 +24,7 @@ const ORPHAN_SERVER_ID = "_rt_setup_orphan_001";
 const ROLLBACK_SERVER_ID = "_rt_setup_rollback_001";
 const CACHE_SERVER_ID = "_rt_setup_cache_001";
 const NUKE_SERVER_ID = "_rt_setup_nuke_001";
+const WEB_DM_OWNER = "912345678901234567";
 const FEATURE_SERVER_IDS = ["_rt_setup_features_all", "_rt_setup_features_none", "_rt_setup_features_bundles"];
 
 describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () => {
@@ -56,11 +62,63 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () =
         ${ORPHAN_SERVER_ID},
         ${ROLLBACK_SERVER_ID},
         ${CACHE_SERVER_ID},
-        ${NUKE_SERVER_ID}
+        ${NUKE_SERVER_ID},
+        ${WEB_DM_OWNER}
         , ${FEATURE_SERVER_IDS[0]}, ${FEATURE_SERVER_IDS[1]}, ${FEATURE_SERVER_IDS[2]}
       )
     `;
     await cleanupFixtures(testSql);
+  });
+
+  it("initializes a DM through the authenticated dashboard and encrypts the credential", async () => {
+    await initializeLocalizer();
+    const client = { guilds: { cache: new Map() } } as unknown as Client;
+    const { app, config } = createDashboardApp(client);
+    config.sessionSecret = "test-signature";
+    const session = new DashboardSessionStore().create({ id: WEB_DM_OWNER, username: "Mirri" }, "test", 3600);
+    const sessionLookup = spyOn(DashboardSessionStore.prototype, "get").mockReturnValue(session);
+    const validation = spyOn(ProviderFactory, "getProviderByName").mockResolvedValue({
+      validateApiKey: async () => ({ valid: true }),
+    } as unknown as Awaited<ReturnType<typeof ProviderFactory.getProviderByName>>);
+    try {
+      const signature = createHmac("sha256", config.sessionSecret).update(session.id).digest("base64url");
+      const headers = {
+        Cookie: `${SESSION_COOKIE}=${session.id}.${signature}`,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": session.csrfToken,
+      };
+      const [preset] = (await configRepository.loadPresetRowsByLocale("en-US", { nsfw: false })) ?? [];
+      if (!preset) throw new Error("Expected a seeded setup preset");
+      const response = await app.request("/settings/api/setup?case=dm", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          connection: { mode: "catalog", provider: "google", apiKey: "test-provider-credential" },
+          settings: {
+            presetId: preset.persona_preset_id,
+            humanizer: 1,
+            timezoneOffset: 5.75,
+            features: ["expressions"],
+            systemPrompt: { kind: "built-in" },
+          },
+          policies: ["tos", "privacy", "members"],
+        }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ redirect: `/settings?guild=${WEB_DM_OWNER}#overview` });
+      const [server] = await testSql<Array<{ is_dm_channel: boolean; api_key: Buffer }>>`
+        SELECT s.is_dm_channel, c.api_key
+        FROM servers s
+        JOIN saved_provider_configs c ON c.server_id = s.server_id
+        WHERE s.server_disc_id = ${WEB_DM_OWNER} AND c.provider = 'google'
+      `;
+      expect(server?.is_dm_channel).toBe(true);
+      expect(server?.api_key).toBeInstanceOf(Buffer);
+      expect(server?.api_key.toString()).not.toBe("test-provider-credential");
+    } finally {
+      validation.mockRestore();
+      sessionLookup.mockRestore();
+    }
   });
 
   it("persists selected setup features and both bundles without changing web search", async () => {

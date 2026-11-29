@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import {
   type ButtonInteraction,
   ButtonStyle,
@@ -61,6 +62,7 @@ export interface ImportNowCollectorParams {
 function buildImportErrorEmbed(
   locale: string,
   result: Exclude<Awaited<ReturnType<typeof importAlterPreset>>, { ok: true }>,
+  guildId: string | null,
 ): EmbedBuilder {
   const embed = new EmbedBuilder().setColor(ColorCode.ERROR);
   switch (result.reason) {
@@ -84,7 +86,7 @@ function buildImportErrorEmbed(
     case "no_main_persona":
       return embed
         .setTitle(localizedStatusTitle(locale, "general.errors.tomori_not_setup_title", ColorCode.ERROR))
-        .setDescription(localizer(locale, "general.errors.tomori_not_setup_description"));
+        .setDescription(localizedDashboardSetupNotice(locale, "general.errors.tomori_not_setup_description", guildId));
     case "config_failed":
       return embed
         .setTitle(localizedStatusTitle(locale, "general.errors.update_failed_title", ColorCode.ERROR))
@@ -175,7 +177,7 @@ export function attachImportNowCollector(params: ImportNowCollectorParams): void
     if (!result.ok) {
       consumed = false;
       await interaction
-        .followUp({ embeds: [buildImportErrorEmbed(locale, result)], flags: MessageFlags.Ephemeral })
+        .followUp({ embeds: [buildImportErrorEmbed(locale, result, guild?.id ?? null)], flags: MessageFlags.Ephemeral })
         .catch((error: unknown) => log.warn("Import Now: failed to send error follow-up", error as Error));
       return;
     }

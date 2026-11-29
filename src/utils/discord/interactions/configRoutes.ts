@@ -3545,7 +3545,12 @@ export function createConfigInteractionRoute(overrides: Partial<ConfigRouteDepen
           const fallbackScope = await dependencies.resolveScope(interaction, false);
           if (!fallbackScope) {
             await interaction.editReply(
-              terminalPayload(route.locale, missingScopeMessageKey(interaction, dependencies)),
+              terminalPayload(
+                route.locale,
+                missingScopeMessageKey(interaction, dependencies),
+                undefined,
+                interaction.guildId,
+              ),
             );
             return;
           }
@@ -3580,7 +3585,14 @@ export function createConfigInteractionRoute(overrides: Partial<ConfigRouteDepen
             route.action === "retry" || route.action === "resync-confirm" || route.action === "resync-view",
           ),
         onMissing: () =>
-          interaction.editReply(terminalPayload(route.locale, missingScopeMessageKey(interaction, dependencies))),
+          interaction.editReply(
+            terminalPayload(
+              route.locale,
+              missingScopeMessageKey(interaction, dependencies),
+              undefined,
+              interaction.guildId,
+            ),
+          ),
       });
       if (!scope) return;
 
@@ -4043,7 +4055,9 @@ export async function executeConfigCommand(
 
   const scope = await dependencies.resolveScope(interaction, false);
   if (!scope) {
-    await interaction.editReply(terminalPayload(locale, missingScopeMessageKey(interaction, dependencies)));
+    await interaction.editReply(
+      terminalPayload(locale, missingScopeMessageKey(interaction, dependencies), undefined, interaction.guildId),
+    );
     return;
   }
 
