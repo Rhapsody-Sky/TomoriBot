@@ -11,7 +11,7 @@ sidebar:
 
 Todos os comandos de barra (slash commands) atualmente registrados pela TomoriBot, gerados a partir dos mesmos construtores de comando e descrições em português usados para o registro no Discord (descrições ainda não traduzidas aparecem em inglês).
 
-Grupos de comandos de nível superior: **45**. Comandos de barra executáveis: **92**.
+Grupos de comandos de nível superior: **45**. Comandos de barra executáveis: **93**.
 
 ## `/booru`
 
@@ -252,6 +252,7 @@ Gerenciar predefinições de personalidade
 | `/persona generate` | Geração de personalidade baseada em IA (requer um provedor compatível) |
 | `/persona import` | Importar uma persona a partir de um arquivo PNG, JSON, CHARX ou pacote ZIP TomoriBot |
 | `/persona remove` | Remover um alter do servidor |
+| `/persona replace` | Replace a persona's character while preserving its identity and memories |
 
 ## `/personal`
 

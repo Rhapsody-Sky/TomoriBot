@@ -669,6 +669,628 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
     }
   });
 
+  it("replaceCharacterFromCard overwrites character data while preserving persona identity", async () => {
+    const targetName = `_rt_replace_target_${Date.now()}`;
+    const serverMemoryContent = `_rt_replace_server_memory_${Date.now()}`;
+    const personalMemoryContent = `_rt_replace_personal_memory_${Date.now()}`;
+    let targetPersonaId: number | null = null;
+    let savedConfigId: number | null = null;
+
+    const [targetRow] = await testSql<
+      Array<{ persona_id: number; persona_lineage_id: number | string; preset_lineage_id: number }>
+    >`
+      INSERT INTO personas (
+        server_id,
+        persona_nickname,
+        attribute_list,
+        sample_dialogues_in,
+        sample_dialogues_out,
+        webhook_avatar_url,
+        is_alter,
+        preset_lineage_id,
+        preset_language
+      )
+      VALUES (
+        ${refs.serverId},
+        ${targetName},
+        ARRAY['_rt_replace_target_attribute']::TEXT[],
+        ARRAY['_rt_replace_target_input']::TEXT[],
+        ARRAY['_rt_replace_target_output']::TEXT[],
+        '_rt_preserved_avatar',
+        true,
+        900_200,
+        'en-US'
+      )
+      RETURNING persona_id, persona_lineage_id, preset_lineage_id
+    `;
+    targetPersonaId = targetRow.persona_id;
+    const targetLineageId = Number(targetRow.persona_lineage_id);
+
+    await testSql`
+      INSERT INTO persona_configs (
+        persona_id, trigger_words, persona_prompt,
+        reward_conditioning_enabled, punish_conditioning_enabled, humanizer_degree
+      )
+      VALUES (
+        ${targetPersonaId}, ARRAY['_rt_old_trigger']::TEXT[], '_rt_old_prompt',
+        false, false, 3
+      )
+    `;
+    await testSql`
+      INSERT INTO server_memories (server_id, persona_id, persona_lineage_id, user_id, content)
+      VALUES (${refs.serverId}, ${targetPersonaId}, ${targetLineageId}, ${refs.userId}, ${serverMemoryContent})
+    `;
+    await testSql`
+      INSERT INTO personal_memories (user_id, persona_lineage_id, content)
+      VALUES (${refs.userId}, ${targetLineageId}, ${personalMemoryContent})
+    `;
+    await testSql`
+      INSERT INTO persona_context_note_configs (persona_id, context_note, context_note_depth)
+      VALUES (${targetPersonaId}, '_rt_preserved_context', 7)
+    `;
+    await testSql`
+      INSERT INTO persona_sprites (persona_id, sprite_name, sprite_key, avatar_url)
+      VALUES (${targetPersonaId}, 'Old Sprite', 'old-sprite', '_rt_old_sprite_url')
+    `;
+    await testSql`
+      INSERT INTO persona_natural_nudge_configs (
+        persona_id, talkativeness, interests, authored_idle_nudges, disabled_idle_nudge_ids
+      ) VALUES (
+        ${targetPersonaId},
+        0,
+        '[{"label":"Old interest","description":"Old description"}]'::jsonb,
+        '[{"id":"old-id","category":"start_topic","title":"Old idle","brief":"Old brief","agenda_hint":null,"prerequisites":[],"recommended_tools":[]}]'::jsonb,
+        '["old-id"]'::jsonb
+      )
+    `;
+    await testSql`
+      INSERT INTO persona_naming_configs (persona_id, prefixes, suffixes, address_terms)
+      VALUES (
+        ${targetPersonaId},
+        '{"neutral":"Old"}'::jsonb,
+        '{}'::jsonb,
+        '{"neutral":"old friend"}'::jsonb
+      )
+    `;
+    await personaRepository.setVoiceConfig(targetPersonaId, {
+      speech_voice_sample_id: null,
+      speech_voice_id: "_rt_old_voice_id",
+      speech_voice_name: "Old voice",
+      speech_voice_design_prompt: "Old voice design",
+      voice_source_priority: "clone",
+    });
+    const [savedConfig] = await testSql<Array<{ saved_config_id: number }>>`
+      INSERT INTO saved_provider_configs (server_id, provider)
+      VALUES (${refs.serverId}, ${`_rt_replace_google_${Date.now()}`})
+      RETURNING saved_config_id
+    `;
+    savedConfigId = savedConfig.saved_config_id;
+    await testSql`
+      INSERT INTO speech_voice_bindings (
+        persona_id, saved_config_id, credential_revision, transport, prompt_hash, voice_id
+      ) VALUES (${targetPersonaId}, ${savedConfigId}, 1, 'google', '_rt_old_voice_hash', '_rt_old_google_voice')
+    `;
+
+    try {
+      const result = await personaRepository.replaceCharacterFromCard({
+        personaId: targetPersonaId,
+        serverId: refs.serverId,
+        card: {
+          tomori_nickname: "_rt_replacement_character",
+          attribute_list: ["_rt_replacement_private", "_rt_replacement_public"],
+          attribute_public_flags: [false, true],
+          sample_dialogues_in: ["_rt_replacement_input"],
+          sample_dialogues_out: ["_rt_replacement_output"],
+          trigger_words: ["_rt_replacement_trigger"],
+          persona_prompt: "_rt_replacement_prompt",
+          persona_lineage_id: 999_999,
+          preset_lineage_id: 900_201,
+          is_nsfw: true,
+          naming_config: {
+            prefixes: { neutral: "New" },
+            suffixes: {},
+            addressTerms: { neutral: "new friend" },
+          },
+          speech_voice_design_prompt: "_rt_replacement_voice_design",
+          voice_source_priority: "clone",
+          natural_nudge_talkativeness: 4,
+          natural_nudge_interests: [{ label: "New interest", description: "New description" }],
+          natural_nudge_idle_nudges: [
+            {
+              id: "new-id",
+              category: "start_topic",
+              title: "New idle",
+              brief: "New brief",
+              agenda_hint: null,
+              prerequisites: [],
+              recommended_tools: [],
+            },
+          ],
+          physical_appearance_tags: ["_rt_replacement_tag"],
+          char_ref_url: "_rt_replacement_reference",
+          nai_attg_author: "_rt_replacement_author",
+          nai_attg_title: "_rt_replacement_title",
+          nai_attg_tags: "_rt_replacement_tags",
+          nai_attg_genre: "_rt_replacement_genre",
+          nai_attg_stars: 4,
+        },
+      });
+      expect(result).toEqual({
+        personaId: targetPersonaId,
+        personaLineageId: targetLineageId,
+        wasMain: false,
+        previousAvatarUrl: "_rt_preserved_avatar",
+      });
+
+      const [sourceAfter] = await testSql<Array<{ is_alter: boolean }>>`
+        SELECT is_alter FROM personas WHERE persona_id = ${refs.personaId}
+      `;
+      const [targetAfter] = await testSql<
+        Array<{
+          is_alter: boolean;
+          persona_lineage_id: number | string;
+          preset_lineage_id: number | string | null;
+          preset_language: string | null;
+          is_nsfw: boolean;
+          attribute_list: string[];
+          webhook_avatar_url: string | null;
+          persona_prompt: string | null;
+          trigger_words: string[];
+          reward_conditioning_enabled: boolean;
+          punish_conditioning_enabled: boolean;
+          humanizer_degree: number | null;
+        }>
+      >`
+        SELECT
+          p.is_alter,
+          p.persona_lineage_id,
+          p.preset_lineage_id,
+          p.preset_language,
+          p.is_nsfw,
+          p.attribute_list,
+          p.webhook_avatar_url,
+          pc.persona_prompt,
+          pc.trigger_words,
+          pc.reward_conditioning_enabled,
+          pc.punish_conditioning_enabled,
+          pc.humanizer_degree
+        FROM personas p
+        JOIN persona_configs pc ON pc.persona_id = p.persona_id
+        WHERE p.persona_id = ${targetPersonaId}
+      `;
+      expect(sourceAfter.is_alter).toBe(false);
+      expect(targetAfter.is_alter).toBe(true);
+      expect(Number(targetAfter.persona_lineage_id)).toBe(targetLineageId);
+      expect(Number(targetAfter.preset_lineage_id)).toBe(900_201);
+      expect(targetAfter.preset_language).toBeNull();
+      expect(targetAfter.is_nsfw).toBe(true);
+      expect(targetAfter.attribute_list).toEqual(["_rt_replacement_private", "_rt_replacement_public"]);
+      expect(targetAfter.webhook_avatar_url).toBe("_rt_preserved_avatar");
+      expect(targetAfter.persona_prompt).toBe("_rt_replacement_prompt");
+      expect(targetAfter.trigger_words).toEqual(["_rt_replacement_trigger"]);
+      expect(targetAfter.reward_conditioning_enabled).toBe(false);
+      expect(targetAfter.punish_conditioning_enabled).toBe(false);
+      expect(targetAfter.humanizer_degree).toBe(3);
+
+      const attributes = await testSql<Array<{ attribute_text: string; is_public: boolean }>>`
+        SELECT attribute_text, is_public
+        FROM persona_attributes
+        WHERE persona_id = ${targetPersonaId}
+        ORDER BY attribute_order
+      `;
+      expect(attributes).toEqual([
+        { attribute_text: "_rt_replacement_private", is_public: false },
+        { attribute_text: "_rt_replacement_public", is_public: true },
+      ]);
+
+      const [operationalConfig] = await testSql<Array<{ context_note: string; context_note_depth: number }>>`
+        SELECT context_note, context_note_depth
+        FROM persona_context_note_configs
+        WHERE persona_id = ${targetPersonaId}
+      `;
+      expect(operationalConfig).toEqual({ context_note: "_rt_preserved_context", context_note_depth: 7 });
+
+      const [spriteCount] = await testSql<Array<{ count: number | string }>>`
+        SELECT COUNT(*)::INT AS count FROM persona_sprites WHERE persona_id = ${targetPersonaId}
+      `;
+      expect(Number(spriteCount.count)).toBe(0);
+
+      const [characterConfigs] = await testSql<
+        Array<{
+          physical_appearance_tags: string[];
+          char_ref_url: string | null;
+          nai_attg_author: string | null;
+          nai_attg_title: string | null;
+          nai_attg_tags: string | null;
+          nai_attg_genre: string | null;
+          nai_attg_stars: number | null;
+        }>
+      >`
+        SELECT
+          pic.physical_appearance_tags,
+          pic.char_ref_url,
+          ptc.nai_attg_author,
+          ptc.nai_attg_title,
+          ptc.nai_attg_tags,
+          ptc.nai_attg_genre,
+          ptc.nai_attg_stars
+        FROM persona_imagegen_configs pic
+        JOIN persona_textgen_configs ptc ON ptc.persona_id = pic.persona_id
+        WHERE pic.persona_id = ${targetPersonaId}
+      `;
+      expect(characterConfigs).toEqual({
+        physical_appearance_tags: ["_rt_replacement_tag"],
+        char_ref_url: "_rt_replacement_reference",
+        nai_attg_author: "_rt_replacement_author",
+        nai_attg_title: "_rt_replacement_title",
+        nai_attg_tags: "_rt_replacement_tags",
+        nai_attg_genre: "_rt_replacement_genre",
+        nai_attg_stars: 4,
+      });
+
+      const [voiceConfig] = await testSql`
+        SELECT speech_voice_sample_id, speech_voice_id, speech_voice_name,
+          speech_voice_design_prompt, voice_source_priority
+        FROM persona_voice_configs WHERE persona_id = ${targetPersonaId}
+      `;
+      expect(voiceConfig).toEqual({
+        speech_voice_sample_id: null,
+        speech_voice_id: null,
+        speech_voice_name: null,
+        speech_voice_design_prompt: "_rt_replacement_voice_design",
+        voice_source_priority: "clone",
+      });
+
+      const [nudgeConfig] = await testSql`
+        SELECT talkativeness, interests, authored_idle_nudges, disabled_idle_nudge_ids
+        FROM persona_natural_nudge_configs WHERE persona_id = ${targetPersonaId}
+      `;
+      expect(nudgeConfig).toEqual({
+        talkativeness: 4,
+        interests: [{ label: "New interest", description: "New description" }],
+        authored_idle_nudges: [
+          {
+            id: "new-id",
+            category: "start_topic",
+            title: "New idle",
+            brief: "New brief",
+            agenda_hint: null,
+            prerequisites: [],
+            recommended_tools: [],
+          },
+        ],
+        disabled_idle_nudge_ids: [],
+      });
+
+      const [namingConfig] = await testSql`
+        SELECT prefixes, suffixes, address_terms
+        FROM persona_naming_configs WHERE persona_id = ${targetPersonaId}
+      `;
+      expect(namingConfig).toEqual({
+        prefixes: { neutral: "New" },
+        suffixes: {},
+        address_terms: { neutral: "new friend" },
+      });
+
+      const [binding] = await testSql`
+        SELECT pending_delete FROM speech_voice_bindings
+        WHERE persona_id = ${targetPersonaId} AND saved_config_id = ${savedConfigId}
+      `;
+      expect(binding.pending_delete).toBe(true);
+
+      const [serverMemory] = await testSql<Array<{ persona_id: number; persona_lineage_id: number | string }>>`
+        SELECT persona_id, persona_lineage_id
+        FROM server_memories
+        WHERE content = ${serverMemoryContent}
+      `;
+      expect(serverMemory.persona_id).toBe(targetPersonaId);
+      expect(Number(serverMemory.persona_lineage_id)).toBe(targetLineageId);
+
+      const [personalMemory] = await testSql<Array<{ persona_lineage_id: number | string }>>`
+        SELECT persona_lineage_id
+        FROM personal_memories
+        WHERE content = ${personalMemoryContent}
+      `;
+      expect(Number(personalMemory.persona_lineage_id)).toBe(targetLineageId);
+    } finally {
+      await testSql`DELETE FROM server_memories WHERE content = ${serverMemoryContent}`;
+      await testSql`DELETE FROM personal_memories WHERE content = ${personalMemoryContent}`;
+      if (savedConfigId !== null) {
+        await testSql`DELETE FROM saved_provider_configs WHERE saved_config_id = ${savedConfigId}`;
+      }
+      if (targetPersonaId !== null) {
+        await testSql`DELETE FROM personas WHERE persona_id = ${targetPersonaId}`;
+      }
+    }
+  });
+
+  it("replaceCharacterConfig resets character-scoped settings before applying a preset pointer", async () => {
+    const suffix = Date.now();
+    const presetName = `_rt_replace_config_preset_${suffix}`;
+    const memoryContent = `_rt_replace_config_memory_${suffix}`;
+    const presetNamingConfig = {
+      prefixes: { neutral: "Preset" },
+      suffixes: {},
+      addressTerms: { neutral: "friend" },
+    };
+    let personaId: number | null = null;
+    let savedConfigId: number | null = null;
+
+    const [preset] = await testSql<TomoriPresetRow[]>`
+      INSERT INTO persona_presets (
+        persona_preset_name, persona_preset_desc, preset_lineage_id, preset_language,
+        preset_attribute_list, preset_attribute_public_flags, preset_sample_dialogues_in,
+        preset_sample_dialogues_out, preset_trigger_words, preset_naming_config
+      ) VALUES (
+        ${presetName}, '_rt_replace_config_prompt', ${900_300 + (suffix % 1000)}, 'en-US',
+        ARRAY['_rt_replace_config_attribute']::TEXT[], ARRAY[false]::BOOLEAN[],
+        ARRAY['_rt_replace_config_input']::TEXT[], ARRAY['_rt_replace_config_output']::TEXT[],
+        ARRAY['_rt_replace_config_trigger']::TEXT[], ${JSON.stringify(presetNamingConfig)}::jsonb
+      ) RETURNING *
+    `;
+    const persona = await personaRepository.createAlterPersona({
+      serverId: refs.serverId,
+      nickname: `_rt_replace_config_persona_${suffix}`,
+      attributes: ["_rt_old_config_attribute"],
+      sampleDialoguesIn: [],
+      sampleDialoguesOut: [],
+    });
+    if (!persona?.persona_id) throw new Error("Could not create preset replacement fixture");
+    personaId = persona.persona_id;
+    const personaLineageId = Number(persona.persona_lineage_id);
+
+    try {
+      expect(await personaRepository.setPhysicalAppearanceTags(personaId, ["_rt_old_config_tag"])).toBe(true);
+      expect(await personaRepository.setCharRef(personaId, "_rt_old_config_reference")).toBe(true);
+      expect(
+        await personaRepository.setNaiAttg(personaId, {
+          nai_attg_author: "_rt_old_config_author",
+          nai_attg_title: "_rt_old_config_title",
+          nai_attg_tags: "_rt_old_config_tags",
+          nai_attg_genre: "_rt_old_config_genre",
+          nai_attg_stars: 3,
+        }),
+      ).toBe(true);
+      expect(
+        await personaRepository.setVoiceConfig(personaId, {
+          speech_voice_sample_id: null,
+          speech_voice_id: "_rt_old_config_voice_id",
+          speech_voice_name: "Old voice",
+          speech_voice_design_prompt: "_rt_old_config_voice_prompt",
+          voice_source_priority: "clone",
+        }),
+      ).toBe(true);
+      expect(
+        await personaRepository.updateNamingConfig(personaId, {
+          prefixes: { neutral: "Old" },
+          suffixes: {},
+          addressTerms: { neutral: "old friend" },
+        }),
+      ).toBe(true);
+      await testSql`
+        INSERT INTO persona_natural_nudge_configs (
+          persona_id, talkativeness, interests, authored_idle_nudges, disabled_idle_nudge_ids
+        ) VALUES (
+          ${personaId}, 4, '[{"label":"Old","description":"Old interest"}]'::jsonb,
+          '[{"id":"old-id","category":"start_topic","title":"Old idle","brief":"Old brief","agenda_hint":null,"prerequisites":[],"recommended_tools":[]}]'::jsonb,
+          '["old-id"]'::jsonb
+        )
+      `;
+      const [savedConfig] = await testSql<Array<{ saved_config_id: number }>>`
+        INSERT INTO saved_provider_configs (server_id, provider)
+        VALUES (${refs.serverId}, ${`_rt_replace_pointer_google_${suffix}`})
+        RETURNING saved_config_id
+      `;
+      savedConfigId = savedConfig.saved_config_id;
+      await testSql`
+        INSERT INTO speech_voice_bindings (
+          persona_id, saved_config_id, credential_revision, transport, prompt_hash, voice_id
+        ) VALUES (${personaId}, ${savedConfigId}, 1, 'google', '_rt_old_config_voice_hash', '_rt_old_config_google_voice')
+      `;
+      const [memory] = await testSql`
+        INSERT INTO server_memories (server_id, persona_id, persona_lineage_id, user_id, content)
+        VALUES (${refs.serverId}, ${personaId}, ${personaLineageId}, ${refs.userId}, ${memoryContent})
+        RETURNING server_memory_id
+      `;
+
+      const applied = await personaRepository.applyPresetPointerToPersona({
+        personaId,
+        nickname: `_rt_replaced_with_${presetName}`,
+        preset,
+        personaLineageId,
+        expectedServerId: refs.serverId,
+        expectedLineageId: personaLineageId,
+        replaceCharacterConfig: true,
+      });
+      expect(applied?.is_pointer).toBe(true);
+      expect(Number(applied?.persona_lineage_id)).toBe(personaLineageId);
+
+      const [characterConfigs] = await testSql`
+        SELECT pic.physical_appearance_tags, pic.char_ref_url,
+          ptc.nai_attg_author, ptc.nai_attg_title, ptc.nai_attg_tags, ptc.nai_attg_genre, ptc.nai_attg_stars
+        FROM persona_imagegen_configs pic
+        JOIN persona_textgen_configs ptc ON ptc.persona_id = pic.persona_id
+        WHERE pic.persona_id = ${personaId}
+      `;
+      expect(characterConfigs).toEqual({
+        physical_appearance_tags: [],
+        char_ref_url: null,
+        nai_attg_author: null,
+        nai_attg_title: null,
+        nai_attg_tags: null,
+        nai_attg_genre: null,
+        nai_attg_stars: null,
+      });
+      const [voiceConfig] = await testSql`
+        SELECT speech_voice_sample_id, speech_voice_id, speech_voice_name,
+          speech_voice_design_prompt, voice_source_priority
+        FROM persona_voice_configs WHERE persona_id = ${personaId}
+      `;
+      expect(voiceConfig).toEqual({
+        speech_voice_sample_id: null,
+        speech_voice_id: null,
+        speech_voice_name: null,
+        speech_voice_design_prompt: null,
+        voice_source_priority: "design",
+      });
+      const [namingConfig] = await testSql`
+        SELECT prefixes, suffixes, address_terms
+        FROM persona_naming_configs WHERE persona_id = ${personaId}
+      `;
+      expect(namingConfig).toEqual({
+        prefixes: { neutral: "Preset" },
+        suffixes: {},
+        address_terms: { neutral: "friend" },
+      });
+      const [nudgeConfigCount] = await testSql`
+        SELECT COUNT(*)::int AS count FROM persona_natural_nudge_configs WHERE persona_id = ${personaId}
+      `;
+      expect(nudgeConfigCount.count).toBe(0);
+      const [binding] = await testSql`
+        SELECT pending_delete FROM speech_voice_bindings
+        WHERE persona_id = ${personaId} AND saved_config_id = ${savedConfigId}
+      `;
+      expect(binding.pending_delete).toBe(true);
+      const [keptMemory] = await testSql`
+        SELECT persona_id, persona_lineage_id FROM server_memories WHERE server_memory_id = ${memory.server_memory_id}
+      `;
+      expect(keptMemory).toEqual({ persona_id: personaId, persona_lineage_id: personaLineageId });
+    } finally {
+      await testSql`DELETE FROM server_memories WHERE content = ${memoryContent}`;
+      if (savedConfigId !== null) {
+        await testSql`DELETE FROM saved_provider_configs WHERE saved_config_id = ${savedConfigId}`;
+      }
+      if (personaId !== null) {
+        await testSql`DELETE FROM personas WHERE persona_id = ${personaId}`;
+      }
+      await testSql`DELETE FROM persona_presets WHERE persona_preset_name = ${presetName}`;
+    }
+  });
+
+  it("replaceCharacterFromCard leaves direct assignments attached to the same persona", async () => {
+    const suffix = Date.now();
+    const sourceName = `_rt_replace_assignment_source_${suffix}`;
+    const targetName = `_rt_replace_assignment_control_${suffix}`;
+    const channelDiscId = `_rt_replace_channel_${suffix}`;
+    const blockedUserDiscId = `_rt_replace_user_${suffix}`;
+    const serverMemoryContent = `_rt_replace_assignment_memory_${suffix}`;
+    let sourcePersonaId: number | null = null;
+    let targetPersonaId: number | null = null;
+
+    const createdRows = await testSql<
+      Array<{ persona_id: number; persona_lineage_id: number | string; persona_nickname: string }>
+    >`
+      INSERT INTO personas (server_id, persona_nickname, is_alter)
+      VALUES
+        (${refs.serverId}, ${sourceName}, true),
+        (${refs.serverId}, ${targetName}, true)
+      RETURNING persona_id, persona_lineage_id, persona_nickname
+    `;
+    const sourceRow = createdRows.find((row) => row.persona_nickname === sourceName);
+    const targetRow = createdRows.find((row) => row.persona_nickname === targetName);
+    expect(sourceRow).toBeDefined();
+    expect(targetRow).toBeDefined();
+    if (!sourceRow || !targetRow) return;
+
+    sourcePersonaId = sourceRow.persona_id;
+    targetPersonaId = targetRow.persona_id;
+
+    await testSql`
+      INSERT INTO server_memories (server_id, persona_id, persona_lineage_id, user_id, content)
+      VALUES (
+        ${refs.serverId},
+        ${sourcePersonaId},
+        ${Number(sourceRow.persona_lineage_id)},
+        ${refs.userId},
+        ${serverMemoryContent}
+      )
+    `;
+    await testSql`
+      INSERT INTO channel_persona_whitelist (server_id, channel_disc_id, persona_id)
+      VALUES (${refs.serverId}, ${channelDiscId}, ${sourcePersonaId})
+    `;
+    await testSql`
+      INSERT INTO persona_user_blocks (
+        server_id, persona_id, user_disc_id, block_type, reason, expires_at
+      )
+      VALUES (
+        ${refs.serverId},
+        ${sourcePersonaId},
+        ${blockedUserDiscId},
+        'block',
+        'replacement regression test',
+        NOW() + INTERVAL '1 day'
+      )
+    `;
+
+    try {
+      const result = await personaRepository.replaceCharacterFromCard({
+        personaId: sourcePersonaId,
+        serverId: refs.serverId,
+        card: {
+          tomori_nickname: "_rt_replaced_source_character",
+          attribute_list: [],
+          sample_dialogues_in: [],
+          sample_dialogues_out: [],
+          trigger_words: ["_rt_replaced_source_trigger"],
+          persona_prompt: "_rt_replaced_source_prompt",
+        },
+      });
+      expect(result).toEqual({
+        personaId: sourcePersonaId,
+        personaLineageId: Number(sourceRow.persona_lineage_id),
+        wasMain: false,
+        previousAvatarUrl: null,
+      });
+
+      const [sourceAfter] = await testSql<
+        Array<{ persona_nickname: string; persona_lineage_id: number | string; is_alter: boolean }>
+      >`
+        SELECT persona_nickname, persona_lineage_id, is_alter
+        FROM personas
+        WHERE persona_id = ${sourcePersonaId}
+      `;
+      expect(sourceAfter.persona_nickname).toBe("_rt_replaced_source_character");
+      expect(Number(sourceAfter.persona_lineage_id)).toBe(Number(sourceRow.persona_lineage_id));
+      expect(sourceAfter.is_alter).toBe(true);
+
+      const [targetAfter] = await testSql<Array<{ persona_lineage_id: number | string }>>`
+        SELECT persona_lineage_id FROM personas WHERE persona_id = ${targetPersonaId}
+      `;
+      expect(Number(targetAfter.persona_lineage_id)).toBe(Number(targetRow.persona_lineage_id));
+
+      const [serverMemory] = await testSql<Array<{ persona_id: number; persona_lineage_id: number | string }>>`
+        SELECT persona_id, persona_lineage_id
+        FROM server_memories
+        WHERE content = ${serverMemoryContent}
+      `;
+      expect(serverMemory.persona_id).toBe(sourcePersonaId);
+      expect(Number(serverMemory.persona_lineage_id)).toBe(Number(sourceRow.persona_lineage_id));
+
+      const [whitelistEntry] = await testSql<Array<{ persona_id: number }>>`
+        SELECT persona_id
+        FROM channel_persona_whitelist
+        WHERE server_id = ${refs.serverId} AND channel_disc_id = ${channelDiscId}
+      `;
+      expect(whitelistEntry.persona_id).toBe(sourcePersonaId);
+
+      const [blockEntry] = await testSql<Array<{ persona_id: number }>>`
+        SELECT persona_id
+        FROM persona_user_blocks
+        WHERE server_id = ${refs.serverId} AND user_disc_id = ${blockedUserDiscId}
+      `;
+      expect(blockEntry.persona_id).toBe(sourcePersonaId);
+    } finally {
+      await testSql`DELETE FROM server_memories WHERE content = ${serverMemoryContent}`;
+      if (sourcePersonaId !== null) {
+        await testSql`DELETE FROM personas WHERE persona_id = ${sourcePersonaId}`;
+      }
+      if (targetPersonaId !== null) {
+        await testSql`DELETE FROM personas WHERE persona_id = ${targetPersonaId}`;
+      }
+    }
+  });
+
   it("addSampleDialoguePair appends TEXT[] dialogue arrays", async () => {
     await testSql`
       UPDATE personas
@@ -768,9 +1390,10 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
         personaId: refs.personaId,
         nickname: "_rt_pointer_persona",
         preset,
-        personaLineageId: presetLineageId,
+        personaLineageId: refs.personaLineageId,
       });
       expect(applied?.is_pointer).toBe(true);
+      expect(Number(applied?.persona_lineage_id)).toBe(refs.personaLineageId);
 
       await testSql`
         UPDATE persona_presets
@@ -801,7 +1424,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
         WHERE persona_id = ${refs.personaId}
       `;
       expect(forkedRow.is_pointer).toBe(false);
-      expect(Number(forkedRow.persona_lineage_id)).toBe(presetLineageId);
+      expect(Number(forkedRow.persona_lineage_id)).toBe(refs.personaLineageId);
 
       await testSql`
         UPDATE persona_presets

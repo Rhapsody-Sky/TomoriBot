@@ -26,6 +26,7 @@ import type { PersonaAutochRuntimeStateRow } from "@/types/db/schema";
 import { EMPTY_PERSONA_NAMING_CONFIG, type PersonaNamingConfig } from "@/types/personaNaming";
 import type { SqlParameterArray } from "@/types/db/sqlOperations";
 import { DatabaseUnavailableError } from "@/types/errors";
+import type { PresetExportData } from "@/types/preset/presetExport";
 import { getCachedLLM } from "@/utils/cache/llmCache";
 import { invalidateTomoriStateCache } from "@/utils/cache/tomoriStateCacheStore";
 import { invalidatePersonaAppearance } from "@/utils/cache/personaAppearanceCacheStore";
@@ -42,6 +43,9 @@ import { decryptApiKey } from "@/utils/security/crypto";
 import { llmProviderRepo } from "@/utils/db/repositories/LlmProviderRepository";
 import { userNamingRepository } from "@/utils/db/repositories/UserNamingRepository";
 import { naturalNudgeRepository } from "@/modules/natural-nudges/db/repositories";
+import { DEFAULT_NATURAL_NUDGE_TALKATIVENESS } from "@/modules/natural-nudges/db/types";
+import { lorebookRepository } from "@/modules/lorebooks/db/repositories";
+import type { LorebookEntryInput, LorebookEntryRow } from "@/modules/lorebooks/db/types";
 import { type MemoryValidationResult, getMemoryLimits } from "@/utils/misc/memoryLimits";
 import { getUnconfiguredLlm } from "@/utils/provider/unconfiguredLlm";
 import { log } from "@/utils/misc/logger";
@@ -94,6 +98,13 @@ type PersonaConfigBundle = {
   imagegen_configs: PersonaImagegenConfigsRow | null;
   textgen_configs: PersonaTextgenConfigsRow | null;
 };
+
+interface PersonaCharacterReplacementResult {
+  personaId: number;
+  personaLineageId: number;
+  wasMain: boolean;
+  previousAvatarUrl: string | null;
+}
 
 type PersonaExportShape = {
   personas: PersonaConfigBundle[];
@@ -1068,6 +1079,241 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     }
   }
 
+  /**
+   * Replaces a persona's materialized character definition from an imported card.
+   * Identity and non-character operational state are deliberately untouched:
+   * persona id, memory lineage, role, reminders, non-voice assignments, and runtime state
+   * continue to belong to the same row.
+   */
+  async replaceCharacterFromCard(params: {
+    personaId: number;
+    serverId: number;
+    card: PresetExportData;
+    avatarUrl?: string | null;
+    lorebookEntries?: readonly LorebookEntryInput[];
+    expectedLorebookEntries?: readonly LorebookEntryRow[];
+    expectedLineageId?: number;
+  }): Promise<PersonaCharacterReplacementResult | null> {
+    try {
+      const result = await sql.transaction(async (tx) => {
+        const [server] = await tx<Array<{ server_disc_id: string }>>`
+          SELECT server_disc_id FROM servers WHERE server_id = ${params.serverId} FOR UPDATE
+        `;
+        if (!server) {
+          throw new Error("Persona replacement server was not found.");
+        }
+        const [source] = await tx<
+          Array<{
+            persona_id: number;
+            persona_lineage_id: number | string;
+            is_alter: boolean;
+            webhook_avatar_url: string | null;
+          }>
+        >`
+          SELECT persona_id, persona_lineage_id, is_alter, webhook_avatar_url
+          FROM personas
+          WHERE persona_id = ${params.personaId}
+            AND server_id = ${params.serverId}
+          FOR UPDATE
+        `;
+        if (!source) {
+          throw new Error("Persona replacement source was not found on the requested server.");
+        }
+
+        const personaLineageId = Number(source.persona_lineage_id);
+        if (params.expectedLineageId !== undefined && params.expectedLineageId !== personaLineageId) {
+          throw new Error("Persona lineage changed during replacement.");
+        }
+        if (!Number.isSafeInteger(personaLineageId) || personaLineageId <= 0) {
+          throw new Error(`Persona replacement source ${params.personaId} has an invalid lineage id.`);
+        }
+
+        await tx`
+          UPDATE personas
+          SET
+            persona_nickname = ${params.card.tomori_nickname},
+            attribute_list = ${sql.array(params.card.attribute_list, "TEXT")},
+            sample_dialogues_in = ${sql.array(params.card.sample_dialogues_in, "TEXT")},
+            sample_dialogues_out = ${sql.array(params.card.sample_dialogues_out, "TEXT")},
+            webhook_avatar_url = CASE
+              WHEN ${params.avatarUrl !== undefined} THEN ${params.avatarUrl ?? null}
+              ELSE webhook_avatar_url
+            END,
+            is_pointer = false,
+            preset_lineage_id = ${params.card.preset_lineage_id ?? null},
+            preset_language = NULL,
+            is_nsfw = ${params.card.is_nsfw === true},
+            applied_avatar_hash = NULL,
+            updated_at = NOW()
+          WHERE persona_id = ${params.personaId}
+        `;
+
+        await tx`DELETE FROM persona_attributes WHERE persona_id = ${params.personaId}`;
+        const publicFlags = normalizeAttributePublicFlags(
+          params.card.attribute_list,
+          params.card.attribute_public_flags,
+        );
+        for (let index = 0; index < params.card.attribute_list.length; index++) {
+          await tx`
+            INSERT INTO persona_attributes (
+              persona_id, attribute_order, attribute_text, is_public
+            )
+            VALUES (
+              ${params.personaId},
+              ${index + 1},
+              ${params.card.attribute_list[index]},
+              ${publicFlags[index]}
+            )
+          `;
+        }
+
+        // Character cards replace voice settings but leave the persona LLM, humanizer,
+        // conditioning toggles, and context note intact.
+        await tx`
+          INSERT INTO persona_configs (persona_id, trigger_words, persona_prompt)
+          VALUES (
+            ${params.personaId},
+            ${sql.array(params.card.trigger_words, "TEXT")},
+            ${params.card.persona_prompt ?? null}
+          )
+          ON CONFLICT (persona_id) DO UPDATE SET
+            trigger_words = EXCLUDED.trigger_words,
+            persona_prompt = EXCLUDED.persona_prompt,
+            updated_at = NOW()
+        `;
+        await tx`
+          INSERT INTO persona_imagegen_configs (
+            persona_id, physical_appearance_tags, char_ref_url
+          )
+          VALUES (
+            ${params.personaId},
+            ${sql.array(params.card.physical_appearance_tags ?? [], "TEXT")},
+            ${params.card.char_ref_url ?? null}
+          )
+          ON CONFLICT (persona_id) DO UPDATE SET
+            physical_appearance_tags = EXCLUDED.physical_appearance_tags,
+            char_ref_url = EXCLUDED.char_ref_url,
+            updated_at = NOW()
+        `;
+        await tx`
+          INSERT INTO persona_textgen_configs (
+            persona_id, nai_attg_author, nai_attg_title, nai_attg_tags,
+            nai_attg_genre, nai_attg_stars
+          )
+          VALUES (
+            ${params.personaId},
+            ${params.card.nai_attg_author ?? null},
+            ${params.card.nai_attg_title ?? null},
+            ${params.card.nai_attg_tags ?? null},
+            ${params.card.nai_attg_genre ?? null},
+            ${params.card.nai_attg_stars ?? null}
+          )
+          ON CONFLICT (persona_id) DO UPDATE SET
+            nai_attg_author = EXCLUDED.nai_attg_author,
+            nai_attg_title = EXCLUDED.nai_attg_title,
+            nai_attg_tags = EXCLUDED.nai_attg_tags,
+            nai_attg_genre = EXCLUDED.nai_attg_genre,
+            nai_attg_stars = EXCLUDED.nai_attg_stars,
+            updated_at = NOW()
+        `;
+        await tx`
+          INSERT INTO persona_voice_configs (
+            persona_id, speech_voice_sample_id, speech_voice_id, speech_voice_name,
+            speech_voice_design_prompt, voice_source_priority
+          )
+          VALUES (
+            ${params.personaId},
+            NULL,
+            NULL,
+            NULL,
+            ${params.card.speech_voice_design_prompt ?? null},
+            ${params.card.voice_source_priority ?? "design"}
+          )
+          ON CONFLICT (persona_id) DO UPDATE SET
+            speech_voice_sample_id = EXCLUDED.speech_voice_sample_id,
+            speech_voice_id = EXCLUDED.speech_voice_id,
+            speech_voice_name = EXCLUDED.speech_voice_name,
+            speech_voice_design_prompt = EXCLUDED.speech_voice_design_prompt,
+            voice_source_priority = EXCLUDED.voice_source_priority,
+            updated_at = NOW()
+        `;
+        if (
+          !(await naturalNudgeRepository.savePersonaConfig(
+            params.personaId,
+            {
+              talkativeness: params.card.natural_nudge_talkativeness ?? DEFAULT_NATURAL_NUDGE_TALKATIVENESS,
+              interests: params.card.natural_nudge_interests ?? [],
+            },
+            tx,
+          ))
+        ) {
+          throw new Error("Persona Natural Nudges replacement failed.");
+        }
+        await tx`
+          UPDATE persona_natural_nudge_configs
+          SET authored_idle_nudges = ${params.card.natural_nudge_idle_nudges ?? []}::jsonb,
+            disabled_idle_nudge_ids = '[]'::jsonb
+          WHERE persona_id = ${params.personaId}
+        `;
+        await userNamingRepository.savePersonaConfig(
+          params.personaId,
+          params.card.naming_config ?? EMPTY_PERSONA_NAMING_CONFIG,
+          tx,
+        );
+        await tx`
+          UPDATE speech_voice_bindings
+          SET pending_delete = true
+          WHERE persona_id = ${params.personaId}
+        `;
+
+        // Persona cards do not contain sprite archives. Remove the previous
+        // character's rows so stale expressions are never shown as the new one.
+        await tx`DELETE FROM persona_sprites WHERE persona_id = ${params.personaId}`;
+
+        if (
+          params.expectedLorebookEntries !== undefined &&
+          !(await lorebookRepository.matchesLineageSnapshot(
+            params.serverId,
+            personaLineageId,
+            params.expectedLorebookEntries,
+            tx,
+          ))
+        ) {
+          throw new Error("Persona lorebook changed during confirmation.");
+        }
+        if (
+          params.lorebookEntries !== undefined &&
+          (await lorebookRepository.replaceLineageEntries(
+            params.serverId,
+            personaLineageId,
+            params.lorebookEntries,
+            tx,
+          )) !== "replaced"
+        ) {
+          throw new Error("Persona lorebook replacement failed.");
+        }
+
+        return {
+          replacement: {
+            personaId: source.persona_id,
+            personaLineageId,
+            wasMain: !source.is_alter,
+            previousAvatarUrl: source.webhook_avatar_url,
+          },
+          serverDiscId: server.server_disc_id,
+        };
+      });
+      if (result) {
+        invalidateTomoriStateCache(result.serverDiscId);
+        invalidatePersonaSpriteCache(params.personaId);
+      }
+      return result?.replacement ?? null;
+    } catch (error) {
+      log.error(`Error replacing character data for persona ${params.personaId}:`, error);
+      return null;
+    }
+  }
+
   async setAvatar(personaId: number, avatarUrl: string | null): Promise<boolean> {
     try {
       const result = await sql`
@@ -1190,6 +1436,11 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     triggerWords?: string[];
     personaPrompt?: string | null;
     preservedNamingConfig?: PersonaNamingConfig;
+    lorebookEntries?: readonly LorebookEntryInput[];
+    expectedLorebookEntries?: readonly LorebookEntryRow[];
+    expectedServerId?: number;
+    expectedLineageId?: number;
+    replaceCharacterConfig?: boolean;
   }): Promise<TomoriRow | null> {
     const pointerLineageId = normalizeLineageId(params.preset.preset_lineage_id);
     if (pointerLineageId === null) {
@@ -1199,6 +1450,9 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
 
     try {
       const row = await sql.transaction(async (tx) => {
+        if (params.expectedServerId !== undefined) {
+          await tx`SELECT server_id FROM servers WHERE server_id = ${params.expectedServerId} FOR UPDATE`;
+        }
         const [updatedRow] = await tx`
           UPDATE personas
           SET
@@ -1220,6 +1474,8 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
             applied_avatar_hash = NULL,
             updated_at = NOW()
           WHERE persona_id = ${params.personaId}
+            AND (${params.expectedServerId ?? null}::int IS NULL OR server_id = ${params.expectedServerId ?? null})
+            AND (${params.expectedLineageId ?? null}::bigint IS NULL OR persona_lineage_id = ${params.expectedLineageId ?? null})
           RETURNING *
         `;
         if (!updatedRow?.persona_id) {
@@ -1227,25 +1483,95 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
         }
 
         await this.replacePresetAttributesWithClient(tx, params.personaId, params.preset);
+        const preservePresetIdentity =
+          params.replaceCharacterConfig !== true && params.preservedNamingConfig !== undefined;
         await this.writePresetPersonaConfigWithClient(
           tx,
           params.personaId,
           params.triggerWords ?? resolvePresetTriggerWords(params.preset),
           params.personaPrompt ?? resolvePresetPersonaPrompt(params.preset),
-          params.preservedNamingConfig !== undefined,
+          preservePresetIdentity,
         );
-        if (params.preservedNamingConfig) {
+        if (params.replaceCharacterConfig === true) {
+          await userNamingRepository.savePersonaConfig(params.personaId, params.preset.preset_naming_config, tx);
+        } else if (params.preservedNamingConfig) {
           await userNamingRepository.savePersonaConfig(params.personaId, params.preservedNamingConfig, tx);
         }
         // Drop persona sprite rows so re-pointing resolves official preset sprites live (the caller cleans up
         // server-owned sprite images; shared preset images are immutable).
         await tx`DELETE FROM persona_sprites WHERE persona_id = ${params.personaId}`;
         // Same for the character reference; the caller deletes a server-owned image.
-        await tx`
-          UPDATE persona_imagegen_configs SET char_ref_url = NULL, updated_at = NOW()
-          WHERE persona_id = ${params.personaId}
-        `;
+        if (params.replaceCharacterConfig === true) {
+          await tx`
+            INSERT INTO persona_imagegen_configs (persona_id, physical_appearance_tags, char_ref_url)
+            VALUES (${params.personaId}, ARRAY[]::TEXT[], NULL)
+            ON CONFLICT (persona_id) DO UPDATE SET
+              physical_appearance_tags = EXCLUDED.physical_appearance_tags,
+              char_ref_url = EXCLUDED.char_ref_url,
+              updated_at = NOW()
+          `;
+          await tx`
+            INSERT INTO persona_textgen_configs (
+              persona_id, nai_attg_author, nai_attg_title, nai_attg_tags, nai_attg_genre, nai_attg_stars
+            )
+            VALUES (${params.personaId}, NULL, NULL, NULL, NULL, NULL)
+            ON CONFLICT (persona_id) DO UPDATE SET
+              nai_attg_author = NULL,
+              nai_attg_title = NULL,
+              nai_attg_tags = NULL,
+              nai_attg_genre = NULL,
+              nai_attg_stars = NULL,
+              updated_at = NOW()
+          `;
+          await tx`
+            INSERT INTO persona_voice_configs (
+              persona_id, speech_voice_sample_id, speech_voice_id, speech_voice_name,
+              speech_voice_design_prompt, voice_source_priority
+            )
+            VALUES (${params.personaId}, NULL, NULL, NULL, NULL, 'design')
+            ON CONFLICT (persona_id) DO UPDATE SET
+              speech_voice_sample_id = NULL,
+              speech_voice_id = NULL,
+              speech_voice_name = NULL,
+              speech_voice_design_prompt = NULL,
+              voice_source_priority = 'design',
+              updated_at = NOW()
+          `;
+          await tx`
+            UPDATE speech_voice_bindings
+            SET pending_delete = true
+            WHERE persona_id = ${params.personaId}
+          `;
+        } else {
+          await tx`
+            UPDATE persona_imagegen_configs SET char_ref_url = NULL, updated_at = NOW()
+            WHERE persona_id = ${params.personaId}
+          `;
+        }
         await naturalNudgeRepository.clearPersonaConfig(tx, params.personaId);
+
+        if (
+          params.expectedLorebookEntries !== undefined &&
+          !(await lorebookRepository.matchesLineageSnapshot(
+            Number(updatedRow.server_id),
+            Number(updatedRow.persona_lineage_id),
+            params.expectedLorebookEntries,
+            tx,
+          ))
+        ) {
+          throw new Error("Persona lorebook changed during confirmation.");
+        }
+        if (
+          params.lorebookEntries !== undefined &&
+          (await lorebookRepository.replaceLineageEntries(
+            Number(updatedRow.server_id),
+            Number(updatedRow.persona_lineage_id),
+            params.lorebookEntries,
+            tx,
+          )) !== "replaced"
+        ) {
+          throw new Error("Persona lorebook replacement failed.");
+        }
 
         return updatedRow;
       });
