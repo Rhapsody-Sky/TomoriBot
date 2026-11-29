@@ -8,13 +8,20 @@ import {
   type SlashCommandSubcommandBuilder,
 } from "discord.js";
 import { configRepository, personaRepository, personaSpriteRepository } from "@/utils/db/repositories";
+import { PersonaCapacityError } from "@/utils/db/repositories/PersonaRepository";
 import { setGuildBotAvatar } from "@/utils/discord/guildIdentity";
 import { invalidatePersonaSpriteCache } from "@/utils/cache/personaSpriteCache";
 import { getCachedTomoriState, invalidateTomoriStateCache } from "../../utils/cache/tomoriStateCache";
 import { localizer, getBaseTriggerWords, getDefaultBotName } from "../../utils/text/localizer";
 import { log, ColorCode } from "../../utils/misc/logger";
 import { replyInfoEmbed, promptWithRawModal, safeSelectOptionText } from "../../utils/discord/interactionHelper";
-import { type UserRow, type ErrorContext, tomoriSchema, type TomoriPresetRow } from "../../types/db/schema";
+import {
+  type UserRow,
+  type ErrorContext,
+  tomoriSchema,
+  type TomoriPresetRow,
+  type TomoriState,
+} from "@/types/db/schema";
 import type { SelectOption } from "../../types/discord/modal";
 import { buildExportFilename } from "@/utils/discord/attachmentFilename";
 import { getCachedPresetAvatar, getPresetAvatarBuffer } from "../../utils/image/avatarHelper";
@@ -99,6 +106,26 @@ export function resolveAlterPersonaName(
     takenNames,
   );
   return preferredName ?? resolveAvailablePersonaName(defaultName, presetTriggerWords, takenNames);
+}
+
+export function resolvePresetAlterIdentity(
+  locale: string,
+  defaultName: string,
+  presetTriggerWords: string[],
+  personas: readonly Pick<TomoriState, "persona_nickname" | "trigger_words">[],
+) {
+  const triggerWords = selectUnclaimedTriggerWords(
+    presetTriggerWords,
+    [...getBaseTriggerWords(locale), ...personas.flatMap((persona) => persona.trigger_words ?? [])],
+    { lowercase: false },
+  );
+  const nickname = resolveAlterPersonaName(
+    defaultName,
+    presetTriggerWords,
+    triggerWords,
+    personas.map((persona) => persona.persona_nickname),
+  );
+  return { nickname, triggerWords };
 }
 
 function normalizePresetLineageId(value: unknown): number | null {
@@ -284,7 +311,6 @@ export async function applyPresetDefault(
     const shouldUseResolvedLineageId = resolvedLineageId !== null;
 
     const allPersonas = await personaRepository.loadAllForServer(serverDiscId);
-    const allPersonaNames = allPersonas.map((persona) => persona.persona_nickname);
     const mainPersona = allPersonas.find((persona) => !persona.is_alter) ?? tomoriState;
 
     if (targetType === "default") {
@@ -512,23 +538,13 @@ export async function applyPresetDefault(
       return;
     }
 
-    // Drops triggers already claimed by existing personas so the new alter stays unambiguous, matching the loader's
-    // single-owner priority.
-    const claimedTriggerWords = [
-      ...getBaseTriggerWords(locale),
-      ...allPersonas.flatMap((persona) => persona.trigger_words ?? []),
-    ];
-    const uniqueAlterTriggers = selectUnclaimedTriggerWords(presetTriggerWords, claimedTriggerWords, {
-      lowercase: false,
-    });
-    const hasNoTriggers = uniqueAlterTriggers.length === 0;
-
-    const resolvedAlterName = resolveAlterPersonaName(
+    const { nickname: resolvedAlterName, triggerWords: uniqueAlterTriggers } = resolvePresetAlterIdentity(
+      locale,
       defaultBotName,
       presetTriggerWords,
-      uniqueAlterTriggers,
-      allPersonaNames,
+      allPersonas,
     );
+    const hasNoTriggers = uniqueAlterTriggers.length === 0;
     if (!resolvedAlterName) {
       await replyInfoEmbed(modalSubmitInteraction, locale, {
         titleKey: "commands.persona.name_conflict_title",
@@ -650,6 +666,15 @@ export async function applyPresetDefault(
       color: alterSuccessColor,
     });
   } catch (error) {
+    if (error instanceof PersonaCapacityError) {
+      await replyInfoEmbed(modalSubmitInteraction ?? interaction, locale, {
+        titleKey: "commands.persona.import.alter_limit_title",
+        descriptionKey: "commands.persona.import.alter_limit_description",
+        descriptionVars: { current: error.current, max: error.max },
+        color: ColorCode.ERROR,
+      });
+      return;
+    }
     if (isUniqueViolation(error)) {
       await replyInfoEmbed(modalSubmitInteraction ?? interaction, locale, {
         titleKey: "commands.persona.name_conflict_title",

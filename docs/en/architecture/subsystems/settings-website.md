@@ -98,8 +98,9 @@ Members with Manage Server or Administrator can additionally:
 - view and manage all server memories;
 - manage lorebook collections, entries, activation settings, and channel scopes,
   and import or export SillyTavern JSON;
-- create and import alter personas, change or remove their avatars, and delete
-  alter personas;
+- create alter personas, import persona cards, or add an official preset from
+  the import dialog. A persona added from a preset follows the official catalog.
+  Managers can also change or remove avatars and delete alter personas;
 - export the selected persona as an importable JSON card or as a PNG with its
   avatar. Cards include persona lorebook entries but do not include memories or
   the sprite archive. DM owners can export their own persona;

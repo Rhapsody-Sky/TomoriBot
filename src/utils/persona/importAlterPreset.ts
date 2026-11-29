@@ -4,6 +4,7 @@ import { lorebookEntryInputSchema, LOREBOOK_ENTRIES_PER_SCOPE_MAX } from "@/modu
 import type { Client, Guild } from "discord.js";
 import { invalidateTomoriStateCache } from "@/utils/cache/tomoriStateCache";
 import { personaRepository } from "@/utils/db/repositories";
+import { PersonaCapacityError } from "@/utils/db/repositories/PersonaRepository";
 import { presetRepository } from "@/utils/db/repositories/PresetRepository";
 import { getMemoryLimits } from "@/utils/misc/memoryLimits";
 import { log } from "@/utils/misc/logger";
@@ -156,6 +157,9 @@ export async function importAlterPreset(params: ImportAlterPresetParams): Promis
           isNsfw: presetData.is_nsfw === true,
         })) ?? undefined);
   } catch (error) {
+    if (error instanceof PersonaCapacityError) {
+      return { ok: false, reason: "limit_reached", current: error.current, max: error.max };
+    }
     if (isUniqueViolation(error)) {
       return { ok: false, reason: "name_conflict", name: presetData.tomori_nickname };
     }

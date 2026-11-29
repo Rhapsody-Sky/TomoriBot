@@ -2,7 +2,7 @@ import { type HumanizerSettings, humanizerSettingsFromDegree } from "@/constants
 import { SETUP_FEATURES, type SetupFeature } from "@/types/db/schema";
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { createHmac } from "node:crypto";
-import type { Client, Guild } from "discord.js";
+import { PermissionFlagsBits, PermissionsBitField, type Client, type Guild } from "discord.js";
 import { configRepository } from "@/utils/db/repositories/ConfigRepository";
 import { SERVER_SINGLETON_RESET_TABLES } from "@/utils/db/repositories/ResetRepository";
 import { serverRepository } from "@/utils/db/repositories/ServerRepository";
@@ -25,6 +25,7 @@ const ROLLBACK_SERVER_ID = "_rt_setup_rollback_001";
 const CACHE_SERVER_ID = "_rt_setup_cache_001";
 const NUKE_SERVER_ID = "_rt_setup_nuke_001";
 const WEB_DM_OWNER = "912345678901234567";
+const WEB_PRESET_GUILD = "812345678901234567";
 const FEATURE_SERVER_IDS = ["_rt_setup_features_all", "_rt_setup_features_none", "_rt_setup_features_bundles"];
 
 describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () => {
@@ -63,7 +64,8 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () =
         ${ROLLBACK_SERVER_ID},
         ${CACHE_SERVER_ID},
         ${NUKE_SERVER_ID},
-        ${WEB_DM_OWNER}
+        ${WEB_DM_OWNER},
+        ${WEB_PRESET_GUILD}
         , ${FEATURE_SERVER_IDS[0]}, ${FEATURE_SERVER_IDS[1]}, ${FEATURE_SERVER_IDS[2]}
       )
     `;
@@ -117,6 +119,96 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () =
       expect(server?.api_key.toString()).not.toBe("test-provider-credential");
     } finally {
       validation.mockRestore();
+      sessionLookup.mockRestore();
+    }
+  });
+
+  it("adds an official preset as an alter through the dashboard and enforces capacity on concurrent requests", async () => {
+    await initializeLocalizer();
+    let canManage = false;
+    const guild = {
+      id: WEB_PRESET_GUILD,
+      emojis: { cache: new Map() },
+      stickers: { cache: new Map() },
+      members: {
+        fetch: async () => ({
+          permissions: new PermissionsBitField(canManage ? PermissionFlagsBits.ManageGuild : []),
+        }),
+      },
+    } as unknown as Guild;
+    const { app, config } = createDashboardApp({
+      guilds: { cache: new Map([[WEB_PRESET_GUILD, guild]]) },
+    } as unknown as Client);
+    config.sessionSecret = "test-signature";
+    const session = new DashboardSessionStore().create({ id: WEB_DM_OWNER, username: "Mirri" }, "test", 3600);
+    session.guildCache = {
+      fetchedAt: Date.now(),
+      guilds: [{ id: WEB_PRESET_GUILD, name: "Test guild", iconUrl: null, memberCount: 5, canManage: true }],
+    };
+    const sessionLookup = spyOn(DashboardSessionStore.prototype, "get").mockReturnValue(session);
+    const previousLimit = process.env.MAX_PERSONAS_PER_SERVER;
+    process.env.MAX_PERSONAS_PER_SERVER = "2";
+    try {
+      const [mainPreset, alternatePreset] =
+        (await configRepository.loadPresetRowsByLocale("en-US", { nsfw: false })) ?? [];
+      if (!mainPreset || !alternatePreset) throw new Error("Expected two seeded presets");
+      const setup = await serverRepository.setup(guild, {
+        serverId: WEB_PRESET_GUILD,
+        presetId: mainPreset.persona_preset_id,
+        humanizer: 1,
+        tomoriName: "Tomori",
+        timezoneOffset: 0,
+        features: [],
+        locale: "en-US",
+        registrationLocale: "en-US",
+        providerAccess: { mode: "user-byok" },
+        systemPrompt: null,
+      });
+      const signature = createHmac("sha256", config.sessionSecret).update(session.id).digest("base64url");
+      const headers = {
+        Cookie: `${SESSION_COOKIE}=${session.id}.${signature}`,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": session.csrfToken,
+      };
+      const endpoint = `/settings/api/guilds/${WEB_PRESET_GUILD}/personas/presets`;
+      const create = () =>
+        app.request(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ presetId: alternatePreset.persona_preset_id }),
+        });
+      expect((await create()).status).toBe(403);
+      canManage = true;
+      const list = await app.request(endpoint, { headers });
+      expect(list.status).toBe(200);
+      expect(await list.json()).toMatchObject({
+        presets: expect.arrayContaining([
+          { id: String(alternatePreset.persona_preset_id), name: alternatePreset.persona_preset_name },
+        ]),
+      });
+      const responses = await Promise.all([create(), create()]);
+      expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+      const refused = await responses.find((response) => response.status === 409)?.json();
+      expect(refused).toMatchObject({ error: { code: "persona_limit" } });
+      const created = await responses.find((response) => response.status === 201)?.json();
+      const [selected] = await testSql<
+        Array<{ is_pointer: boolean; preset_lineage_id: string; persona_lineage_id: string }>
+      >`
+        SELECT is_pointer, preset_lineage_id, persona_lineage_id FROM personas
+        WHERE server_id = ${setup.server.server_id} AND persona_id = ${created?.personaId} AND is_alter
+      `;
+      expect(selected?.is_pointer).toBe(true);
+      expect(Number(selected?.preset_lineage_id)).toBe(Number(alternatePreset.preset_lineage_id));
+      expect(selected?.persona_lineage_id).toBe(selected?.preset_lineage_id);
+      const [main] = await testSql<Array<{ persona_id: number }>>`
+        SELECT persona_id FROM personas WHERE server_id = ${setup.server.server_id} AND NOT is_alter
+      `;
+      const mainId = setup.tomori.persona_id;
+      if (!mainId) throw new Error("Expected a main persona ID");
+      expect(main?.persona_id).toBe(mainId);
+    } finally {
+      if (previousLimit === undefined) delete process.env.MAX_PERSONAS_PER_SERVER;
+      else process.env.MAX_PERSONAS_PER_SERVER = previousLimit;
       sessionLookup.mockRestore();
     }
   });

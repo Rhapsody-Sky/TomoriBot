@@ -1394,6 +1394,12 @@ export function createDashboardApp(client: Client) {
           "persona_export_png",
           "persona_export_json",
           "persona_main_change",
+          "persona_import_title",
+          "persona_preset_open",
+          "persona_preset_add_hint",
+          "persona_preset_loading",
+          "persona_preset_add",
+          "persona_preset_added",
           "persona_main_label",
           "persona_main_source",
           "persona_main_preset",
@@ -3586,7 +3592,7 @@ export function createDashboardApp(client: Client) {
     const result = await requirePersonaManager(context, true);
     if (result instanceof Response) return result;
     context.header("Cache-Control", "private, no-store");
-    return context.json({ presets: await personas.listMainPersonaPresets(result.actor.user.language_pref) });
+    return context.json({ presets: await personas.listOfficialPresets(result.actor.user.language_pref) });
   });
   app.on(
     ["POST", "PUT"],
@@ -3613,6 +3619,25 @@ export function createDashboardApp(client: Client) {
       );
     },
   );
+
+  const personaPresetsPath = `${BASE_PATH}/api/guilds/:guildId/personas/presets`;
+  app.get(personaPresetsPath, async (context) => {
+    const result = await requirePersonaManager(context, false);
+    if (result instanceof Response) return result;
+    context.header("Cache-Control", "private, no-store");
+    return context.json({ presets: await personas.listOfficialPresets(result.actor.user.language_pref) });
+  });
+  app.post(personaPresetsPath, bodyLimit({ maxSize: 1024 }), async (context) => {
+    const result = await requirePersonaManager(context, false);
+    if (result instanceof Response) return result;
+    const added = await personas.addOfficialPreset(
+      result.snapshot,
+      result.actor.discordId,
+      result.actor.user.language_pref,
+      await context.req.json().catch(() => null),
+    );
+    return context.json(added, 201);
+  });
 
   app.post(`${BASE_PATH}/api/guilds/:guildId/personas/import`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);

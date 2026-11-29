@@ -194,6 +194,24 @@ const MEANINGFULLY_NULLABLE_CONFIG_FIELDS = new Set([
 
 type PersonaSwapResult = "swapped" | "roles-changed" | "failed";
 
+export class PersonaCapacityError extends Error {
+  constructor(
+    readonly current: number,
+    readonly max: number,
+  ) {
+    super("Server persona limit reached");
+  }
+}
+
+async function guardAlterCapacity(tx: SQL, serverId: number): Promise<void> {
+  await tx`SELECT server_id FROM servers WHERE server_id = ${serverId} FOR NO KEY UPDATE`;
+  const [row] = await tx<[{ count: number }]>`
+    SELECT COUNT(*)::int AS count FROM personas WHERE server_id = ${serverId}
+  `;
+  const max = getMemoryLimits().maxPersonasPerServer;
+  if (row.count >= max) throw new PersonaCapacityError(row.count, max);
+}
+
 export type UnsyncedMainPointer = {
   server_disc_id: string;
   persona_id: number;
@@ -1365,6 +1383,7 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     isNsfw?: boolean;
   }): Promise<TomoriRow | null> {
     const row = await sql.transaction(async (tx) => {
+      await guardAlterCapacity(tx, params.serverId);
       const [insertedRow] = await tx`
         INSERT INTO personas (
           server_id,
@@ -1678,6 +1697,7 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     }
 
     const row = await sql.transaction(async (tx) => {
+      await guardAlterCapacity(tx, params.serverId);
       let memoryLineageId = params.personaLineageId ?? pointerLineageId;
       if (params.useFreshLineage === true) {
         const [lineageRow] = await tx<Array<{ lineage_id: number | string | bigint }>>`

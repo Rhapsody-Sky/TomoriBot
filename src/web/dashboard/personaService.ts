@@ -5,6 +5,7 @@ import { MAX_VOICE_DESIGN_PROMPT_LENGTH } from "@/constants/speech";
 import type { TomoriPresetRow } from "@/types/db/schema";
 import {
   resolveAvailablePersonaName,
+  resolvePresetAlterIdentity,
   resolvePresetLineageId,
   resolvePresetTriggerWords,
 } from "@/commands/persona/default";
@@ -54,7 +55,7 @@ import { loadConfigPersonaVoiceView } from "@/utils/discord/interactions/configP
 import { resolveSpeechTargets } from "@/utils/provider/speechEndpointResolver";
 import { fetchElevenLabsVoiceCatalog } from "@/utils/audio/elevenLabsVoiceCatalog";
 import { loadVoiceSamples } from "@/utils/db/repositories/SpeechRepository";
-import { personaRepository } from "@/utils/db/repositories/PersonaRepository";
+import { PersonaCapacityError, personaRepository } from "@/utils/db/repositories/PersonaRepository";
 import { configRepository } from "@/utils/db/repositories/ConfigRepository";
 import { personaSpriteRepository } from "@/utils/db/repositories/PersonaSpriteRepository";
 import { setGuildBotAvatar, setGuildBotNickname } from "@/utils/discord/guildIdentity";
@@ -300,13 +301,61 @@ export class DashboardPersonaService {
     return { filename, contentType: "image/png", buffer: embedMetadataInPNG(avatar, preset.data) };
   }
 
-  async listMainPersonaPresets(locale: string) {
+  async listOfficialPresets(locale: string) {
     const presets = await configRepository.loadPresetRowsByLocale(locale, { nsfw: false });
     return (presets ?? []).flatMap((preset) =>
       resolvePresetLineageId(preset)
         ? [{ id: String(preset.persona_preset_id), name: preset.persona_preset_name }]
         : [],
     );
+  }
+
+  async addOfficialPreset(snapshot: DashboardGuildSnapshot, actorDiscordId: string, locale: string, value: unknown) {
+    const input = z.strictObject({ presetId: z.number().int().positive() }).safeParse(value);
+    if (!input.success) throw personaSettingsError("persona_preset_unavailable", 422);
+    const presets = await configRepository.loadPresetRowsByLocale(locale, { nsfw: false });
+    const preset = presets?.find((entry) => entry.persona_preset_id === input.data.presetId);
+    const lineageId = preset && resolvePresetLineageId(preset);
+    if (!preset || !lineageId) throw personaSettingsError("persona_preset_unavailable", 422);
+    const allPersonas = snapshot.rawPersonas;
+    const max = getMemoryLimits().maxPersonasPerServer;
+    const capacityError = (current: number, maxPersonas: number) =>
+      new DashboardServiceError(
+        "persona_limit",
+        409,
+        localizer(locale, "commands.persona.import.alter_limit_description", { current, max: maxPersonas }),
+      );
+    if (allPersonas.length >= max) throw capacityError(allPersonas.length, max);
+    const { nickname, triggerWords } = resolvePresetAlterIdentity(
+      locale,
+      getDefaultBotName(locale),
+      resolvePresetTriggerWords(preset, locale),
+      allPersonas,
+    );
+    if (!nickname) throw personaSettingsError("persona_preset_name_taken", 409);
+    this.assertMemoryAvailable();
+    this.assertQuota(reservePersonaQuota(actorDiscordId));
+    try {
+      const added = await personaRepository.createPresetPointerAlterPersona({
+        serverId: snapshot.serverId,
+        nickname,
+        preset,
+        personaLineageId: lineageId,
+        triggerWords,
+        personaPrompt: preset.persona_preset_desc || null,
+      });
+      if (!added?.persona_id) throw personaSettingsError("persona_preset_add_failed", 500);
+      invalidateTomoriStateCache(snapshot.serverDiscordId);
+      return { personaId: added.persona_id };
+    } catch (error) {
+      if (error instanceof PersonaCapacityError) throw capacityError(error.current, error.max);
+      if (
+        error instanceof Error &&
+        (("errno" in error && error.errno === "23505") || ("code" in error && error.code === "23505"))
+      )
+        throw personaSettingsError("persona_preset_name_taken", 409);
+      throw error;
+    }
   }
 
   private async prepareMainReplacement(snapshot: DashboardGuildSnapshot, locale: string, value: unknown) {

@@ -1011,7 +1011,10 @@
       </dialog>
       <dialog id="persona-import-dialog" class="dialog" aria-labelledby="persona-import-title">
         <form class="stack" id="persona-import-form">
-          <header class="panel-header"><div class="heading"><p class="eyebrow">Import alter persona</p><h2 id="persona-import-title">Import a persona</h2><p>Tomori persona exports and SillyTavern cards are supported as PNG or JSON.</p></div></header>
+          <header class="panel-header"><div class="heading"><h2 id="persona-import-title" tabindex="-1">${escapeHtml(ui("persona_import_title"))}</h2><p>Tomori persona exports and SillyTavern cards are supported as PNG or JSON.</p></div></header>
+          <div class="row">
+            <button class="button small" type="button" data-persona-preset-open>${escapeHtml(ui("persona_preset_open"))}</button>
+          </div>
           <label class="field">${fieldLabel("Persona file", "The embedded avatar is imported when the PNG contains one.")}<input name="file" type="file" accept=".png,.json,image/png,application/json" required></label>
           <fieldset class="stack">
             <legend>Memory identity</legend>
@@ -1027,6 +1030,15 @@
           <div class="actions">
             <button type="button" class="button " data-dialog-close="persona-import-dialog">Cancel</button>
             <button type="submit" class="button primary">Import persona</button>
+          </div>
+        </form>
+        <form class="stack" id="persona-preset-form" hidden>
+          <header class="panel-header"><div class="heading"><h2 id="persona-preset-title" tabindex="-1">${escapeHtml(ui("persona_preset_open"))}</h2><p>${escapeHtml(ui("persona_preset_add_hint"))}</p></div></header>
+          <label class="field">${fieldLabel(ui("persona_main_preset"))}<select name="presetId" data-searchable required disabled></select></label>
+          <p class="hint" data-preset-status role="status" hidden></p>
+          <div class="actions">
+            <button type="button" class="button" data-persona-preset-back>${escapeHtml(ui("persona_main_back"))}</button>
+            <button type="submit" class="button primary" disabled>${escapeHtml(ui("persona_preset_add"))}</button>
           </div>
         </form>
       </dialog>`;
@@ -8434,6 +8446,45 @@
       <p class="hint">${escapeHtml(ui(source === "preset" ? "persona_main_preset_media" : "persona_main_card_media"))}</p>`;
   }
 
+  function setPersonaImportSource(preset) {
+    const dialog = document.querySelector("#persona-import-dialog");
+    dialog.querySelector("#persona-import-form").hidden = preset;
+    dialog.querySelector("#persona-preset-form").hidden = !preset;
+    const titleId = preset ? "persona-preset-title" : "persona-import-title";
+    dialog.setAttribute("aria-labelledby", titleId);
+    return dialog;
+  }
+
+  async function openPersonaPreset() {
+    const guildId = state.guildId;
+    const dialog = setPersonaImportSource(true);
+    const form = dialog.querySelector("#persona-preset-form");
+    const select = form.elements.presetId;
+    const submit = form.querySelector('button[type="submit"]');
+    const status = form.querySelector("[data-preset-status]");
+    const active = () => dialog.open && !form.hidden && state.guildId === guildId;
+    select.replaceChildren(new Option(ui("persona_main_choose_preset"), ""));
+    select.disabled = submit.disabled = true;
+    status.hidden = false;
+    status.textContent = ui("persona_preset_loading");
+    enhanceDashboard(form);
+    dialog.querySelector("#persona-preset-title").focus();
+    try {
+      const { presets } = await api(`/guilds/${guildId}/personas/presets`);
+      if (!active()) return;
+      select.append(...presets.map(({ id, name }) => new Option(name, id)));
+      select.disabled = presets.length === 0;
+      select.onchange = () => {
+        submit.disabled = !select.value;
+      };
+      status.hidden = presets.length > 0;
+      status.textContent = ui("persona_main_no_presets");
+      enhanceDashboard(form);
+    } catch (error) {
+      if (active()) status.textContent = error.message;
+    }
+  }
+
   async function openMainPersonaChange(button) {
     const guildId = state.guildId;
     const path = `/guilds/${guildId}/personas/main/replacement`;
@@ -9736,7 +9787,15 @@
     }
     if (event.target.closest("[data-persona-import-open]")) {
       document.querySelector("#persona-picker-dialog[open]")?.close();
-      document.querySelector("#persona-import-dialog")?.showModal();
+      setPersonaImportSource(false).showModal();
+      return;
+    }
+    if (event.target.closest("[data-persona-preset-open]")) {
+      void openPersonaPreset();
+      return;
+    }
+    if (event.target.closest("[data-persona-preset-back]")) {
+      setPersonaImportSource(false).querySelector("[data-persona-preset-open]").focus();
       return;
     }
     const mainPersonaChange = event.target.closest("[data-main-persona-change]");
@@ -10274,6 +10333,26 @@
         form.reset();
         state.personaPanel = "identity";
         await refreshPersonas(result?.persona?.personaId, "Persona created");
+      } catch (error) {
+        toast(error.message, "error");
+      }
+      return;
+    }
+
+    if (event.target.id === "persona-preset-form") {
+      event.preventDefault();
+      const form = event.target;
+      const guildId = state.guildId;
+      const presetId = Number(form.elements.presetId.value);
+      if (!presetId) return;
+      try {
+        const result = await withBusyForm(form, () =>
+          api(`/guilds/${guildId}/personas/presets`, { method: "POST", body: JSON.stringify({ presetId }) }),
+        );
+        if (!result || state.guildId !== guildId) return;
+        form.closest("dialog").close();
+        state.personaPanel = "identity";
+        await refreshPersonas(result.personaId, ui("persona_preset_added"));
       } catch (error) {
         toast(error.message, "error");
       }
