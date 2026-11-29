@@ -210,8 +210,8 @@ export class ConfigRepository implements IRepository<ConfigExportShape> {
     }
   }
 
-  async loadPresetByReference(lineageId: number, language: string): Promise<TomoriPresetRow | null> {
-    const [preset] = await sql<TomoriPresetRow[]>`
+  async loadPresetByReference(lineageId: number, language: string, client: SQL = sql): Promise<TomoriPresetRow | null> {
+    const [preset] = await client<TomoriPresetRow[]>`
       SELECT * FROM persona_presets
       WHERE preset_lineage_id = ${lineageId} AND preset_language = ${language}
       LIMIT 1

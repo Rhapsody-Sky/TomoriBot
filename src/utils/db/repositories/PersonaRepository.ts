@@ -32,6 +32,7 @@ import { invalidateTomoriStateCache } from "@/utils/cache/tomoriStateCacheStore"
 import { invalidatePersonaAppearance } from "@/utils/cache/personaAppearanceCacheStore";
 import { invalidatePersonaSpriteCache } from "@/utils/cache/personaSpriteCacheStore";
 import { sql, withTransientDbRetry } from "@/utils/db/client";
+import { configRepository } from "@/utils/db/repositories/ConfigRepository";
 import { validateTomoriFields } from "@/utils/db/sqlSecurity";
 import { llmModelRepo } from "@/utils/db/repositories/LlmModelRepository";
 import {
@@ -1089,6 +1090,7 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     personaId: number;
     serverId: number;
     card: PresetExportData;
+    locale?: string;
     avatarUrl?: string | null;
     lorebookEntries?: readonly LorebookEntryInput[];
     expectedLorebookEntries?: readonly LorebookEntryRow[];
@@ -1107,10 +1109,14 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
             persona_id: number;
             persona_lineage_id: number | string;
             is_alter: boolean;
+            is_pointer: boolean;
+            preset_lineage_id: number | string | null;
+            preset_language: string | null;
             webhook_avatar_url: string | null;
           }>
         >`
-          SELECT persona_id, persona_lineage_id, is_alter, webhook_avatar_url
+          SELECT persona_id, persona_lineage_id, is_alter, is_pointer, preset_lineage_id, preset_language,
+            webhook_avatar_url
           FROM personas
           WHERE persona_id = ${params.personaId}
             AND server_id = ${params.serverId}
@@ -1128,6 +1134,17 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
           throw new Error(`Persona replacement source ${params.personaId} has an invalid lineage id.`);
         }
 
+        let avatarUrl = params.avatarUrl === undefined ? source.webhook_avatar_url : params.avatarUrl;
+        if (params.avatarUrl === undefined && avatarUrl === null && source.is_pointer) {
+          const preset = await configRepository.loadPresetByReference(
+            Number(source.preset_lineage_id ?? personaLineageId),
+            source.preset_language ?? params.locale ?? "en-US",
+            tx,
+          );
+          if (!preset) throw new Error("Could not resolve the current persona preset avatar.");
+          avatarUrl = preset.preset_avatar_shared_url ?? null;
+        }
+
         await tx`
           UPDATE personas
           SET
@@ -1135,10 +1152,7 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
             attribute_list = ${sql.array(params.card.attribute_list, "TEXT")},
             sample_dialogues_in = ${sql.array(params.card.sample_dialogues_in, "TEXT")},
             sample_dialogues_out = ${sql.array(params.card.sample_dialogues_out, "TEXT")},
-            webhook_avatar_url = CASE
-              WHEN ${params.avatarUrl !== undefined} THEN ${params.avatarUrl ?? null}
-              ELSE webhook_avatar_url
-            END,
+            webhook_avatar_url = ${avatarUrl},
             is_pointer = false,
             preset_lineage_id = ${params.card.preset_lineage_id ?? null},
             preset_language = NULL,

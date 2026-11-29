@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { humanizerSettingsFromDegree, pickHumanizerSettings, type HumanizerSettings } from "@/constants/humanizer";
 import { forkPointerForAvatarChange } from "@/utils/persona/pointerFork";
 import type { TomoriPresetRow } from "@/types/db/schema";
 import { configPersonaOperations } from "@/utils/discord/interactions/configPersonaOperations";
@@ -10,6 +11,7 @@ import { FIXTURE_IDS, cleanupFixtures, insertFixtures, type FixtureRefs } from "
 import { DB_TESTS_AVAILABLE, setupTestDb, testSql } from "./setup/testDb";
 import { personaSpriteMessageRepository } from "@/utils/db/repositories/PersonaSpriteMessageRepository";
 import { log } from "@/utils/misc/logger";
+import { encryptApiKey } from "@/utils/security/crypto";
 
 async function executeMigrationFile(fileName: string): Promise<void> {
   const sqlText = await readFile(join(import.meta.dir, "..", "..", "..", "src", "db", "migrations", fileName), "utf-8");
@@ -698,7 +700,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
         ARRAY['_rt_replace_target_output']::TEXT[],
         '_rt_preserved_avatar',
         true,
-        900_200,
+        ${900_200},
         'en-US'
       )
       RETURNING persona_id, persona_lineage_id, preset_lineage_id
@@ -709,13 +711,15 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
     await testSql`
       INSERT INTO persona_configs (
         persona_id, trigger_words, persona_prompt,
-        reward_conditioning_enabled, punish_conditioning_enabled, humanizer_degree
+        reward_conditioning_enabled, punish_conditioning_enabled
       )
       VALUES (
         ${targetPersonaId}, ARRAY['_rt_old_trigger']::TEXT[], '_rt_old_prompt',
-        false, false, 3
+        false, false
       )
     `;
+    const humanizer = humanizerSettingsFromDegree(3);
+    expect(await personaRepository.setHumanizerOverride(targetPersonaId, humanizer)).toBe(true);
     await testSql`
       INSERT INTO server_memories (server_id, persona_id, persona_lineage_id, user_id, content)
       VALUES (${refs.serverId}, ${targetPersonaId}, ${targetLineageId}, ${refs.userId}, ${serverMemoryContent})
@@ -759,16 +763,18 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
       speech_voice_design_prompt: "Old voice design",
       voice_source_priority: "clone",
     });
-    const [savedConfig] = await testSql<Array<{ saved_config_id: number }>>`
-      INSERT INTO saved_provider_configs (server_id, provider)
-      VALUES (${refs.serverId}, ${`_rt_replace_google_${Date.now()}`})
-      RETURNING saved_config_id
+    const key = await encryptApiKey("fixture-card-google");
+    const [savedConfig] = await testSql<Array<{ saved_config_id: number; credential_revision: number | string }>>`
+      INSERT INTO saved_provider_configs (server_id, provider, api_key, key_version)
+      VALUES (${refs.serverId}, 'google', ${key.encrypted}, ${key.version})
+      RETURNING saved_config_id, credential_revision
     `;
     savedConfigId = savedConfig.saved_config_id;
     await testSql`
       INSERT INTO speech_voice_bindings (
         persona_id, saved_config_id, credential_revision, transport, prompt_hash, voice_id
-      ) VALUES (${targetPersonaId}, ${savedConfigId}, 1, 'google', '_rt_old_voice_hash', '_rt_old_google_voice')
+      ) VALUES (${targetPersonaId}, ${savedConfigId}, ${savedConfig.credential_revision},
+        'google', '_rt_old_voice_hash', '_rt_old_google_voice')
     `;
 
     try {
@@ -826,20 +832,21 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
         SELECT is_alter FROM personas WHERE persona_id = ${refs.personaId}
       `;
       const [targetAfter] = await testSql<
-        Array<{
-          is_alter: boolean;
-          persona_lineage_id: number | string;
-          preset_lineage_id: number | string | null;
-          preset_language: string | null;
-          is_nsfw: boolean;
-          attribute_list: string[];
-          webhook_avatar_url: string | null;
-          persona_prompt: string | null;
-          trigger_words: string[];
-          reward_conditioning_enabled: boolean;
-          punish_conditioning_enabled: boolean;
-          humanizer_degree: number | null;
-        }>
+        Array<
+          {
+            is_alter: boolean;
+            persona_lineage_id: number | string;
+            preset_lineage_id: number | string | null;
+            preset_language: string | null;
+            is_nsfw: boolean;
+            attribute_list: string[];
+            webhook_avatar_url: string | null;
+            persona_prompt: string | null;
+            trigger_words: string[];
+            reward_conditioning_enabled: boolean;
+            punish_conditioning_enabled: boolean;
+          } & HumanizerSettings
+        >
       >`
         SELECT
           p.is_alter,
@@ -853,7 +860,11 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
           pc.trigger_words,
           pc.reward_conditioning_enabled,
           pc.punish_conditioning_enabled,
-          pc.humanizer_degree
+          pc.humanizer_streaming_enabled,
+          pc.humanizer_pacing_enabled,
+          pc.humanizer_sentence_split_enabled,
+          pc.humanizer_lowercase_enabled,
+          pc.humanizer_punctuation_split_enabled
         FROM personas p
         JOIN persona_configs pc ON pc.persona_id = p.persona_id
         WHERE p.persona_id = ${targetPersonaId}
@@ -870,7 +881,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
       expect(targetAfter.trigger_words).toEqual(["_rt_replacement_trigger"]);
       expect(targetAfter.reward_conditioning_enabled).toBe(false);
       expect(targetAfter.punish_conditioning_enabled).toBe(false);
-      expect(targetAfter.humanizer_degree).toBe(3);
+      expect(pickHumanizerSettings(targetAfter)).toEqual(humanizer);
 
       const attributes = await testSql<Array<{ attribute_text: string; is_public: boolean }>>`
         SELECT attribute_text, is_public
@@ -1025,7 +1036,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
         ${presetName}, '_rt_replace_config_prompt', ${900_300 + (suffix % 1000)}, 'en-US',
         ARRAY['_rt_replace_config_attribute']::TEXT[], ARRAY[false]::BOOLEAN[],
         ARRAY['_rt_replace_config_input']::TEXT[], ARRAY['_rt_replace_config_output']::TEXT[],
-        ARRAY['_rt_replace_config_trigger']::TEXT[], ${JSON.stringify(presetNamingConfig)}::jsonb
+        ARRAY['_rt_replace_config_trigger']::TEXT[], ${JSON.stringify(presetNamingConfig)}::text::jsonb
       ) RETURNING *
     `;
     const persona = await personaRepository.createAlterPersona({
@@ -1076,16 +1087,18 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
           '["old-id"]'::jsonb
         )
       `;
-      const [savedConfig] = await testSql<Array<{ saved_config_id: number }>>`
-        INSERT INTO saved_provider_configs (server_id, provider)
-        VALUES (${refs.serverId}, ${`_rt_replace_pointer_google_${suffix}`})
-        RETURNING saved_config_id
+      const key = await encryptApiKey("fixture-preset-google");
+      const [savedConfig] = await testSql<Array<{ saved_config_id: number; credential_revision: number | string }>>`
+        INSERT INTO saved_provider_configs (server_id, provider, api_key, key_version)
+        VALUES (${refs.serverId}, 'google', ${key.encrypted}, ${key.version})
+        RETURNING saved_config_id, credential_revision
       `;
       savedConfigId = savedConfig.saved_config_id;
       await testSql`
         INSERT INTO speech_voice_bindings (
           persona_id, saved_config_id, credential_revision, transport, prompt_hash, voice_id
-        ) VALUES (${personaId}, ${savedConfigId}, 1, 'google', '_rt_old_config_voice_hash', '_rt_old_config_google_voice')
+        ) VALUES (${personaId}, ${savedConfigId}, ${savedConfig.credential_revision},
+          'google', '_rt_old_config_voice_hash', '_rt_old_config_google_voice')
       `;
       const [memory] = await testSql`
         INSERT INTO server_memories (server_id, persona_id, persona_lineage_id, user_id, content)
@@ -1154,7 +1167,8 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
       const [keptMemory] = await testSql`
         SELECT persona_id, persona_lineage_id FROM server_memories WHERE server_memory_id = ${memory.server_memory_id}
       `;
-      expect(keptMemory).toEqual({ persona_id: personaId, persona_lineage_id: personaLineageId });
+      expect(keptMemory.persona_id).toBe(personaId);
+      expect(Number(keptMemory.persona_lineage_id)).toBe(personaLineageId);
     } finally {
       await testSql`DELETE FROM server_memories WHERE content = ${memoryContent}`;
       if (savedConfigId !== null) {
@@ -1164,6 +1178,59 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
         await testSql`DELETE FROM personas WHERE persona_id = ${personaId}`;
       }
       await testSql`DELETE FROM persona_presets WHERE persona_preset_name = ${presetName}`;
+    }
+  });
+
+  it("keeps the current localized preset avatar when a JSON card materializes a pointer", async () => {
+    const avatarUrl = "data/avatars/presets/900350/avatar-a79496a5fa0c.png";
+    const [preset] = await testSql<TomoriPresetRow[]>`
+      INSERT INTO persona_presets (
+        persona_preset_name, persona_preset_desc, preset_lineage_id, preset_language, preset_avatar_shared_url
+      )
+      VALUES ('Fixture Preset', 'Fixture description', 900350, 'ja', ${avatarUrl})
+      RETURNING *
+    `;
+    const persona = await personaRepository.createAlterPersona({
+      serverId: refs.serverId,
+      nickname: "Fixture Persona",
+      attributes: [],
+      sampleDialoguesIn: [],
+      sampleDialoguesOut: [],
+    });
+
+    try {
+      if (!persona?.persona_id) throw new Error("Could not create the avatar retention fixture");
+      const personaId = persona.persona_id;
+      const personaLineageId = Number(persona.persona_lineage_id);
+      const pointer = await personaRepository.applyPresetPointerToPersona({
+        personaId,
+        nickname: persona.persona_nickname,
+        preset,
+        personaLineageId,
+      });
+      expect(pointer?.is_pointer).toBe(true);
+
+      const replaced = await personaRepository.replaceCharacterFromCard({
+        personaId,
+        serverId: refs.serverId,
+        locale: "en-US",
+        expectedLineageId: personaLineageId,
+        card: {
+          tomori_nickname: "Imported Character",
+          attribute_list: ["An imported attribute."],
+          sample_dialogues_in: [],
+          sample_dialogues_out: [],
+          trigger_words: [],
+        },
+      });
+      expect(replaced?.personaId).toBe(personaId);
+      const [updated] = await testSql`
+        SELECT is_pointer, webhook_avatar_url FROM personas WHERE persona_id = ${personaId}
+      `;
+      expect(updated).toEqual({ is_pointer: false, webhook_avatar_url: avatarUrl });
+    } finally {
+      if (persona?.persona_id) await testSql`DELETE FROM personas WHERE persona_id = ${persona.persona_id}`;
+      await testSql`DELETE FROM persona_presets WHERE persona_preset_id = ${preset.persona_preset_id}`;
     }
   });
 

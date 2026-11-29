@@ -1,5 +1,11 @@
 import { afterEach, beforeAll, expect, it, spyOn } from "bun:test";
-import type { ChatInputCommandInteraction, Client, ModalSubmitInteraction } from "discord.js";
+import {
+  PermissionsBitField,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  type Client,
+  type ModalSubmitInteraction,
+} from "discord.js";
 import { execute } from "@/commands/persona/replace";
 import { lorebookRepository } from "@/modules/lorebooks/db/repositories";
 import type { LorebookEntryInput } from "@/modules/lorebooks/db/types";
@@ -39,23 +45,14 @@ function trackedSpy<T extends { mockRestore(): void }>(spy: T): T {
 function makeInteraction(
   options: {
     attachment?: TestAttachment | null;
-    confirmationAdmin?: boolean;
     initialPermissions?: readonly string[];
     lorebookMode?: string | null;
   } = {},
 ) {
-  let memberFetchCount = 0;
   const guild = {
     id: GUILD_ID,
     members: {
-      fetch: async () => {
-        memberFetchCount++;
-        return {
-          permissions: {
-            has: (permission: unknown) => options.confirmationAdmin !== false && permission === "Administrator",
-          },
-        };
-      },
+      fetch: async () => ({ permissions: new PermissionsBitField(["Administrator"]) }),
     },
   };
   const fake = makeFakeInteraction({
@@ -82,7 +79,6 @@ function makeInteraction(
   return {
     interaction: fake.interaction as unknown as ChatInputCommandInteraction,
     calls: fake.calls,
-    memberFetchCount: () => memberFetchCount,
   };
 }
 
@@ -183,6 +179,10 @@ function prepareFlow(
   });
   const confirmationPrompt = trackedSpy(spyOn(confirmation, "promptWithConfirmation")).mockResolvedValue({
     outcome: options.confirmationOutcome ?? "continue",
+    interaction: {
+      ...makeFakeInteraction().interaction,
+      memberPermissions: new PermissionsBitField(options.confirmationAdmin === false ? [] : ["Administrator"]),
+    } as unknown as ButtonInteraction,
   });
 
   trackedSpy(spyOn(avatarHelper, "getPresetAvatarBuffer")).mockResolvedValue(null);
@@ -305,17 +305,15 @@ it("does not continue after the confirmation is cancelled", async () => {
 
   await execute({} as Client, flow.interaction, createUserRow(), "en-US");
 
-  expect(flow.memberFetchCount()).toBe(0);
   expect(flow.presetWrites).not.toHaveBeenCalled();
   expect(flow.sourceWrites).not.toHaveBeenCalled();
 });
 
-it("rechecks Administrator after confirmation before writing the replacement", async () => {
+it("uses the Administrator permission on the confirmation even if the cached member is still an administrator", async () => {
   const flow = prepareFlow({ confirmationAdmin: false });
 
   await execute({} as Client, flow.interaction, createUserRow(), "en-US");
 
-  expect(flow.memberFetchCount()).toBe(1);
   expect(lastEmbedDescription(flow.modalCalls)).toBe(
     localizedCopy("en-US", "commands.persona.replace.no_permission_description"),
   );
@@ -336,6 +334,23 @@ it("clears the guild avatar when the replacement preset has no avatar", async ()
   expect(avatar).toHaveBeenCalledWith(GUILD_ID, null);
 });
 
+it("stops a preset replacement if its configured avatar cannot be read", async () => {
+  const flow = prepareFlow();
+  flow.sourcePersona.is_alter = false;
+  flow.loadPresets.mockResolvedValue([{ ...makePreset(), preset_avatar_path: "assets/persona.png" }]);
+  const avatar = trackedSpy(spyOn(guildIdentity, "setGuildBotAvatar")).mockResolvedValue({ success: true });
+  const markSynced = trackedSpy(spyOn(personaRepository, "markServerMainAvatarSynced")).mockResolvedValue(undefined);
+
+  await execute({} as Client, flow.interaction, createUserRow(), "en-US");
+
+  expect(flow.presetWrites).not.toHaveBeenCalled();
+  expect(avatar).not.toHaveBeenCalled();
+  expect(markSynced).not.toHaveBeenCalled();
+  expect(lastEmbedDescription(flow.modalCalls)).toBe(
+    localizedCopy("en-US", "commands.persona.export.avatar_failed_description"),
+  );
+});
+
 it("preserves the guild avatar for a JSON replacement without an image", async () => {
   const cardBuffer = makeCardBuffer();
   const attachment = { name: "character.json", size: cardBuffer.length, url: "https://cdn.example.com/character.json" };
@@ -350,24 +365,16 @@ it("preserves the guild avatar for a JSON replacement without an image", async (
   expect(avatar).not.toHaveBeenCalled();
 });
 
-it("preserves the preset avatar reference when JSON materializes a main pointer", async () => {
-  const flow = prepareFlow({
-    attachment: { name: "replacement.json", size: 100, url: "https://cdn.example.com/card.json" },
-    cardBuffer: makeCardBuffer(),
-  });
-  Object.assign(flow.sourcePersona, {
-    is_alter: false,
-    is_pointer: true,
-    preset_lineage_id: 77,
-    preset_language: "ja",
-    webhook_avatar_url: null,
-  });
-  const sourcePreset = { ...makePreset(), preset_avatar_shared_url: "presets/current-avatar.png" };
-  const loadPreset = trackedSpy(spyOn(configRepository, "loadPresetByReference")).mockResolvedValue(sourcePreset);
-  trackedSpy(spyOn(guildIdentity, "setGuildBotNickname")).mockResolvedValue({ success: true });
+it("leaves avatar preservation to the database if a JSON import overlaps an avatar edit", async () => {
+  const cardBuffer = makeCardBuffer();
+  const attachment = { name: "character.json", size: cardBuffer.length, url: "https://cdn.example.com/character.json" };
+  const flow = prepareFlow({ attachment, cardBuffer });
+  const original = createPersona({ ...flow.sourcePersona, webhook_avatar_url: "personas/old-avatar.png" });
+  const updated = createPersona({ ...original, webhook_avatar_url: "personas/new-avatar.png" });
+  flow.loadPersonas.mockResolvedValueOnce([original]).mockResolvedValueOnce([updated]);
 
   await execute({} as Client, flow.interaction, createUserRow(), "en-US");
 
-  expect(loadPreset).toHaveBeenCalledWith(77, "ja");
-  expect(flow.sourceWrites.mock.calls[0]?.[0].avatarUrl).toBe(sourcePreset.preset_avatar_shared_url);
+  expect(flow.sourceWrites).toHaveBeenCalledTimes(1);
+  expect(flow.sourceWrites.mock.calls[0]?.[0].avatarUrl).toBeUndefined();
 });

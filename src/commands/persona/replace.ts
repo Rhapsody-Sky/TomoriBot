@@ -313,7 +313,8 @@ export async function execute(
     let replacementAvatar: Buffer | null | undefined;
     let replacementKind: "preset" | "file";
     let uploadedAvatarUrl: string | null | undefined;
-    let previousSprites = await personaSpriteRepository.listForPersona(sourcePersonaId);
+    let previousAvatarUrl: string | null = null;
+    let previousSprites: Awaited<ReturnType<typeof personaSpriteRepository.listForPersona>> = [];
     const replacementSource = sourcePersona;
     const guild = interaction.guild;
     let confirmedLorebook: LorebookEntryRow[] | undefined;
@@ -362,8 +363,7 @@ export async function execute(
       });
       if (confirmation.outcome !== "continue") return false;
       await modalInteraction.editReply({ components: [] });
-      const member = await guild.members.fetch(interaction.user.id);
-      if (!member.permissions.has("Administrator")) {
+      if (!confirmation.interaction?.memberPermissions?.has("Administrator")) {
         await replyInfoEmbed(modalInteraction, locale, {
           titleKey: "commands.persona.replace.no_permission_title",
           descriptionKey: "commands.persona.replace.no_permission_description",
@@ -386,6 +386,7 @@ export async function execute(
         });
         return false;
       }
+      previousAvatarUrl = current.webhook_avatar_url ?? null;
       previousSprites = await personaSpriteRepository.listForPersona(sourcePersonaId);
       return true;
     }
@@ -486,25 +487,16 @@ export async function execute(
         }
       }
 
-      let preservedAvatarUrl = sourcePersona.webhook_avatar_url;
-      if (replacementAvatar === null && !preservedAvatarUrl && sourcePersona.is_pointer) {
-        const sourcePreset = await configRepository.loadPresetByReference(
-          Number(sourcePersona.preset_lineage_id ?? sourcePersona.persona_lineage_id),
-          sourcePersona.preset_language ?? locale,
-        );
-        if (!sourcePreset) throw new Error("Could not resolve the current persona preset avatar.");
-        preservedAvatarUrl = sourcePreset.preset_avatar_shared_url ?? null;
-      }
-
       const replaced = await personaRepository.replaceCharacterFromCard({
         personaId: sourcePersonaId,
         serverId: sourcePersona.server_id,
         card: resolved.presetData,
+        locale,
         expectedLineageId: Number(sourcePersona.persona_lineage_id),
         expectedLorebookEntries: confirmedLorebook,
         lorebookEntries:
           lorebookMode === "clear" ? [] : lorebookMode === "import" ? resolved.presetData.lorebook_entries : undefined,
-        avatarUrl: replacementAvatar === null ? preservedAvatarUrl : uploadedAvatarUrl,
+        avatarUrl: uploadedAvatarUrl,
       });
       if (!replaced) {
         if (uploadedAvatarUrl) await deletePersonaAvatarFromStorage(uploadedAvatarUrl);
@@ -515,6 +507,7 @@ export async function execute(
         });
         return;
       }
+      previousAvatarUrl = replaced.previousAvatarUrl;
     } else {
       const presetId = Number(modalResult.values?.[PRESET_SELECT_ID]);
       const selectedPreset = presets.find((preset) => preset.persona_preset_id === presetId);
@@ -529,6 +522,17 @@ export async function execute(
       replacementName = selectedPreset.persona_preset_name;
       replacementAvatar = await getPresetAvatarBuffer(selectedPreset);
       replacementKind = "preset";
+      if (
+        !replacementAvatar &&
+        (selectedPreset.preset_avatar_path?.trim() || selectedPreset.preset_avatar_shared_url)
+      ) {
+        await replyInfoEmbed(modalInteraction, locale, {
+          titleKey: "commands.persona.export.avatar_failed_title",
+          descriptionKey: "commands.persona.export.avatar_failed_description",
+          color: ColorCode.ERROR,
+        });
+        return;
+      }
 
       if (
         allPersonas.some(
@@ -582,11 +586,10 @@ export async function execute(
 
     await Promise.all(previousSprites.map((sprite) => deletePersonaSpriteFromStorage(sprite.avatar_url)));
     if (
-      sourcePersona.webhook_avatar_url &&
-      (replacementKind === "preset" ||
-        (uploadedAvatarUrl !== undefined && uploadedAvatarUrl !== sourcePersona.webhook_avatar_url))
+      previousAvatarUrl &&
+      (replacementKind === "preset" || (uploadedAvatarUrl !== undefined && uploadedAvatarUrl !== previousAvatarUrl))
     ) {
-      await deletePersonaAvatarFromStorage(sourcePersona.webhook_avatar_url);
+      await deletePersonaAvatarFromStorage(previousAvatarUrl);
     }
 
     invalidateTomoriStateCache(interaction.guild.id);
