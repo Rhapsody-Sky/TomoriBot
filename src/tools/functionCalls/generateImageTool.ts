@@ -12,11 +12,6 @@ import {
 } from "@/utils/provider/providerUsage";
 import { reportProviderFailure } from "@/utils/provider/providerErrorMetrics";
 import { classifySendFailure } from "@/utils/discord/stream/sendFailureCache";
-/**
- * Image Generation Tool
- * Allows TomoriBot to generate images using the active provider's native image API
- * Supports text-to-image, and image-to-image only when the active provider supports it
- */
 
 import { AttachmentBuilder, type Channel } from "discord.js";
 import { canMirrorToThoughtLog } from "@/utils/discord/thoughtLogAudience";
@@ -43,10 +38,12 @@ import {
   type ToolAssemblyContext,
   type ToolContext,
   type ToolParameterSchema,
+  type ToolStringParameterSchema,
   type ToolResult,
 } from "../../types/tool/interfaces";
 import { createToolVariant } from "@/tools/assembly";
 import {
+  resolveCustomEndpointImageCapabilities,
   resolveImageToolCapabilities,
   type ImageToolCapabilities,
 } from "@/tools/functionCalls/generateImageToolCapabilities";
@@ -103,11 +100,8 @@ const DEFAULT_IDENTITY_CHARACTER_REFERENCE_DEPENDENCIES: IdentityCharacterRefere
   loadReference: loadCharRefAsBase64,
 };
 
-/**
- * Loads the saved character reference for a user or persona name in `references`, or null when the caller
- * should send the avatar instead. A Full-privacy user's upload never enters someone else's
- * generation, so they fall back to their public avatar.
- */
+// Full-privacy users return null so their uploaded reference never enters another user's generation, falling back to
+// their public avatar instead.
 export async function loadIdentityCharacterReference(
   avatar: ResolvedAvatarData,
   guildId: string | null | undefined,
@@ -131,9 +125,14 @@ export async function loadIdentityCharacterReference(
 }
 
 const IMAGE_TO_IMAGE_PARAMETER_NAMES = ["references", "denoise"] as const;
+const IMAGE_EDIT_MODES = ["inpaint", "extend", "outpaint"] as const;
+type ImageEditMode = (typeof IMAGE_EDIT_MODES)[number];
+const IMAGE_EDIT_MODE_GUIDANCE: Record<ImageEditMode, string> = {
+  inpaint: "inpaint replaces a masked region.",
+  extend: "extend grows masked content.",
+  outpaint: "outpaint expands the canvas.",
+};
 const INPAINT_PARAMETER_NAMES = [
-  "media_id",
-  "inpaint",
   "mask_prompt",
   "clothing_segment_categories",
   "clothing_mode",
@@ -143,10 +142,8 @@ const INPAINT_PARAMETER_NAMES = [
   "cfg",
   "mask_mode",
   "inpaint_preset",
-  "inpaint_mode",
 ] as const;
 const OUTPAINT_PARAMETER_NAMES = [
-  "outpaint",
   "outpaint_strategy",
   "outpaint_amount",
   "outpaint_left_prompt",
@@ -158,6 +155,18 @@ const OUTPAINT_PARAMETER_NAMES = [
   "outpaint_overlap",
   "outpaint_zoom_scale",
 ] as const;
+
+function getImageEditModes(capabilities: ImageToolCapabilities): ImageEditMode[] {
+  return IMAGE_EDIT_MODES.filter((mode) => (mode === "outpaint" ? capabilities.outpaint : capabilities.inpaint));
+}
+
+function buildImageEditModeParameter(modes: readonly ImageEditMode[]): ToolStringParameterSchema {
+  return {
+    type: "string",
+    enum: [...modes],
+    description: ["Omit for generation.", ...modes.map((mode) => IMAGE_EDIT_MODE_GUIDANCE[mode])].join(" "),
+  };
+}
 
 function getSupportedImageModeLabels(capabilities: ImageToolCapabilities): string[] {
   const labels = [];
@@ -171,16 +180,11 @@ function getSupportedImageModeLabels(capabilities: ImageToolCapabilities): strin
 function buildImageToolDescription(capabilities: ImageToolCapabilities): string {
   const modeList = getSupportedImageModeLabels(capabilities).join(", ");
   const negativePromptNote = capabilities.negativePrompt
-    ? " Default negative image tags are sent through the backend negative-prompt channel."
-    : " This backend has no declared negative-prompt channel, so default negative image tags are not sent.";
-  return `Generate images using the active image backend (${capabilities.sourceLabel}). This schema only exposes supported modes for the configured backend: ${modeList}.${negativePromptNote} Sends the result directly to Discord.`;
+    ? " Sends default negative tags."
+    : " Skips default negative tags.";
+  return `Generate an image with ${capabilities.sourceLabel} and send it to Discord. Supports ${modeList}.${negativePromptNote}`;
 }
 
-/**
- * Join mode labels into a human-readable list ("a", "a or b", "a, b, or c").
- * Keeps capability-specific parameter guidance limited to supported modes.
- * @returns Comma/"or"-joined list, or empty string when no modes are supported
- */
 function formatModeList(modes: string[]): string {
   if (modes.length <= 1) {
     return modes[0] ?? "";
@@ -191,34 +195,20 @@ function formatModeList(modes: string[]): string {
   return `${modes.slice(0, -1).join(", ")}, or ${modes[modes.length - 1]}`;
 }
 
-/**
- * Build the `prompt` description, appending edit-mode guidance only for modes
- * the active backend supports. Prevents inpaint/outpaint instructions from
- * leaking into backends (e.g. text-to-image-only) that cannot perform them.
- * @param capabilities - Resolved backend capabilities
- * @returns Capability-trimmed prompt description
- */
 function buildImagePromptDescription(capabilities: ImageToolCapabilities): string {
   let description = "Describe the desired image.";
   description += capabilities.imageToImage
-    ? " For known users/personas, add them to references and describe only the scene, pose, and expression; their reference carries their look, so skip their name and outfit unless the outfit changes. With two characters, say in a few words who is on the left and who is on the right."
-    : " Include relevant Physical Appearance context for known users/personas.";
-  // Only mention inpaint guidance when the backend can inpaint
+    ? " Use references for known users and personas. Describe the scene, pose, expression, and outfit changes. Leave out reference names and unchanged outfits. Identify who goes on each side for two characters."
+    : " Use Physical Appearance context for known users and personas.";
   if (capabilities.inpaint) {
-    description += " For inpaint, describe only the local replacement.";
+    description += " For inpaint, describe only the replacement.";
   }
-  // Only mention outpaint guidance when the backend can outpaint
   if (capabilities.outpaint) {
-    description += " For outpaint, describe what should continue into the new canvas.";
+    description += " For outpaint, describe the new area.";
   }
   return description;
 }
 
-/**
- * Build the `media_id` description, naming only the edit modes the active backend supports.
- * @param capabilities - Resolved backend capabilities
- * @returns Capability-trimmed media_id description
- */
 function buildImageMediaIdDescription(capabilities: ImageToolCapabilities): string {
   const editModes: string[] = [];
   if (capabilities.inpaint) editModes.push("inpaint");
@@ -226,13 +216,8 @@ function buildImageMediaIdDescription(capabilities: ImageToolCapabilities): stri
   return `Media ID such as media_1 of the image to ${formatModeList(editModes)}.`;
 }
 
-/**
- * Build the `denoise` description, naming only the strength-controlled modes
- * the active backend supports. Outpaint runs through the inpaint path, so it is
- * folded into the inpaint label.
- * @param capabilities - Resolved backend capabilities
- * @returns Capability-trimmed denoise description
- */
+// Outpaint runs through the inpaint execution path, so its denoise label is folded into "inpaint" rather than listed
+// separately.
 function buildImageDenoiseDescription(capabilities: ImageToolCapabilities): string {
   const strengthModes: string[] = [];
   if (capabilities.imageToImage) strengthModes.push("img2img");
@@ -242,13 +227,6 @@ function buildImageDenoiseDescription(capabilities: ImageToolCapabilities): stri
   return `${capitalized} strength from 0 to 1. Lower preserves more.`;
 }
 
-/**
- * Resolve a capability-aware description override for parameters whose static
- * text references modes that may be unsupported by the active backend.
- * @param parameterName - Schema property name
- * @param capabilities - Resolved backend capabilities
- * @returns Override description, or null to keep the static description as-is
- */
 function resolveImageParameterDescription(parameterName: string, capabilities: ImageToolCapabilities): string | null {
   switch (parameterName) {
     case "prompt":
@@ -271,7 +249,10 @@ function includeImageParameter(parameterName: string, capabilities: ImageToolCap
     return capabilities.imageToImage || capabilities.inpaint || capabilities.outpaint;
   }
 
-  if (INPAINT_PARAMETER_NAMES.includes(parameterName as (typeof INPAINT_PARAMETER_NAMES)[number])) {
+  if (
+    parameterName === "media_id" ||
+    INPAINT_PARAMETER_NAMES.includes(parameterName as (typeof INPAINT_PARAMETER_NAMES)[number])
+  ) {
     return capabilities.inpaint || capabilities.outpaint;
   }
 
@@ -286,6 +267,11 @@ function buildImageToolParameters(tool: Tool, capabilities: ImageToolCapabilitie
   const properties: ToolParameterSchema["properties"] = {};
 
   for (const [parameterName, parameterSchema] of Object.entries(tool.parameters.properties)) {
+    if (parameterName === "edit_mode") {
+      const modes = getImageEditModes(capabilities);
+      if (modes.length) properties.edit_mode = buildImageEditModeParameter(modes);
+      continue;
+    }
     if (!includeImageParameter(parameterName, capabilities)) {
       continue;
     }
@@ -319,47 +305,38 @@ export function buildGenerateImageToolVariant(tool: Tool, capabilities: ImageToo
   });
 }
 
-/**
- * Tool for generating images using the active provider's native image API
- */
 export class GenerateImageTool extends BaseTool {
   name = "generate_image";
-  description =
-    "Generate, edit, or outpaint an image. Sends the result directly to Discord. When depicting known users or personas, use their Physical Appearance context.";
+  description = "Generate, edit, or outpaint an image and send it to Discord.";
   category = "utility" as const;
   requiresFeatureFlag = "image_gen";
 
-  // Keep these schema descriptions short. Long tool descriptions get injected into
-  // every model call and were starting to drown out the user's actual request.
+  // Keep schema descriptions concise because every model call injects them and long ones crowd out the user prompt.
   parameters: ToolParameterSchema = {
     type: "object",
     properties: {
       nsfw: {
         type: "boolean",
-        description: "Set true when the image requires a Discord spoiler, useful for NSFW images.",
+        description: "Send as a Discord spoiler.",
       },
       prompt: {
         type: "string",
         description:
-          "Describe the desired image. Include relevant Physical Appearance context for known users/personas. For inpaint, describe only the local replacement. For outpaint, describe what should continue into the new canvas.",
+          "Describe the desired image. Use Physical Appearance context for known users and personas. For inpaint, describe only the replacement. For outpaint, describe the new area.",
       },
       media_id: {
         type: "string",
         description: "Media ID such as media_1 of the image to inpaint or outpaint.",
       },
-      inpaint: {
-        type: "boolean",
-        description: "Set true only for localized edits. Do not set for outpaint.",
-      },
+      edit_mode: buildImageEditModeParameter(IMAGE_EDIT_MODES),
       mask_prompt: {
         type: "string",
         description:
-          "For inpaint: simplest generic noun for the existing target. Use 'body', 'dress', 'earring', or 'background'; avoid possessives/adjectives like 'the baby's body'. Do not describe the requested change.",
+          "Name the existing region with a generic noun such as 'dress' or 'background'. Describe the replacement in prompt.",
       },
       clothing_segment_categories: {
         type: "array",
-        description:
-          "Clothing-parser categories for clothing targets. For dresses, include Dress, Upper-clothes, and Skirt.",
+        description: "For dresses, include Dress, Upper-clothes, and Skirt.",
         items: {
           type: "string",
           enum: [
@@ -383,7 +360,7 @@ export class GenerateImageTool extends BaseTool {
       },
       mask_threshold: {
         type: "number",
-        description: "Inpaint detection threshold. Lower is broader; higher is stricter.",
+        description: "Lower covers a broader area. Higher is stricter.",
       },
       mask_grow: {
         type: "number",
@@ -403,31 +380,22 @@ export class GenerateImageTool extends BaseTool {
       },
       mask_mode: {
         type: "string",
-        description: "Use target to edit the mask_prompt region; background edits surroundings while protecting it.",
+        description: "target edits the mask_prompt region. background edits around it.",
         enum: ["target", "background"],
       },
       inpaint_preset: {
         type: "string",
-        description: "Inpaint category. Prefer presets over raw tuning.",
+        description: "Prefer a preset over raw tuning.",
         enum: ["small_detail", "tight_recolor", "broad_recolor", "background", "extend"],
-      },
-      inpaint_mode: {
-        type: "string",
-        description: "Inpaint behavior: normal edits the mask, extend grows nearby content, outpaint expands canvas.",
-        enum: ["normal", "extend", "outpaint"],
-      },
-      outpaint: {
-        type: "boolean",
-        description: "Set true to expand the canvas. Requires media_id or references. Do not also set inpaint=true.",
       },
       outpaint_strategy: {
         type: "string",
-        description: "Outpaint strategy. full_canvas is the default.",
+        description: "Defaults to full_canvas.",
         enum: ["full_canvas", "edge_extend", "zoom_out"],
       },
       outpaint_amount: {
         type: "string",
-        description: "Canvas expansion preset: slight, moderate, large, or dramatic.",
+        description: "Amount of canvas expansion.",
         enum: ["slight", "moderate", "large", "dramatic"],
       },
       outpaint_left_prompt: {
@@ -448,26 +416,25 @@ export class GenerateImageTool extends BaseTool {
       },
       extend_direction: {
         type: "string",
-        description:
-          "Extension direction. Use all for zoom-out/pull-back requests, or one edge for directional expansions.",
+        description: "Use all for zoom-out or pull-back. Use the requested edge for a directional expansion.",
         enum: ["down", "up", "left", "right", "down_left", "down_right", "up_left", "up_right", "all"],
       },
       extend_pixels: {
         type: "number",
-        description: "Approximate extension size in pixels. Prefer outpaint_amount when possible.",
+        description: "Approximate extension in pixels. Prefer outpaint_amount.",
       },
       outpaint_overlap: {
         type: "number",
-        description: "Optional outpaint transition overlap in pixels.",
+        description: "Transition overlap in pixels.",
       },
       outpaint_zoom_scale: {
         type: "number",
-        description: "Optional zoom-out source scale from 0.5 to 0.95.",
+        description: "Zoom-out source scale from 0.5 to 0.95.",
       },
       references: {
         type: "array",
         description:
-          "Who or what to draw from, in left-to-right order: user/persona names and message image media IDs, e.g. ['Mirri', 'media_1']. A name uses their saved character reference, or their avatar when none is saved.",
+          "User or persona names and image media IDs in left-to-right order. A name uses their saved reference or avatar.",
         items: {
           type: "string",
         },
@@ -481,18 +448,10 @@ export class GenerateImageTool extends BaseTool {
     required: ["prompt"],
   };
 
-  /**
-   * Standard image generation is available for any tool-capable chat model.
-   * The actual execution provider is resolved from the configured image slot.
-   * @returns Always true, so actual availability is gated by config + credential resolution
-   */
   isAvailableFor(_provider: string): boolean {
     return true;
   }
 
-  /**
-   * Hide the tool unless a standard image slot is configured for the active state.
-   */
   isAvailableForContext(_provider: string, context?: ToolContext): boolean {
     return (context?.tomoriState.config.diffusion_model_id ?? null) !== null;
   }
@@ -502,58 +461,8 @@ export class GenerateImageTool extends BaseTool {
     return buildGenerateImageToolVariant(this, capabilities);
   }
 
-  /**
-   * Check if image generation is enabled in Tomori config
-   * @returns True if image generation is enabled
-   */
   protected isEnabled(context: ToolContext): boolean {
     return context.tomoriState.config.imagegen_enabled;
-  }
-
-  private shouldUseInpaint(args: Record<string, unknown>): boolean {
-    if (
-      typeof args.mask_mode === "string" ||
-      typeof args.mask_prompt === "string" ||
-      typeof args.inpaint_preset === "string"
-    ) {
-      return true;
-    }
-    if (typeof args.inpaint_mode === "string" && ["extend", "outpaint"].includes(args.inpaint_mode.toLowerCase())) {
-      return true;
-    }
-    // Outpaint is implemented by providers as a reference-image edit with a
-    // generated padding mask, so it intentionally uses the inpaint-capable path.
-    if (args.outpaint === true) {
-      return true;
-    }
-    if (typeof args.outpaint === "string" && args.outpaint.toLowerCase() === "true") {
-      return true;
-    }
-    if (args.inpaint === true) {
-      return true;
-    }
-    if (typeof args.inpaint === "string") {
-      return args.inpaint.toLowerCase() === "true";
-    }
-
-    return false;
-  }
-
-  private shouldUseOutpaint(args: Record<string, unknown>): boolean {
-    if (args.outpaint === true) {
-      return true;
-    }
-    if (typeof args.outpaint === "string" && args.outpaint.toLowerCase() === "true") {
-      return true;
-    }
-    return typeof args.inpaint_mode === "string" && args.inpaint_mode.toLowerCase() === "outpaint";
-  }
-
-  private isExplicitInpaintTrue(args: Record<string, unknown>): boolean {
-    if (args.inpaint === true) {
-      return true;
-    }
-    return typeof args.inpaint === "string" && args.inpaint.toLowerCase() === "true";
   }
 
   private resolveOutpaintDirection(prompt: string, direction: string | null, strategy: string | null): string | null {
@@ -685,12 +594,8 @@ export class GenerateImageTool extends BaseTool {
     return null;
   }
 
-  /**
-   * Normalize the `references` argument into ordered, de-duplicated message and identity entries.
-   * Accepts a single string from lenient models, and the older `target_identity` and `user_id`
-   * names that earlier tool calls in the conversation history may still use.
-   * @returns Entries in the model's order, or the first media ID that matches no known message
-   */
+  // Fallback keys target_identity and user_id stay supported because older tool calls in conversation history may
+  // still pass them, alongside single-string inputs.
   private parseReferences(
     args: Record<string, unknown>,
     context: ToolContext,
@@ -795,10 +700,6 @@ export class GenerateImageTool extends BaseTool {
     }
   }
 
-  /**
-   * Get the diffusion model codename from the database via repository
-   * @returns The model codename string (e.g., "gemini-2.5-flash-image")
-   */
   private async getDiffusionModelCodename(diffusionModelId: number): Promise<string> {
     const model = await llmModelRepo.loadDiffusionModelById(diffusionModelId);
 
@@ -849,11 +750,6 @@ export class GenerateImageTool extends BaseTool {
     return message;
   }
 
-  /**
-   * Execute image generation
-   * @param args - Arguments containing prompt, optional media_id, and optional aspect_ratio
-   * @returns Promise resolving to tool result with generated image
-   */
   async execute(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
     const startedAtMs = Date.now();
 
@@ -881,6 +777,19 @@ export class GenerateImageTool extends BaseTool {
       };
     }
 
+    const editMode = args.edit_mode as ImageEditMode | undefined;
+    if (
+      args.inpaint != null ||
+      args.inpaint_mode != null ||
+      args.outpaint != null ||
+      (editMode == null && [...INPAINT_PARAMETER_NAMES, ...OUTPAINT_PARAMETER_NAMES].some((name) => args[name] != null))
+    ) {
+      return {
+        success: false,
+        error: "Use edit_mode to choose a supported edit before supplying edit controls.",
+      };
+    }
+
     const prompt = args.prompt as string;
     const rawMediaId = args.media_id as string | undefined;
     const editMessageId = this.resolveMediaId(rawMediaId, context);
@@ -888,9 +797,8 @@ export class GenerateImageTool extends BaseTool {
     const requestedAspectRatio = typeof args.aspect_ratio === "string" ? args.aspect_ratio : null;
     let aspectRatio = requestedAspectRatio || "1:1";
     const usesReferences = !!editMessageId || references.length > 0;
-    const inpaint = this.shouldUseInpaint(args);
-    const outpaint = this.shouldUseOutpaint(args);
-    const explicitInpaint = this.isExplicitInpaintTrue(args);
+    const inpaint = editMode != null;
+    const outpaint = editMode === "outpaint";
     const maskPrompt = (args.mask_prompt as string | undefined)?.trim() || (outpaint ? "main foreground object" : null);
     const maskThreshold = this.parseClampedNumber(args.mask_threshold, 0, 1);
     const maskGrow = this.parseClampedNumber(args.mask_grow, 0, 128);
@@ -903,7 +811,7 @@ export class GenerateImageTool extends BaseTool {
     const denoise = this.parseClampedNumber(args.denoise, 0, 1);
     const maskMode = typeof args.mask_mode === "string" ? args.mask_mode : null;
     const inpaintPreset = typeof args.inpaint_preset === "string" ? args.inpaint_preset : null;
-    const inpaintMode = outpaint ? "outpaint" : typeof args.inpaint_mode === "string" ? args.inpaint_mode : null;
+    const inpaintMode = editMode === "inpaint" ? "normal" : (editMode ?? null);
     const rawOutpaintStrategy = typeof args.outpaint_strategy === "string" ? args.outpaint_strategy : null;
     const outpaintStrategy = outpaint ? this.resolveOutpaintStrategy(prompt, rawOutpaintStrategy) : rawOutpaintStrategy;
     const outpaintAmount = typeof args.outpaint_amount === "string" ? args.outpaint_amount : null;
@@ -955,13 +863,6 @@ export class GenerateImageTool extends BaseTool {
         error: "Inpaint and outpaint edit one image: pass media_id, or a single entry in references.",
       };
     }
-    if (outpaint && explicitInpaint) {
-      return {
-        success: false,
-        error:
-          "Outpaint requests must not also set inpaint=true. Use outpaint=true or inpaint_mode='outpaint' by itself; the ComfyUI provider will use the required inpaint-style workflow internally.",
-      };
-    }
     if (inpaint && !outpaint && !maskPrompt) {
       return {
         success: false,
@@ -969,11 +870,11 @@ export class GenerateImageTool extends BaseTool {
       };
     }
 
-    // Default to allowed; overwritten below for server-credential users
     let quotaCheck: ImageQuotaClaim = { allowed: true, reservation: null };
     let usageContext: ProviderUsageContext | undefined;
     let quotaReservation: QuotaReservation | null = null;
-    let quotaDelivered = false;
+    let providerRequested = false;
+    let quotaSpent = false;
     let generationRoute:
       | { provider: string; modelId: number; model: string; credentialSource: "server" | "personal" }
       | undefined;
@@ -1032,6 +933,14 @@ export class GenerateImageTool extends BaseTool {
         };
       }
 
+      if (
+        editMode &&
+        (!creds.customEndpoint ||
+          !getImageEditModes(resolveCustomEndpointImageCapabilities(creds.customEndpoint)).includes(editMode))
+      ) {
+        return { success: false, error: "The selected image backend does not support that edit mode." };
+      }
+
       const diffusionModelId =
         getResolvedCapabilityModelId(creds, "image-standard") ?? context.tomoriState.config.diffusion_model_id;
 
@@ -1066,8 +975,6 @@ export class GenerateImageTool extends BaseTool {
         : undefined;
 
       const referenceImages: ImageReference[] = [];
-      // Resolved avatar metadata, in request order, for every identity that was
-      // successfully fetched. Used to surface referenced users in the notice/embed.
       const avatarReferences: Array<{ avatar: ResolvedAvatarData; usedCharacterReference: boolean }> = [];
 
       // Inpainting a media_id image skips other references, so that image alone defines the layout being edited.
@@ -1119,8 +1026,6 @@ export class GenerateImageTool extends BaseTool {
         }
       }
 
-      // Only fail outright when every reference source came up empty; otherwise
-      // continue with whatever references resolved.
       if (failedIdentities.length > 0) {
         if (referenceImages.length === 0) {
           return {
@@ -1294,6 +1199,11 @@ export class GenerateImageTool extends BaseTool {
           ? await resolveNativeImageGenerationCapability(executionProvider)
           : null;
 
+      const submitToProvider = <T>(request: () => Promise<T>): Promise<T> => {
+        context.abortSignal?.throwIfAborted();
+        providerRequested = true;
+        return withProviderUsageContext(usageContext, request);
+      };
       if (creds.customEndpoint) {
         const endpoint = creds.customEndpoint;
         const handoff =
@@ -1304,7 +1214,7 @@ export class GenerateImageTool extends BaseTool {
               })
             : null;
         try {
-          const result = await withProviderUsageContext(usageContext, () =>
+          const result = await submitToProvider(() =>
             generateCustomImageViaEndpoint({
               endpoint,
               apiKey,
@@ -1349,7 +1259,7 @@ export class GenerateImageTool extends BaseTool {
           if (tooLarge && providerReferenceImages.length > 0) {
             log.warn("Custom endpoint request was too large; retrying with tiny single-reference payload");
             const tinyRef = await this.buildTinyReferenceImage(providerReferenceImages[0]);
-            const retryResult = await withProviderUsageContext(usageContext, () =>
+            const retryResult = await submitToProvider(() =>
               generateCustomImageViaEndpoint({
                 endpoint,
                 apiKey,
@@ -1392,7 +1302,7 @@ export class GenerateImageTool extends BaseTool {
           void handoff?.restore();
         }
       } else if (nativeImageProvider) {
-        const result = await withProviderUsageContext(usageContext, () =>
+        const result = await submitToProvider(() =>
           nativeImageProvider.generateNativeImage({
             apiKey,
             model: modelCodename,
@@ -1404,8 +1314,7 @@ export class GenerateImageTool extends BaseTool {
         );
         generatedImageData = result.imageData;
       } else if (imageGenerationImplementation === "openrouter") {
-        // Use OpenRouter API
-        const result = await withProviderUsageContext(usageContext, async () =>
+        const result = await submitToProvider(async () =>
           generateOpenRouterImage({
             apiKey,
             modelCodename,
@@ -1418,13 +1327,12 @@ export class GenerateImageTool extends BaseTool {
         reportProviderUsage(usageContext, { modelCodename, costUsd: result.costUsd });
         generatedImageData = result.imageData;
       } else if (imageGenerationImplementation === "google") {
-        // Use Google Gemini API
         const ai = new GoogleGenAI({ apiKey });
         const chat = ai.chats.create({
           model: modelCodename,
         });
 
-        const response = await withProviderUsageContext(usageContext, () =>
+        const response = await submitToProvider(() =>
           chat.sendMessage({
             message: buildGeminiImagePromptParts(effectivePrompt, providerReferenceImages),
             config: {
@@ -1448,14 +1356,13 @@ export class GenerateImageTool extends BaseTool {
           }
         }
       } else if (imageGenerationImplementation === "zai") {
-        // Use Z.ai native image generation API
         if (providerReferenceImages.length > 0) {
           referenceImagesUsed = false;
           referenceImagesIgnoredReason =
             " Reference images were ignored because the active provider's image endpoint is text-to-image only.";
         }
         const { generateZaiNativeImage } = await import("@/providers/zai/zaiImageGeneration");
-        const result = await withProviderUsageContext(usageContext, () =>
+        const result = await submitToProvider(() =>
           generateZaiNativeImage({
             apiKey,
             model: modelCodename,
@@ -1470,14 +1377,13 @@ export class GenerateImageTool extends BaseTool {
         );
         generatedImageData = result.imageData;
       } else if (imageGenerationImplementation === "nvidia") {
-        // Use NVIDIA native image generation API
         if (providerReferenceImages.length > 0) {
           referenceImagesUsed = false;
           referenceImagesIgnoredReason =
             " Reference images were ignored because the active provider's image endpoint is text-to-image only.";
         }
         const { generateNvidiaNativeImage } = await import("@/providers/nvidia/nvidiaImageGeneration");
-        const result = await withProviderUsageContext(usageContext, () =>
+        const result = await submitToProvider(() =>
           generateNvidiaNativeImage({
             apiKey,
             model: modelCodename,
@@ -1501,9 +1407,9 @@ export class GenerateImageTool extends BaseTool {
           error: "No image data received from API. The generation may have been blocked or failed.",
         };
       }
+      quotaSpent = true;
 
-      // /kill stops awaiting this tool but cannot stop it, so a backend that ignores the signal
-      // still finishes here; posting now would deliver and charge for a reply the user killed.
+      // A backend that ignores /kill's abort signal still finishes here, so check again before posting.
       if (context.abortSignal?.aborted) {
         return { success: false, error: "Image generation was cancelled." };
       }
@@ -1531,7 +1437,6 @@ export class GenerateImageTool extends BaseTool {
 
       log.success("Successfully generated and sent image to Discord");
 
-      quotaDelivered = true;
       // Record canonical generation telemetry for all providers; quotas enforce limits only.
       if (context.internalUserId) {
         statRepository.recordStat({
@@ -1542,10 +1447,6 @@ export class GenerateImageTool extends BaseTool {
           metricKey: modelCodename,
         });
       }
-
-      // Generated images omit imageMetadata: Discord CDN URLs are protected and cannot be
-      // fetched by external servers such as OpenRouter. The model needs only confirmation
-      // that generation succeeded, and the text message carries the Discord message ID.
 
       let successMessage = `Successfully generated and sent image to Discord (message ID: ${sentMessage.id}). The image has been created based on your prompt${
         referenceImagesUsed ? " and the reference image(s)" : ""
@@ -1565,8 +1466,7 @@ export class GenerateImageTool extends BaseTool {
         success: true,
         message: successMessage,
         data: generationSource,
-        // imageMetadata intentionally omitted to avoid 403 errors when OpenRouter tries to fetch Discord CDN URLs
-        // End the LLM turn immediately when this tool is the target of a hidden agent turn
+        // Omit imageMetadata because Discord CDN URLs return 403 when external providers such as OpenRouter fetch them.
         endTurn: context.streamContext?.endTurnAfterTools?.includes(this.name) ?? false,
       };
     } catch (error) {
@@ -1581,6 +1481,7 @@ export class GenerateImageTool extends BaseTool {
       const denied = findProviderRequestDeniedError(error, usageContext);
       if (denied) return notifyProviderToolFailure(context, denied);
       if (context.abortSignal?.aborted) {
+        quotaSpent ||= providerRequested;
         return { success: false, error: "Image generation was cancelled." };
       }
       const toolFailure = createProviderToolFailure(error, {
@@ -1623,14 +1524,11 @@ export class GenerateImageTool extends BaseTool {
 
       return toolFailure;
     } finally {
-      if (quotaReservation && !quotaDelivered) {
+      if (quotaReservation && !quotaSpent) {
         await releaseImageQuota(context.tomoriState.server_id, userDiscId, quotaReservation);
       }
     }
   }
-  /**
-   * Fetch an image URL and convert to base64 (used for profile pictures)
-   */
   private async fetchAndConvertImageToBase64(imageUrl: string, abortSignal?: AbortSignal): Promise<string> {
     const dataUrlMatches = imageUrl.match(/^data:image\/[^;]+;base64,(.+)$/);
     if (dataUrlMatches?.[1]) {
@@ -1657,9 +1555,7 @@ export class GenerateImageTool extends BaseTool {
     referenceImages: ImageReference[],
     options?: { keepAtLeastOne?: boolean },
   ): Promise<ImageReference[]> {
-    // Provider payload limits are easier to hit with Discord images than with
-    // generated references. Downscale instead of failing when a user posts a
-    // high-resolution source image, especially for inpaint/outpaint.
+    // Downscale Discord source images instead of failing because user uploads easily exceed provider payload limits.
     const normalized: ImageReference[] = [];
     let totalBytes = 0;
     const capped = referenceImages.slice(0, IMAGE_REFERENCE_MAX_COUNT);

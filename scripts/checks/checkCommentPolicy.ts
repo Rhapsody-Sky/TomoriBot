@@ -1,33 +1,53 @@
 ﻿import { readFile, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve } from "node:path";
+import { basename, isAbsolute, relative, resolve } from "node:path";
 import * as ts from "typescript";
 import { auditDocProse, DOC_PROSE_DEFAULT_PATHS, DOC_PROSE_RULES_PATH } from "./lib/docProse";
 import { isVerboseOutput } from "./lib/gateOutput";
 
-const DEFAULT_PATHS = ["src", "scripts", "tests", "apps", "docs"];
+const DEFAULT_PATHS = [
+  "src",
+  "scripts",
+  "tests",
+  "apps",
+  "docs",
+  "docker",
+  "servers",
+  ".github",
+  "Dockerfile",
+  "docker-compose.yaml",
+  "bunfig.toml",
+];
 const DEFAULT_EXCEPTIONS_PATH = "scripts/checks/comment-policy-exceptions.json";
 const POLICY_DOC_PATH = "docs/en/contributing/policies/comments.md";
 const DASH_PATTERN = /—|–| -- /;
 const DASH_SCAN_PATTERN = /—|–| -- /g;
 const LOCALE_PATH_PATTERN = /(?:^|\/)src\/locales\//;
+const HASH_COMMENT_FILE_PATTERN = /(?:^|[\\/])(?:dockerfile|[^\\/]+\.dockerfile)$|\.(?:ya?ml|sh|ps1|py|toml)$/i;
+const DOCKERFILE_PATH_PATTERN = /(?:^|[\\/])(?:dockerfile|[^\\/]+\.dockerfile)$/i;
 const NUMBERED_PREFIX_PATTERNS = [
   String.raw`\d+[a-z]?(?:\.\d+[a-z]?)*(?:-\d+[a-z]?)*\.`,
   String.raw`\d+\.\d+[a-z]?`,
   String.raw`\d+[a-z]?(?:\.\d+[a-z]?)*(?:-\d+[a-z]?)*\)`,
 ];
-const NUMBERED_LINE_PATTERN = new RegExp(String.raw`^//\s*(?:${NUMBERED_PREFIX_PATTERNS.join("|")})\s+(?=[A-Z])`);
-const RULE_HEAD_PATTERN = /^(?:\/\/|\*)\s*Rule\s*#?\d+(?:\s*(?:,|&|and)\s*#?\d+)*\s*[:,]?/;
+const NUMBERED_LINE_PATTERN = new RegExp(String.raw`^(?://|#)\s*(?:${NUMBERED_PREFIX_PATTERNS.join("|")})\s+(?=[A-Z])`);
+const RULE_HEAD_PATTERN = /^(?:\/\/|\*|#)\s*Rule\s*#?\d+(?:\s*(?:,|&|and)\s*#?\d+)*\s*[:,]?/;
 const ACTION_HEADS = [
+  "Abort",
   "Get",
   "Set",
   "Check",
+  "Clear",
   "Return",
   "Create",
   "Delete",
+  "Emit",
+  "Ensure",
   "Update",
   "Load",
   "Fetch",
+  "Filter",
   "Build",
+  "Hold",
   "Initialize",
   "Validate",
   "Parse",
@@ -37,6 +57,8 @@ const ACTION_HEADS = [
   "Remove",
   "Convert",
   "Apply",
+  "Merge",
+  "Normalize",
   "Start",
   "Stop",
   "Handle",
@@ -45,8 +67,20 @@ const ACTION_HEADS = [
   "Query",
   "Fallback",
   "Exercise",
+  "Copy",
+  "Install",
+  "Prepare",
+  "Record",
+  "Reset",
+  "Resolve",
+  "Run",
+  "Skip",
+  "Switch",
+  "Throw",
+  "Trim",
+  "Wait",
 ];
-const ACTION_HEAD_PATTERN = new RegExp(String.raw`^//\s*(?:${ACTION_HEADS.join("|")})\b`);
+const ACTION_HEAD_PATTERN = new RegExp(String.raw`^(?://|#)\s*(?:${ACTION_HEADS.join("|")})\b`);
 const REASON_SIGNALS = [
   "because",
   "cannot",
@@ -72,95 +106,80 @@ const RATIONALE_PATTERN = new RegExp(
 // Units are contract information a caller cannot infer from a name or type.
 const UNIT_SIGNALS = ["bytes", "characters", "days", "hours", "milliseconds", "minutes", "seconds"];
 const REASON_PATTERN = new RegExp(String.raw`\b(?:${[...REASON_SIGNALS, ...UNIT_SIGNALS].join("|")})\b|[:(]`, "i");
-// Identifiers abbreviate what prose spells out, so both sides collapse to the long form before
-// they are compared.
-const IDENTIFIER_ALIASES: Readonly<Record<string, string>> = {
-  arg: "argument",
-  attr: "attribute",
-  cfg: "configuration",
-  config: "configuration",
-  ctx: "context",
-  db: "database",
-  env: "environment",
-  fn: "function",
-  impl: "implementation",
-  int: "integer",
-  msg: "message",
-  num: "number",
-  param: "parameter",
-  perm: "permission",
-  repo: "repository",
-  req: "request",
-  res: "response",
-  str: "string",
-  util: "utility",
-};
-const SUMMARY_STOPWORDS = new Set([
-  "all",
-  "and",
-  "any",
-  "are",
-  "for",
-  "from",
-  "given",
-  "his",
-  "into",
-  "its",
-  "not",
-  "specific",
-  "the",
-  "their",
-  "this",
-  "was",
-  "with",
-]);
-const SUMMARY_ADDED_WORD_LIMIT = 2;
-const SECTION_DIVIDER_PATTERN = /^\/\/\s*(?:[-=─]{3,}|[-=─]{2,}\s*[^-=─]+\s*[-=─]{2,})\s*$/;
+const SECTION_DIVIDER_PATTERN = /^(?:\/\/|#)\s*(?:[-=─]{3,}|[-=─]{2,}\s*[^-=─]+\s*[-=─]{2,})\s*$/;
+const PROPERTY_HEADING_PATTERN = /^[\p{L}\p{N}_]+(?:[ \t:_-]+[\p{L}\p{N}_]+)*:?$/u;
 const LICENSE_HEADER_PATTERN =
   /\bCopyright(?:\s+\(c\))?|\bSPDX-License-Identifier\s*:|\bLicensed under the\b|\bPermission is hereby granted\b/i;
 // A suppression comment repeats at every site it silences, and each one is a separate lint
 // decision rather than rationale copied between call sites.
-const INLINE_SUPPRESSION_PATTERN = /biome-ignore|@ts-expect-error|@ts-ignore|eslint-disable|oxlint-disable/;
+const INLINE_SUPPRESSION_PATTERN =
+  /biome-ignore|@ts-expect-error|@ts-ignore|eslint-disable|oxlint-disable|yaml-language-server:|shellcheck\s|noqa\b|type:\s*ignore|pyright:|pylint:|ruff:|hadolint\s|pragma:\s*no\s*cover|mypy:|fmt:|isort:/i;
 const TEST_PATH_PATTERN = /(?:^|\/)tests\//;
-// The policy's own ceiling: past this, a comment "usually retells how the code came to be".
-const NEW_COMMENT_MAX_LINES = 3;
-const JSDOC_TAG_LINE_PATTERN = /^@\w/;
+const NEW_COMMENT_MAX_LINES = 2;
+const EXPANDED_COMMENT_WORD_DELTA = 5;
+const STOPWORDS = new Set([
+  "after",
+  "also",
+  "and",
+  "are",
+  "because",
+  "before",
+  "but",
+  "can",
+  "cannot",
+  "does",
+  "each",
+  "for",
+  "from",
+  "has",
+  "have",
+  "into",
+  "its",
+  "must",
+  "not",
+  "only",
+  "other",
+  "still",
+  "than",
+  "that",
+  "the",
+  "their",
+  "them",
+  "then",
+  "there",
+  "these",
+  "this",
+  "those",
+  "through",
+  "until",
+  "was",
+  "when",
+  "where",
+  "which",
+  "while",
+  "with",
+  "without",
+  "would",
+]);
 
-/**
- * The calibrated limits the audit heuristics run with, and the shape a caller can pass to
- * override them.
- *
- * The defaults live here rather than only behind the environment so the thresholds are a value a
- * caller supplies, not ambient state a helper reads on its own. That keeps a self-test
- * deterministic when a maintainer has exported a recalibration override, and leaves the
- * environment as one entry point at the command line instead of a hidden input to every call.
- */
+// Thresholds are passed via this interface instead of ambient env reads so self-tests stay deterministic under
+// maintainer overrides.
 export interface CommentAuditLimits {
-  /** A duplicate must carry at least this many words. */
   duplicateMinWords: number;
-  /** A duplicate must carry at least this many characters. */
   duplicateMinChars: number;
-  /** A consecutive line-comment block must reach this many rendered lines. */
   longBlockMinLines: number;
 }
 
 export const DEFAULT_AUDIT_LIMITS: CommentAuditLimits = {
-  // A duplicate has to clear the length floor before it is worth a maintainer's attention: a short
-  // fallback note such as `// Fallback: keep last value` is repeated by design, while a
-  // sentence-long rationale repeated verbatim is a copy. The character floor keeps a string of
-  // identifiers from reaching the word count without carrying a sentence.
+  // Short fallback notes repeat by design while repeated sentence rationales are copies, and the char floor prevents
+  // short identifier runs from triggering on word count alone.
   duplicateMinChars: 60,
   duplicateMinWords: 12,
-  longBlockMinLines: 11,
+  longBlockMinLines: 8,
 };
 
-/**
- * Reads a limit override from the environment.
- *
- * A malformed value falls back to the calibrated default rather than silently disabling the rule,
- * and the whole string has to be a positive integer: `parseInt` would read `12words` as 12 and
- * `2.5` as 2, which is how a typo becomes a threshold nobody chose.
- */
+// Whole-string digit matching is used instead of `parseInt` so typos like `12words` or `2.5` fall back to the default
+// instead of setting unintended thresholds.
 function readPositiveIntEnv(name: string, fallback: number): number {
   const raw = Bun.env[name]?.trim();
   if (!raw || !/^\d+$/.test(raw)) {
@@ -170,12 +189,7 @@ function readPositiveIntEnv(name: string, fallback: number): number {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-/**
- * The limits the audit runs with, after any environment override.
- *
- * Only the command line calls this. Recalibration overrides live in the environment because they
- * exist to be changed and reverted, not because the heuristics should read ambient state.
- */
+// Only the CLI entry point calls this so temporary recalibration env overrides never leak into helpers or tests.
 export function resolveAuditLimits(): CommentAuditLimits {
   const limits = { ...DEFAULT_AUDIT_LIMITS };
   limits.duplicateMinWords = readPositiveIntEnv("COMMENT_AUDIT_DUPLICATE_MIN_WORDS", limits.duplicateMinWords);
@@ -186,13 +200,16 @@ export function resolveAuditLimits(): CommentAuditLimits {
 
 export type CommentPolicyRule =
   | "duplicate-comment"
+  | "expounded-comment"
   | "long-comment-block"
   | "long-new-comment"
   | "orphaned-comment"
-  | "jsdoc-restatement"
+  | "disallowed-jsdoc"
+  | "new-multi-sentence"
   | "numbered-narration"
   | "obvious-narration"
   | "prose-dash"
+  | "redundant-heading"
   | "rule-scaffolding"
   | "stale-exception"
   | "unexplained-comment";
@@ -209,15 +226,13 @@ export interface CommentPolicyFinding {
 export interface CommentPolicyException {
   file: string;
   reason: string;
-  rule: Exclude<CommentPolicyRule, "obvious-narration" | "stale-exception" | "unexplained-comment">;
+  rule: Exclude<
+    CommentPolicyRule,
+    "expounded-comment" | "obvious-narration" | "redundant-heading" | "stale-exception" | "unexplained-comment"
+  >;
   text: string;
 }
 
-/**
- * The block heuristics answer repository-wide questions, so they need a scope wider than one
- * file's findings list. Every standalone line comment is collected while scanning and grouped
- * once the corpus is complete.
- */
 interface InspectionAuditBlocks {
   blocks: CommentBlock[];
 }
@@ -225,6 +240,7 @@ interface InspectionAuditBlocks {
 export interface CommentPolicyOptions {
   auditLimits?: CommentAuditLimits;
   auditNarration?: boolean;
+  baseSources?: ReadonlyMap<string, string>;
   changedLines?: ReadonlyMap<string, ReadonlySet<number>>;
   exceptionPath?: string;
   paths?: string[];
@@ -249,7 +265,6 @@ interface CommentToken {
   kind: "block" | "line";
   line: number;
   standalone: boolean;
-  /** The trailing comment sits after code on its line, so it annotates that line only. */
   inline: boolean;
   text: string;
 }
@@ -257,7 +272,6 @@ interface CommentToken {
 interface CommentBlock {
   file: string;
   startLine: number;
-  /** Prose lines after dropping empty `//` paragraph separators. */
   lines: string[];
   lineNumbers: number[];
   words: number;
@@ -278,9 +292,6 @@ interface RawExceptionFile {
   exceptions?: unknown;
 }
 
-/**
- * Audits repository comments against TomoriBot's deterministic policy and optional narration ratchet.
- */
 export async function checkCommentPolicy(options: CommentPolicyOptions = {}): Promise<CommentPolicyResult> {
   const repoRoot = resolve(options.repoRoot ?? process.cwd());
   const paths = options.paths?.length ? options.paths : DEFAULT_PATHS;
@@ -312,20 +323,15 @@ export async function checkCommentPolicy(options: CommentPolicyOptions = {}): Pr
       continue;
     }
 
-    assertParseable(source, file);
-    // The block heuristics collect their own view of the file so a JSDoc block never enters the
-    // duplicate or length comparison, and the whole corpus is grouped in one place.
-    if (options.auditNarration) {
+    const fileFindings = inspectCommentPolicySource(source, file, {
+      ...options,
+      baseSource: options.baseSources?.get(file),
+    });
+    // Standalone servers, paired installers, and per-cloud workflows cannot import shared helpers, so cross-file
+    // duplicate checks stay on TypeScript.
+    if (options.auditNarration && !isHashCommentPath(file)) {
       auditBlocks.blocks.push(...collectCommentBlocks(source, file));
     }
-    const fileFindings = [
-      ...collectCommentLines(source, file).flatMap((line) => inspectCommentLine(line, options)),
-      ...collectStructuralCommentFindings(source, file),
-      ...collectJsDocFindings(source, file, options),
-      ...(options.auditNarration ? collectLongCommentBlockFindings(source, file, auditLimits) : []),
-      ...collectNewCommentFindings(source, file, options.changedLines),
-      ...collectLocaleStringFindings(source, file),
-    ];
 
     for (const finding of applyExceptions(fileFindings)) {
       findings.push(finding);
@@ -359,34 +365,47 @@ export async function checkCommentPolicy(options: CommentPolicyOptions = {}): Pr
   };
 }
 
-/**
- * Inspects one TypeScript source without loading repository exceptions.
- *
- * The block heuristics are audit-only, so `auditNarration` gates the length rule here the same
- * way it gates the command line. The duplicate rule compares blocks across files, so it needs
- * `inspectAuditCorpusSources()` or `findDuplicateCommentBlocks()` instead.
- */
 export function inspectCommentPolicySource(
   source: string,
   file = "fixture.ts",
-  options: Pick<CommentPolicyOptions, "auditLimits" | "auditNarration" | "changedLines"> = {},
+  options: Pick<CommentPolicyOptions, "auditLimits" | "auditNarration" | "changedLines"> & {
+    baseSource?: string;
+  } = {},
 ): CommentPolicyFinding[] {
-  assertParseable(source, file);
   const limits = options.auditLimits ?? DEFAULT_AUDIT_LIMITS;
+  if (isHashCommentPath(file)) {
+    const tokens = collectHashCommentTokens(source, file);
+    const commentLines: CommentLine[] = tokens.map((token) => ({
+      file,
+      kind: token.kind,
+      line: token.line,
+      standalone: token.standalone,
+      text: token.text,
+    }));
+    return [
+      ...commentLines.flatMap((line) => inspectCommentLine(line, options)),
+      ...collectHashStructuralCommentFindings(tokens, file),
+      ...(options.auditNarration ? collectLongCommentBlockFindings(source, file, limits) : []),
+      ...collectNewCommentFindings(source, file, options.changedLines),
+      ...collectExpoundedCommentFindings(source, options.baseSource, file, options.changedLines),
+    ];
+  }
+  assertParseable(source, file);
+  const headings = options.auditNarration ? collectRedundantHeadings(source, file) : [];
   return [
     ...collectLocaleStringFindings(source, file),
     ...collectCommentLines(source, file).flatMap((line) => inspectCommentLine(line, options)),
     ...collectStructuralCommentFindings(source, file),
-    ...collectJsDocFindings(source, file, options),
+    ...collectJsDocFindings(source, file),
     ...(options.auditNarration ? collectLongCommentBlockFindings(source, file, limits) : []),
-    ...collectNewCommentFindings(source, file, options.changedLines),
+    ...headings,
+    ...collectNewCommentFindings(source, file, options.changedLines).filter(
+      (finding) => finding.rule !== "unexplained-comment" || !headings.some((heading) => heading.line === finding.line),
+    ),
+    ...collectExpoundedCommentFindings(source, options.baseSource, file, options.changedLines),
   ];
 }
 
-/**
- * Runs the full audit over a set of fixtures, which is how the duplicate rule is self-tested:
- * it needs two files to compare and returned findings, not a block list.
- */
 export function inspectAuditCorpusSources(
   sources: ReadonlyMap<string, string>,
   limits: CommentAuditLimits = DEFAULT_AUDIT_LIMITS,
@@ -401,25 +420,10 @@ export function inspectAuditCorpusSources(
   return findings;
 }
 
-/**
- * Names the locations a duplicate was found at, most recent last, so the reporter can list them
- * on the lines under the finding. A group of two is common enough that it still reads as prose.
- */
 function describeDuplicateLocations(blocks: CommentBlock[]): string {
   return blocks.map((block) => `at ${block.file}:${block.startLine}`).join("\n");
 }
 
-/**
- * Groups standalone line-comment blocks that say the same thing and turns each group into one
- * warning naming every location.
- *
- * The rule looks for copy-paste, not for repetition a reader would expect, and the word and
- * character floor lets short fallback notes repeat freely. Two shapes report: the same rationale in
- * more than one file, where a comment was copied instead of the code being shared, and the same
- * rationale twice in one file, where the extraction is the obvious fix. The one shape that does not
- * report is the same authored sentence standing in every locale tree, which is how a translated
- * locale tree is built rather than a decision anyone made twice.
- */
 export function findDuplicateCommentBlocks(
   blocks: CommentBlock[],
   limits: CommentAuditLimits = DEFAULT_AUDIT_LIMITS,
@@ -439,18 +443,6 @@ export function findDuplicateCommentBlocks(
       (block) => block.words >= limits.duplicateMinWords && block.chars >= limits.duplicateMinChars,
     );
     if (!eligible) continue;
-    // Each locale tree collapses to one identity, so the same English comment carried into every
-    // translated file reads as one authored sentence rather than one repetition per language. A
-    // group that spans more than one identity still reports, as does genuine repetition inside a
-    // single file, where the extraction is the obvious fix.
-    const identities = new Set(group.map((block) => commentScope(block.file)));
-    const files = new Set(group.map((block) => block.file));
-    if (identities.size === 1 && files.size === group.length) {
-      continue;
-    }
-
-    // The finding sits on the most recent copy, the line a reviewer changes to delete the
-    // repetition, and carries every location so one group is one reviewable item.
     const ordered = [...group].sort(
       (left, right) => left.file.localeCompare(right.file) || left.startLine - right.startLine,
     );
@@ -468,15 +460,6 @@ export function findDuplicateCommentBlocks(
   return findings;
 }
 
-/**
- * Flags a run of consecutive standalone `//` lines long enough that the surplus is usually
- * narrative rather than constraint.
- *
- * JSDoc is out of scope: a long ordered procedure can be a public contract, and the JSDoc
- * rules answer for it. Tests are out of scope for a different reason: a test comment explains
- * the fixture it sits in, which no function name can carry, and the corpus shows those blocks
- * sit at the threshold by design rather than by drift.
- */
 export function collectLongCommentBlockFindings(
   source: string,
   file: string,
@@ -497,11 +480,19 @@ export function collectLongCommentBlockFindings(
     }));
 }
 
-/**
- * Holds comments written in this change to the policy's length ceiling, and warns when one states
- * no reason. A block counts as new when most of its prose lines changed, so a one-word fix inside
- * an older long block does not force rewriting it.
- */
+function maskCommentDataSpans(prose: string): string {
+  return prose
+    .replace(/`[^`]*`/g, (match) => " ".repeat(match.length))
+    .replace(/https?:\/\/\S+/g, (match) => " ".repeat(match.length))
+    .replace(/&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,15});/gi, (match) => " ".repeat(match.length));
+}
+
+function hasMultipleSentences(prose: string): boolean {
+  const masked = maskCommentDataSpans(prose);
+  return /[.!?]["')\]]*\s+[A-Z]/.test(masked) || /;\s*\S/.test(masked);
+}
+
+// Older long blocks count as new only when most lines changed, so small edits inside them do not force a rewrite.
 export function collectNewCommentFindings(
   source: string,
   file: string,
@@ -511,8 +502,6 @@ export function collectNewCommentFindings(
   if (!changed?.size) {
     return [];
   }
-  const isNew = (lineNumbers: readonly number[]): boolean =>
-    lineNumbers.filter((line) => changed.has(line)).length * 2 > lineNumbers.length;
 
   const findings: CommentPolicyFinding[] = [];
   const lengthFinding = (startLine: number, lineCount: number, text: string): CommentPolicyFinding => ({
@@ -524,13 +513,27 @@ export function collectNewCommentFindings(
     text,
   });
 
+  const marker = isHashCommentPath(file) ? "#" : "//";
   for (const block of collectCommentBlocks(source, file)) {
-    if (!isNew(block.lineNumbers)) continue;
-    const text = `// ${block.lines[0] ?? ""}`;
+    const changedCount = block.lineNumbers.filter((line) => changed.has(line)).length;
+    if (changedCount === 0) continue;
+    if (block.lines.length > NEW_COMMENT_MAX_LINES && changedCount * 2 <= block.lineNumbers.length) continue;
+
+    const text = `${marker} ${block.lines[0] ?? ""}`;
     if (block.lines.length > NEW_COMMENT_MAX_LINES) {
       findings.push(lengthFinding(block.startLine, block.lines.length, text));
     }
     const prose = block.lines.join(" ");
+    if (hasMultipleSentences(prose)) {
+      findings.push({
+        file,
+        line: block.startLine,
+        message: "Keep one sentence per comment without semicolon-joined clauses.",
+        rule: "new-multi-sentence",
+        severity: "error",
+        text,
+      });
+    }
     const firstLine: CommentLine = { file, kind: "line", line: block.startLine, standalone: true, text };
     if (!RATIONALE_PATTERN.test(prose) && !REASON_PATTERN.test(prose) && !isNarrationCandidate(firstLine)) {
       findings.push({
@@ -544,36 +547,120 @@ export function collectNewCommentFindings(
     }
   }
 
-  for (const token of collectCommentTokens(source, file)) {
-    if (token.kind !== "block" || token.inline || (token.line <= 10 && LICENSE_HEADER_PATTERN.test(token.text))) {
-      continue;
-    }
-    const prose = jsDocProseLines(token);
-    const [first] = prose;
-    if (first && prose.length > NEW_COMMENT_MAX_LINES && isNew(prose.map((line) => line.line))) {
-      findings.push(lengthFinding(first.line, prose.length, first.text));
-    }
-  }
   return findings;
 }
 
-/**
- * The description lines of a block comment. Tags are excluded because the JSDoc rules already
- * judge them, and each kept tag carries contract detail rather than narrative.
- */
-function jsDocProseLines(token: CommentToken): { line: number; text: string }[] {
-  const lines: { line: number; text: string }[] = [];
-  for (const [offset, raw] of token.text.split(/\r?\n/).entries()) {
-    const text = raw
-      .trim()
-      .replace(/^\/\*\*?/, "")
-      .replace(/\*\/$/, "")
-      .replace(/^\*/, "")
-      .trim();
-    if (JSDOC_TAG_LINE_PATTERN.test(text)) break;
-    if (text) lines.push({ line: token.line + offset, text });
+function contentWords(normalized: string): Set<string> {
+  return new Set(normalized.split(/[^a-z0-9_]+/).filter((word) => word.length >= 3 && !STOPWORDS.has(word)));
+}
+
+function blockAnchorLine(sourceLines: readonly string[], block: CommentBlock, isHash: boolean): string | undefined {
+  const endLine = block.lineNumbers.at(-1) ?? block.startLine;
+  for (let index = endLine; index < Math.min(sourceLines.length, endLine + 4); index += 1) {
+    const trimmed = (sourceLines[index] ?? "").trim();
+    if (!trimmed) continue;
+    if (isHash ? trimmed.startsWith("#") : trimmed.startsWith("//") || trimmed.startsWith("/*")) continue;
+    if (trimmed.length < 8 || /^(?:try|else|\}\s*else|finally|do)\b[\s{]*$/.test(trimmed)) return undefined;
+    return trimmed;
   }
-  return lines;
+  return undefined;
+}
+
+function sharesCommentOrigin(
+  base: CommentBlock,
+  baseAnchor: string | undefined,
+  current: CommentBlock,
+  currentAnchor: string | undefined,
+): boolean {
+  if (baseAnchor && baseAnchor === currentAnchor) {
+    return true;
+  }
+  if (base.normalized.length >= 25 && current.normalized.startsWith(base.normalized.slice(0, 25))) {
+    return true;
+  }
+  const baseWords = contentWords(base.normalized);
+  if (baseWords.size < 3) {
+    return false;
+  }
+  const currentWords = contentWords(current.normalized);
+  let shared = 0;
+  for (const word of baseWords) {
+    if (currentWords.has(word)) shared += 1;
+  }
+  return shared * 2 >= baseWords.size;
+}
+
+export function collectExpoundedCommentFindings(
+  source: string,
+  baseSource: string | undefined,
+  file: string,
+  changedLines: ReadonlyMap<string, ReadonlySet<number>> | undefined,
+): CommentPolicyFinding[] {
+  const changed = changedLines?.get(file);
+  if (!baseSource || !changed?.size) {
+    return [];
+  }
+  const baseBlocks = collectCommentBlocks(baseSource, file).filter((block) => block.words > 0);
+  const currentBlocks = collectCommentBlocks(source, file).filter((block) => block.words > 0);
+  if (baseBlocks.length === 0 || currentBlocks.length === 0) {
+    return [];
+  }
+
+  const unchangedCounts = new Map<string, number>();
+  for (const block of currentBlocks) {
+    if (!block.lineNumbers.some((line) => changed.has(line))) {
+      unchangedCounts.set(block.normalized, (unchangedCounts.get(block.normalized) ?? 0) + 1);
+    }
+  }
+  const editedBase: CommentBlock[] = [];
+  for (const block of baseBlocks) {
+    const remaining = unchangedCounts.get(block.normalized) ?? 0;
+    if (remaining > 0) {
+      unchangedCounts.set(block.normalized, remaining - 1);
+    } else {
+      editedBase.push(block);
+    }
+  }
+  if (editedBase.length === 0) {
+    return [];
+  }
+
+  const isHash = isHashCommentPath(file);
+  const marker = isHash ? "#" : "//";
+  const baseLines = baseSource.split(/\r?\n/);
+  const currentLines = source.split(/\r?\n/);
+  const baseAnchors = editedBase.map((block) => blockAnchorLine(baseLines, block, isHash));
+  const usedBase = new Set<number>();
+  const findings: CommentPolicyFinding[] = [];
+
+  for (const current of currentBlocks) {
+    if (!current.lineNumbers.some((line) => changed.has(line))) continue;
+    if (editedBase.some((base, index) => !usedBase.has(index) && base.normalized === current.normalized)) {
+      const exactIndex = editedBase.findIndex(
+        (base, index) => !usedBase.has(index) && base.normalized === current.normalized,
+      );
+      if (exactIndex !== -1) usedBase.add(exactIndex);
+      continue;
+    }
+    const currentAnchor = blockAnchorLine(currentLines, current, isHash);
+    const matchIndex = editedBase.findIndex(
+      (base, index) => !usedBase.has(index) && sharesCommentOrigin(base, baseAnchors[index], current, currentAnchor),
+    );
+    if (matchIndex === -1) continue;
+    usedBase.add(matchIndex);
+    const base = editedBase[matchIndex];
+    if (!base || current.words < base.words + EXPANDED_COMMENT_WORD_DELTA) continue;
+    findings.push({
+      file,
+      line: current.startLine,
+      message: `This edit expanded an existing comment (${base.words} -> ${current.words} words); leave it alone, remove it if the code now states it, or replace it with a shorter constraint.`,
+      rule: "expounded-comment",
+      severity: "warning",
+      text: `${marker} ${current.lines[0] ?? ""}`,
+    });
+  }
+
+  return findings;
 }
 
 async function loadExceptions(path: string): Promise<CommentPolicyException[]> {
@@ -608,7 +695,7 @@ function isCommentPolicyException(value: unknown): value is CommentPolicyExcepti
     typeof entry.file === "string" &&
     typeof entry.reason === "string" &&
     typeof entry.text === "string" &&
-    (entry.rule === "jsdoc-restatement" ||
+    (entry.rule === "disallowed-jsdoc" ||
       entry.rule === "orphaned-comment" ||
       entry.rule === "numbered-narration" ||
       entry.rule === "prose-dash" ||
@@ -616,7 +703,6 @@ function isCommentPolicyException(value: unknown): value is CommentPolicyExcepti
   );
 }
 
-/** Finds objective damage left by deleting only part of a comment block. */
 function collectStructuralCommentFindings(source: string, file: string): CommentPolicyFinding[] {
   const sourceLines = source.split(/\r?\n/);
   const findings: CommentPolicyFinding[] = [];
@@ -667,12 +753,8 @@ function collectStructuralCommentFindings(source: string, file: string): Comment
   return findings;
 }
 
-/**
- * Applies the dash rule to locale string literals, which ship to users as prose and so carry the
- * same restriction as comments. Scanning raw source text rather than the cooked literal value
- * keeps the reported line accurate inside the multi-line templates the help locales are built
- * from, where one literal can span a hundred lines.
- */
+// Raw source text is scanned instead of cooked literal values so line numbers stay accurate inside multi-line
+// help-locale templates.
 function collectLocaleStringFindings(source: string, file: string): CommentPolicyFinding[] {
   if (!LOCALE_PATH_PATTERN.test(file)) {
     return [];
@@ -710,13 +792,8 @@ function collectLocaleStringFindings(source: string, file: string): CommentPolic
   }));
 }
 
-/**
- * Strips the spans of a Markdown line whose dashes are data rather than prose, so only authored
- * sentences reach the dash rule.
- *
- * Each span is blanked in place rather than removed, which keeps every surviving dash at its
- * original column for reporting.
- */
+// Spans are blanked with spaces in place rather than deleted so surviving dashes keep their original column for
+// reporting.
 function blankMarkdownDataSpans(line: string): string {
   let masked = line;
 
@@ -734,20 +811,12 @@ function blankMarkdownDataSpans(line: string): string {
   blank(/(?:^|\s)--[A-Za-z0-9][\w-]*/g);
   // Discord's subtext marker, which is syntax at the head of a rendered line.
   blank(/^\s*-#\s/g);
-  // A dash alone in a table cell marks "not applicable". It is a typographic convention with no
-  // two halves to relate, so the rule has nothing to name; prose in the same cell still reports.
+  // Blank standalone N/A table dashes because they relate no clauses, leaving prose in the same cell intact.
   blank(/(?<=\|)\s*[—–]\s*(?=\|)/g);
 
   return masked;
 }
 
-/**
- * Applies the prose dash rule to Markdown under `docs/`.
- *
- * `CLAUDE.md` names `docs/` in the same breath as comments and locale strings, and translated
- * locales are written from these pages, so an unswept dash here propagates into every language
- * the next translator produces.
- */
 export function collectMarkdownDashFindings(source: string, file: string): CommentPolicyFinding[] {
   const findings: CommentPolicyFinding[] = [];
   let fenceMarker: string | null = null;
@@ -840,200 +909,90 @@ function inspectCommentLine(
   return findings;
 }
 
-/**
- * Flags `@param`/`@returns` text that only repeats the identifier or the TypeScript
- * type beside it.
- *
- * This class needs its own pass because the line rules cannot see it: the tag text
- * carries no dash, no ordinal, and no action head, so it reads as ordinary prose.
- * It is also the highest-recurrence policy miss, since JSDoc predates TypeScript and
- * a complete `@param` list per parameter is the dominant convention in the corpus
- * models learn from.
- *
- * Matching is exact after normalization, never substring: a description that merely
- * contains the type name usually goes on to add units, nullability, or failure
- * behavior, and those are the tags the policy keeps.
- */
-function collectJsDocFindings(
-  source: string,
-  file: string,
-  options: Pick<CommentPolicyOptions, "auditNarration" | "changedLines">,
-): CommentPolicyFinding[] {
-  const scriptKind = file.toLowerCase().endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind);
-  const sourceLines = source.split(/\r?\n/);
+function collectJsDocFindings(source: string, file: string): CommentPolicyFinding[] {
+  return collectCommentTokens(source, file)
+    .filter((token) => token.kind === "block" && token.text.startsWith("/**"))
+    .filter((token) => !(token.line <= 10 && LICENSE_HEADER_PATTERN.test(token.text)))
+    .filter((token) => !/^\/\*\*\s+@public[ \t]+[^\s*][^\r\n]*?\s*\*\/$/.test(token.text))
+    .map((token) => ({
+      file,
+      line: token.line,
+      message: "Remove JSDoc or retain an invisible constraint as a line comment.",
+      rule: "disallowed-jsdoc" as const,
+      severity: "error" as const,
+      text: token.text.split(/\r?\n/)[0] ?? "",
+    }));
+}
+
+function normalizePropertyHeading(value: string): string {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .replace(/[ \t:_-]+/g, " ")
+    .trim();
+}
+
+function propertyHeadingName(property: ts.ObjectLiteralElementLike | undefined): string | undefined {
+  const name = property?.name;
+  if (name && (ts.isIdentifier(name) || ts.isStringLiteral(name))) return normalizePropertyHeading(name.text);
+}
+
+function collectRedundantHeadings(source: string, file: string): CommentPolicyFinding[] {
+  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
   const findings: CommentPolicyFinding[] = [];
-
-  const record = (tag: ts.JSDocTag, message: string): void => {
-    const line = sourceFile.getLineAndCharacterOfPosition(tag.getStart(sourceFile)).line;
+  const lineAt = (offset: number): number => sourceFile.getLineAndCharacterOfPosition(offset).line + 1;
+  const record = (range: ts.CommentRange, message: string): void => {
     findings.push({
       file,
-      line: line + 1,
+      line: lineAt(range.pos),
       message,
-      rule: "jsdoc-restatement",
-      severity: "error",
-      text: (sourceLines[line] ?? "").trim(),
+      rule: "redundant-heading",
+      severity: "warning",
+      text: source.slice(range.pos, range.end),
     });
   };
 
-  const recordSummaryEcho = (block: ts.JSDoc, summary: string): void => {
-    const start = sourceFile.getLineAndCharacterOfPosition(block.getStart(sourceFile)).line;
-    const end = sourceFile.getLineAndCharacterOfPosition(block.getEnd()).line;
-    let line = start;
-    for (let index = start; index <= end; index++) {
-      if (stripJsDocDecoration(sourceLines[index] ?? "")) {
-        line = index;
-        break;
-      }
-    }
-
-    const changed = options.changedLines?.get(file)?.has(line + 1);
-    if (!options.auditNarration && !changed) {
-      return;
-    }
-
-    findings.push({
-      file,
-      line: line + 1,
-      message: `This summary restates "${summary}" back from the identifier; add rationale or remove the block.`,
-      rule: "obvious-narration",
-      severity: changed ? "error" : "warning",
-      text: (sourceLines[line] ?? "").trim(),
-    });
-  };
+  const path = normalizePath(file);
+  const fileLabels = new Set([path, path.replace(/^src\//, ""), basename(path)]);
+  for (const range of ts.getLeadingCommentRanges(source, 0) ?? []) {
+    if (range.kind !== ts.SyntaxKind.SingleLineCommentTrivia) continue;
+    const label = source
+      .slice(range.pos + 2, range.end)
+      .trim()
+      .replace(/^`([^`]+)`$/, "$1");
+    if (fileLabels.has(normalizePath(label))) record(range, "This heading repeats the file name.");
+  }
 
   const visit = (node: ts.Node): void => {
-    const block = (node as ts.Node & { jsDoc?: ts.JSDoc[] }).jsDoc?.[0];
-    const identifier = block ? documentedIdentifier(node, sourceFile) : undefined;
-    if (block && identifier) {
-      const body = (ts.getTextOfJSDocComment(block.comment) ?? "").replace(/\s+/g, " ").trim();
-      if (body && !REASON_PATTERN.test(body) && echoesIdentifier(identifier, firstClause(body))) {
-        recordSummaryEcho(block, identifier);
-      }
-    }
-
-    if (ts.isFunctionLike(node)) {
-      for (const tag of ts.getAllJSDocTags(node, ts.isJSDocParameterTag)) {
-        const described = normalizeJsDocPhrase(ts.getTextOfJSDocComment(tag.comment));
-        if (!described) {
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const [index, property] of node.properties.entries()) {
+        const ranges = ts.getLeadingCommentRanges(source, property.getFullStart()) ?? [];
+        const range = ranges.at(-1);
+        if (range?.kind !== ts.SyntaxKind.SingleLineCommentTrivia) continue;
+        const line = lineAt(range.pos);
+        const previous = ranges.at(-2);
+        if (line + 1 !== lineAt(property.getStart(sourceFile)) || (previous && lineAt(previous.end) + 1 === line)) {
           continue;
         }
-
-        const parameterName = tag.name.getText(sourceFile);
-        const declared = node.parameters.find((parameter) => parameter.name.getText(sourceFile) === parameterName);
-        const declaredType = declared?.type ? normalizeJsDocPhrase(declared.type.getText(sourceFile)) : "";
-
-        if (described === normalizeJsDocPhrase(parameterName)) {
-          record(tag, `@param ${parameterName} only restates the parameter name; drop the tag.`);
-        } else if (declaredType && described === declaredType) {
-          record(tag, `@param ${parameterName} only restates its TypeScript type; drop the tag.`);
-        }
-      }
-
-      for (const tag of ts.getAllJSDocTags(node, ts.isJSDocReturnTag)) {
-        const described = normalizeJsDocPhrase(ts.getTextOfJSDocComment(tag.comment));
-        const returnType = node.type ? normalizeJsDocPhrase(node.type.getText(sourceFile)) : "";
-        if (described && returnType && described === returnType) {
-          record(tag, "@returns only restates the return type; drop the tag.");
+        const label = source.slice(range.pos + 2, range.end).trim();
+        if (!PROPERTY_HEADING_PATTERN.test(label)) continue;
+        const heading = normalizePropertyHeading(label);
+        const first = propertyHeadingName(property);
+        const second = propertyHeadingName(node.properties[index + 1]);
+        const prefix = `${heading} `;
+        if (first === heading || (first?.startsWith(prefix) && second?.startsWith(prefix))) {
+          record(range, "This heading repeats the following property names.");
         }
       }
     }
-    node.forEachChild(visit);
+    ts.forEachChild(node, visit);
   };
-
   visit(sourceFile);
   return findings;
 }
 
-function documentedIdentifier(node: ts.Node, sourceFile: ts.SourceFile): string | undefined {
-  if (ts.isVariableStatement(node)) {
-    return node.declarationList.declarations[0]?.name.getText(sourceFile);
-  }
-  if (
-    ts.isFunctionLike(node) ||
-    ts.isClassDeclaration(node) ||
-    ts.isInterfaceDeclaration(node) ||
-    ts.isTypeAliasDeclaration(node) ||
-    ts.isEnumDeclaration(node)
-  ) {
-    return (node as ts.Node & { name?: ts.Node }).name?.getText(sourceFile);
-  }
-  return undefined;
-}
-
-/** The text before the first comma, colon, semicolon, parenthesis, or sentence end. */
-function firstClause(body: string): string {
-  return body.split(/[,;:(]|\.(?:\s|$)/)[0] ?? body;
-}
-
-/**
- * True when the summary repeats every meaningful word of the identifier and adds none of
- * its own signal, which is the JSDoc form of translating a name into English.
- *
- * Stemming is crude on purpose: `Count`/`Counts`/`Counting` must collapse together, and a
- * real stemmer would buy nothing at warning severity.
- */
-function echoesIdentifier(identifier: string, summary: string): boolean {
-  const tokens = splitIdentifierWords(identifier);
-  if (tokens.length < 2) {
-    return false;
-  }
-
-  const words = summary
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((word) => word.length > 2 && !SUMMARY_STOPWORDS.has(word))
-    .map(canonicalWord);
-  if (!tokens.every((token) => words.includes(token))) {
-    return false;
-  }
-
-  // A summary that echoes the name AND carries several words of its own is usually
-  // documenting a side effect or an ordering guarantee, which the policy keeps.
-  const added = words.filter((word) => !tokens.includes(word));
-  return new Set(added).size <= SUMMARY_ADDED_WORD_LIMIT;
-}
-
-function splitIdentifierWords(identifier: string): string[] {
-  return identifier
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/_+/g, " ")
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => word.length > 2)
-    .map(canonicalWord);
-}
-
-/**
- * Dropping the trailing `e` last makes `parse` and `parses` meet: without it the stems are
- * `parse` and `pars`.
- */
-function stemWord(word: string): string {
-  return word.replace(/(?:es|s|ing|ed)$/, "").replace(/e$/, "");
-}
-
-function canonicalWord(word: string): string {
-  return stemWord(IDENTIFIER_ALIASES[word] ?? word);
-}
-
-/** Removes JSDoc framing so a line yields its prose, or an empty string when it has none. */
-function stripJsDocDecoration(line: string): string {
-  return line
-    .replace(/^\s*\/?\*+\/?/, "")
-    .replace(/\*\/\s*$/, "")
-    .trim();
-}
-
-/** Reduces tag text to comparable form: leading article dropped, then letters and digits only. */
-function normalizeJsDocPhrase(value: string | undefined): string {
-  return (value ?? "")
-    .replace(/^\s*(?:the|a|an)\s+/i, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
-
 function isNarrationCandidate(comment: CommentLine): boolean {
-  if (comment.kind !== "line" || !comment.standalone || /biome-ignore|@ts-expect-error/.test(comment.text)) {
+  if (comment.kind !== "line" || !comment.standalone || INLINE_SUPPRESSION_PATTERN.test(comment.text)) {
     return false;
   }
   if (SECTION_DIVIDER_PATTERN.test(comment.text)) {
@@ -1146,14 +1105,8 @@ function collectCommentTokens(source: string, file: string): CommentToken[] {
     });
 }
 
-/**
- * Keys the line comments that follow code on their own line.
- *
- * The comment ranges alone cannot answer this: they are ordered by file position, and a trailing
- * comment and the standalone block below it are indistinguishable once positions are flattened.
- * One scanner pass records whether code preceded the comment on the same line, which is what
- * keeps a trailing note from joining the `//` run under it.
- */
+// A dedicated scanner pass tracks preceding code on each line because flattened comment ranges cannot distinguish
+// trailing notes from standalone blocks below.
 function collectInlineCommentKeys(source: string): Set<string> {
   const keys = new Set<string>();
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, source);
@@ -1193,15 +1146,254 @@ function collectInlineCommentKeys(source: string): Set<string> {
   return keys;
 }
 
-/**
- * Joins consecutive standalone `//` lines into one block and measures it.
- *
- * A block ends where the comments stop being adjacent, so a paragraph break written as an empty
- * `//` line stays inside the block while an intervening statement splits it. JSDoc never enters:
- * the length rule would otherwise compete with the JSDoc rules over the same text.
- */
+function collectHashStructuralCommentFindings(tokens: readonly CommentToken[], file: string): CommentPolicyFinding[] {
+  const lineSet = new Set(tokens.map((token) => token.line));
+  const findings: CommentPolicyFinding[] = [];
+  const record = (line: number, message: string, text: string): void => {
+    findings.push({
+      file,
+      line,
+      message,
+      rule: "orphaned-comment",
+      severity: "error",
+      text: text.trim(),
+    });
+  };
+
+  for (const token of tokens) {
+    const previousIsComment = lineSet.has(token.line - 1);
+    const nextIsComment = lineSet.has(token.line + 1);
+    if (/^#[ \t]{2,}\S/.test(token.text) && !previousIsComment) {
+      record(
+        token.line,
+        "This looks like a continuation whose opening line was removed; restore, rewrite, or normalize the paragraph.",
+        token.text,
+      );
+    }
+    if (/^#\s*$/.test(token.text) && !(previousIsComment && nextIsComment)) {
+      record(token.line, "Remove the empty comment left at the boundary of a deleted section banner.", token.text);
+    }
+  }
+  return findings;
+}
+
+function findUnclosedPythonTripleQuote(line: string, current: '"""' | "'''" | null): '"""' | "'''" | null {
+  let state = current;
+  let singleQuote: "'" | '"' | null = null;
+  for (let index = 0; index < line.length; index += 1) {
+    const ch = line[index];
+    if (ch === "\\") {
+      index += 1;
+      continue;
+    }
+    if (state !== null) {
+      if (line.slice(index, index + 3) === state) {
+        state = null;
+        index += 2;
+      }
+      continue;
+    }
+    if (singleQuote !== null) {
+      if (ch === singleQuote) {
+        singleQuote = null;
+      }
+      continue;
+    }
+    if (ch === "#") {
+      break;
+    }
+    const triple = line.slice(index, index + 3);
+    if (triple === '"""' || triple === "'''") {
+      state = triple;
+      index += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      singleQuote = ch;
+    }
+  }
+  return state;
+}
+
+function matchShellHeredocDelimiter(line: string): string | null {
+  let quote: "'" | '"' | null = null;
+  let arithDepth = 0;
+  for (let index = 0; index < line.length; index += 1) {
+    const ch = line[index];
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "\\") {
+      index += 1;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === "(" && line[index + 1] === "(") {
+      arithDepth += 1;
+      index += 1;
+      continue;
+    }
+    if (arithDepth > 0 && ch === ")" && line[index + 1] === ")") {
+      arithDepth -= 1;
+      index += 1;
+      continue;
+    }
+    if (arithDepth > 0) {
+      continue;
+    }
+    if (ch === "#" && (index === 0 || /\s/.test(line[index - 1] ?? ""))) {
+      break;
+    }
+    if (ch === "<" && line[index + 1] === "<" && line[index - 1] !== "<" && line[index + 2] !== "<") {
+      const rest = line.slice(index + 2);
+      const match = /^-?\s*(?:'([^'\s]+)'|"([^"\s]+)"|\\?([A-Za-z_][A-Za-z0-9_.-]*))(?=$|[\s;|&)><])/.exec(rest);
+      const delimiter = match?.[1] ?? match?.[2] ?? match?.[3];
+      if (delimiter) {
+        return delimiter;
+      }
+    }
+  }
+  return null;
+}
+
+// Standalone hash comments only: skipping non-run YAML block scalars, heredocs, here-strings,
+// Python triple-quoted strings, shebangs, and Dockerfile parser directives prevents false hits on data.
+function collectHashCommentTokens(source: string, file: string): CommentToken[] {
+  const isYaml = /\.ya?ml$/i.test(file);
+  const isPy = /\.py$/i.test(file);
+  const isSh = /\.sh$/i.test(file);
+  const isPs1 = /\.ps1$/i.test(file);
+  const isDocker = DOCKERFILE_PATH_PATTERN.test(file);
+  const lines = source.split(/\r?\n/);
+  const tokens: CommentToken[] = [];
+  let yamlBlock: { indent: number; isRun: boolean } | null = null;
+  let heredocEnd: string | null = null;
+  let pyTriple: '"""' | "'''" | null = null;
+  let psHereEnd: "'@" | '"@' | null = null;
+  let seenDockerInstruction = false;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const raw = lines[index] ?? "";
+    const line = index + 1;
+    const trimmed = raw.trim();
+
+    if (isYaml && yamlBlock) {
+      if (trimmed.length > 0) {
+        const indent = raw.match(/^\s*/)?.[0].length ?? 0;
+        if (indent <= yamlBlock.indent) {
+          yamlBlock = null;
+          heredocEnd = null;
+        }
+      }
+      if (yamlBlock) {
+        if (!yamlBlock.isRun) {
+          continue;
+        }
+        if (heredocEnd) {
+          if (trimmed === heredocEnd) {
+            heredocEnd = null;
+          }
+          continue;
+        }
+        if (trimmed.startsWith("#")) {
+          if (!trimmed.startsWith("#!")) {
+            tokens.push({ inline: false, kind: "line", line, standalone: true, text: trimmed });
+          }
+          continue;
+        }
+        heredocEnd = matchShellHeredocDelimiter(raw);
+        continue;
+      }
+    }
+
+    if (isSh) {
+      if (heredocEnd) {
+        if (trimmed === heredocEnd) {
+          heredocEnd = null;
+        }
+        continue;
+      }
+      if (line === 1 && trimmed.startsWith("#!")) {
+        continue;
+      }
+      if (!trimmed.startsWith("#")) {
+        heredocEnd = matchShellHeredocDelimiter(raw);
+        continue;
+      }
+    }
+
+    if (isPs1) {
+      if (psHereEnd) {
+        if (raw.startsWith(psHereEnd)) {
+          psHereEnd = null;
+        }
+        continue;
+      }
+      if (!trimmed.startsWith("#")) {
+        const hereMatch = /@(['"])\s*$/.exec(raw);
+        if (hereMatch?.[1]) {
+          psHereEnd = hereMatch[1] === "'" ? "'@" : '"@';
+        }
+        continue;
+      }
+    }
+
+    if (isPy) {
+      if (line === 1 && trimmed.startsWith("#!")) {
+        continue;
+      }
+      if (pyTriple !== null) {
+        pyTriple = findUnclosedPythonTripleQuote(raw, pyTriple);
+        continue;
+      }
+      if (!trimmed.startsWith("#")) {
+        pyTriple = findUnclosedPythonTripleQuote(raw, null);
+        continue;
+      }
+    }
+
+    if (isDocker) {
+      if (!seenDockerInstruction && /^#\s*(?:syntax|escape|check)\s*=/i.test(trimmed)) {
+        continue;
+      }
+      if (trimmed.length > 0 && !trimmed.startsWith("#")) {
+        seenDockerInstruction = true;
+      }
+    }
+
+    if (isYaml && !trimmed.startsWith("#")) {
+      const scalarMatch = /^(\s*(?:-\s+)*)([A-Za-z0-9_.-]+)\s*:\s*[|>][+-]?\d*[+-]?\s*(?:#.*)?$/.exec(raw);
+      if (scalarMatch) {
+        yamlBlock = { indent: scalarMatch[1].length, isRun: scalarMatch[2] === "run" };
+        continue;
+      }
+    }
+
+    if (trimmed.startsWith("#")) {
+      tokens.push({ inline: false, kind: "line", line, standalone: true, text: trimmed });
+    }
+  }
+
+  return tokens;
+}
+
+// JSDoc blocks are excluded because the line-length rule would otherwise compete with dedicated JSDoc rules over the
+// same text.
 function collectCommentBlocks(source: string, file: string): CommentBlock[] {
-  const standalone = collectCommentTokens(source, file)
+  const isHash = isHashCommentPath(file);
+  const standalone = (isHash ? collectHashCommentTokens(source, file) : collectCommentTokens(source, file))
     .filter((token) => token.kind === "line" && token.standalone)
     .sort((left, right) => left.line - right.line);
   const blocks: CommentBlock[] = [];
@@ -1226,7 +1418,7 @@ function collectCommentBlocks(source: string, file: string): CommentBlock[] {
     if (token.inline || INLINE_SUPPRESSION_PATTERN.test(token.text)) {
       continue;
     }
-    const content = token.text.replace(/^\/\/+/, "").trim();
+    const content = (isHash ? token.text.replace(/^#+/, "") : token.text.replace(/^\/\/+/, "")).trim();
     if (current && token.line === current.endLine + 1) {
       current.endLine = token.line;
       if (content) {
@@ -1247,25 +1439,15 @@ function collectCommentBlocks(source: string, file: string): CommentBlock[] {
   return blocks;
 }
 
-/**
- * Compares blocks on their prose alone. Markers, indentation, and case drop out, and so does the
- * line break, because where a comment was wrapped is a function of the surrounding indent rather
- * than of what it says: the same sentence wrapped at forty columns and at ninety is one rationale,
- * and comparing physical lines would report the pair as unrelated.
- */
+// Line breaks, indentation, and case are stripped because identical prose wrapped at different column widths must
+// match as one rationale.
 function blockKey(lines: string[]): { prose: string; words: number } {
   const prose = lines.join(" ").replace(/\s+/g, " ").trim().toLowerCase();
   return { prose, words: countCommentWords(prose) };
 }
 
-/** Counts words in already-normalized prose, so the same text always measures the same. */
 function countCommentWords(normalized: string): number {
   return normalized.split(/[^A-Za-z0-9_'’-]+/).filter(Boolean).length;
-}
-
-/** Collapses the locale trees into one scope so translated copies never read as duplicates. */
-function commentScope(file: string): string {
-  return file.replace(/(^|\/)src\/locales\/(?!<locale>)[^/]+\//, "$1src/locales/<locale>/");
 }
 
 function normalizeCommentRange(source: string, range: ts.CommentRange): ts.CommentRange | undefined {
@@ -1304,14 +1486,17 @@ async function discoverTypeScriptFiles(repoRoot: string, paths: string[]): Promi
       continue;
     }
     if (inputStat?.isDirectory()) {
-      const glob = new Bun.Glob("**/*.{ts,tsx,md,mdx}");
-      for await (const path of glob.scan({
-        absolute: true,
-        cwd: absoluteInput,
-        onlyFiles: true,
-      })) {
-        if (isScannablePath(path) && !isExcludedPath(path)) {
-          discovered.add(resolve(path));
+      const patterns = ["**/*.{ts,tsx,md,mdx,yml,yaml,sh,ps1,py,toml,Dockerfile}", "**/Dockerfile"];
+      for (const pattern of patterns) {
+        const glob = new Bun.Glob(pattern);
+        for await (const path of glob.scan({
+          absolute: true,
+          cwd: absoluteInput,
+          onlyFiles: true,
+        })) {
+          if (isScannablePath(path) && !isExcludedPath(path)) {
+            discovered.add(resolve(path));
+          }
         }
       }
       continue;
@@ -1339,12 +1524,16 @@ function isMarkdownPath(path: string): boolean {
   return /\.mdx?$/i.test(path);
 }
 
+function isHashCommentPath(path: string): boolean {
+  return HASH_COMMENT_FILE_PATTERN.test(path);
+}
+
 function isScannablePath(path: string): boolean {
-  return isTypeScriptPath(path) || isMarkdownPath(path);
+  return isTypeScriptPath(path) || isMarkdownPath(path) || isHashCommentPath(path);
 }
 
 function isExcludedPath(path: string): boolean {
-  return /(?:^|[\\/])(?:\.git|dist|node_modules)(?:[\\/]|$)/.test(path);
+  return /(?:^|[\\/])(?:\.git|dist|node_modules|\.venv|venv|__pycache__)(?:[\\/]|$)/.test(path);
 }
 
 async function filterGitIgnoredFiles(repoRoot: string, paths: string[]): Promise<string[]> {
@@ -1376,21 +1565,21 @@ async function filterGitIgnoredFiles(repoRoot: string, paths: string[]): Promise
   return paths.filter((_, index) => !ignored.has(relativePaths[index]));
 }
 
-/**
- * Lines written since `baseRef` (its merge base with HEAD, through the working tree and untracked
- * files), or the staged lines. Gates run before a commit, so committed-only diffs miss the change
- * under review.
- */
-async function collectChangedLines(
+// Diffs include working tree and untracked files (or staged changes) because gates run pre-commit when committed-only
+// diffs miss edits.
+async function collectChangedState(
   repoRoot: string,
   mode: { baseRef?: string; staged: boolean },
   paths: string[],
-): Promise<Map<string, Set<number>>> {
+): Promise<{ baseSources: Map<string, string>; changedLines: Map<string, Set<number>> }> {
   const args = ["diff", "--unified=0", "--no-color"];
+  let baseRev: string | undefined;
   if (mode.staged) {
     args.push("--cached");
+    baseRev = (await runGitOptional(repoRoot, ["rev-parse", "--verify", "HEAD"]))?.trim();
   } else if (mode.baseRef) {
-    args.push((await runGit(repoRoot, ["merge-base", mode.baseRef, "HEAD"])).trim());
+    baseRev = (await runGit(repoRoot, ["merge-base", mode.baseRef, "HEAD"])).trim();
+    args.push(baseRev);
   }
   args.push("--", ...paths);
   const stdout = await runGit(repoRoot, args);
@@ -1418,6 +1607,9 @@ async function collectChangedLines(
     changed.set(file, lines);
   }
 
+  const baseCandidates = [...changed.keys()].filter((entry) => isTypeScriptPath(entry) || isHashCommentPath(entry));
+  const baseSources = baseRev ? await loadBaseSources(repoRoot, baseRev, baseCandidates) : new Map<string, string>();
+
   if (!mode.staged) {
     const untracked = await runGit(repoRoot, ["ls-files", "--others", "--exclude-standard", "-z", "--", ...paths]);
     for (const file of untracked.split("\0").filter(Boolean)) {
@@ -1425,7 +1617,70 @@ async function collectChangedLines(
       changed.set(normalizePath(file), new Set(Array.from({ length: lineCount }, (_, index) => index + 1)));
     }
   }
-  return changed;
+  return { baseSources, changedLines: changed };
+}
+
+async function loadBaseSources(repoRoot: string, baseRev: string, files: string[]): Promise<Map<string, string>> {
+  const sources = new Map<string, string>();
+  if (files.length === 0) {
+    return sources;
+  }
+  const proc = Bun.spawn({
+    cmd: ["git", "cat-file", "--batch"],
+    cwd: repoRoot,
+    stderr: "pipe",
+    stdin: "pipe",
+    stdout: "pipe",
+  });
+  proc.stdin.write(`${files.map((file) => `${baseRev}:${file}`).join("\n")}\n`);
+  proc.stdin.end();
+  const [exitCode, rawStdout] = await Promise.all([
+    proc.exited,
+    new Response(proc.stdout).arrayBuffer(),
+    new Response(proc.stderr).text(),
+  ]);
+  if (exitCode !== 0) {
+    return sources;
+  }
+
+  const bytes = new Uint8Array(rawStdout);
+  const decoder = new TextDecoder();
+  let offset = 0;
+  for (const file of files) {
+    const newline = bytes.indexOf(10, offset);
+    if (newline === -1) break;
+    const header = decoder.decode(bytes.subarray(offset, newline));
+    offset = newline + 1;
+    if (header.endsWith(" missing")) {
+      continue;
+    }
+    const parts = header.split(" ");
+    const kind = parts[1];
+    const size = Number.parseInt(parts[2] ?? "", 10);
+    if (!Number.isSafeInteger(size) || size < 0 || offset + size > bytes.length) {
+      break;
+    }
+    if (kind === "blob") {
+      sources.set(file, decoder.decode(bytes.subarray(offset, offset + size)));
+    }
+    offset += size + (bytes[offset + size] === 10 ? 1 : 0);
+  }
+  return sources;
+}
+
+async function runGitOptional(repoRoot: string, args: string[]): Promise<string | undefined> {
+  const proc = Bun.spawn({
+    cmd: ["git", ...args],
+    cwd: repoRoot,
+    stderr: "pipe",
+    stdout: "pipe",
+  });
+  const [exitCode, stdout] = await Promise.all([
+    proc.exited,
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ]);
+  return exitCode === 0 ? stdout : undefined;
 }
 
 async function runGit(repoRoot: string, args: string[]): Promise<string> {
@@ -1460,9 +1715,7 @@ function parseArguments(args: string[]): ParsedArguments {
       parsed.auditNarration = true;
       continue;
     }
-    // Detail level, shared with the other gates so `vl` can forward one flag. Any other
-    // dash-prefixed value is a mistake, and accepting it as a path would silently
-    // replace the default roots with a nonexistent one and scan nothing at all.
+    // Shared detail flag forwarded by `vl` across gates; any unknown flag below throws rather than scanning as a path.
     if (value === "--verbose" || value === "--no-verbose") {
       parsed.verboseOutput = value === "--verbose";
       continue;
@@ -1530,14 +1783,15 @@ async function main(): Promise<void> {
     return;
   }
   const paths = args.paths.length ? args.paths : DEFAULT_PATHS;
-  const changedLines =
+  const changedState =
     args.baseRef || args.staged
-      ? await collectChangedLines(repoRoot, { baseRef: args.baseRef, staged: args.staged }, paths)
+      ? await collectChangedState(repoRoot, { baseRef: args.baseRef, staged: args.staged }, paths)
       : undefined;
   const result = await checkCommentPolicy({
     auditLimits: resolveAuditLimits(),
     auditNarration: args.auditNarration,
-    changedLines,
+    baseSources: changedState?.baseSources,
+    changedLines: changedState?.changedLines,
     paths,
     repoRoot,
   });
@@ -1545,9 +1799,7 @@ async function main(): Promise<void> {
   const errors = result.findings.filter((finding) => finding.severity === "error");
   const warnings = result.findings.length - errors.length;
 
-  // Errors print in full under either mode: they are why anyone runs this. Warnings do
-  // not change the exit code, so under quiet mode their count is the whole report and
-  // the per-finding listing would be detail nobody can act on yet.
+  // Print finding listings only when errors exist or --verbose is set because quiet warnings report only a count.
   const printsDetail = errors.length > 0 || warnings === 0 || args.verboseOutput;
   if (printsDetail) {
     console.log(`Comment policy guide: ${POLICY_DOC_PATH}`);

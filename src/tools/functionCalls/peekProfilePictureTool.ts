@@ -5,11 +5,6 @@ import {
   notifyProviderToolFailure,
   type ProviderUsageContext,
 } from "@/utils/provider/providerUsage";
-/**
- * Peek Profile Picture Tool
- * Allows the AI to selectively process Discord user profile pictures on-demand
- * This prevents automatic processing and enables targeted avatar analysis
- */
 
 import { GoogleGenAI } from "@google/genai";
 import type { Part } from "@google/genai";
@@ -35,7 +30,6 @@ import { fetchWithProviderRequest } from "@/utils/provider/providerRequestHook";
 import { normalizeProviderUsage, type TokenUsage } from "@/utils/text/tokenEstimate";
 import { reportProviderFailure } from "@/utils/provider/providerErrorMetrics";
 
-/** Default prompt sent to the vision model when analyzing a profile picture */
 const DEFAULT_AVATAR_ANALYSIS_PROMPT =
   "Describe this user's profile picture in detail. Include their appearance, style, and any notable elements visible in the avatar. If a profile banner is also provided, incorporate any useful supporting visual details from it.";
 
@@ -45,14 +39,9 @@ type PreparedProfileImage = {
   base64Data: string;
 };
 
-/**
- * Tool for processing Discord user profile pictures on-demand
- * Available for providers with image processing capabilities
- */
 export class PeekProfilePictureTool extends BaseTool {
   name = "peek_profile_picture";
-  description =
-    "Process and analyze a user's profile picture using AI vision capabilities. When available for Discord users, this also includes their profile banner as supporting visual context. ONLY use this when specifically asked to look at someone's avatar. The target may be 'self' for the current active persona, an exact persona nickname, or a natural user name from the current conversation or server. Deprecated raw IDs are still accepted at execution time for compatibility.";
+  description = "Analyze an avatar only when asked. Includes the Discord banner when available.";
   category = "utility" as const;
   requiresFollowUp = true;
 
@@ -62,32 +51,17 @@ export class PeekProfilePictureTool extends BaseTool {
       target_identity: {
         type: "string",
         description:
-          "The target identity to analyze. Accepts 'self', an exact persona nickname, or a natural user name from the current conversation or server. Deprecated raw IDs are still accepted at execution time for compatibility.",
-      },
-      reason: {
-        type: "string",
-        description:
-          "Optional brief explanation of why you want to analyze this user's profile picture. This helps with debugging and understanding AI decision-making.",
+          "Use self for the active persona, an exact persona nickname, or a user name in context. Raw IDs also work.",
       },
     },
     required: [],
   };
 
-  /**
-   * Check if profile picture tool is available for the given provider.
-   * Availability is provider-agnostic; model vision support is handled by `isAvailableForContext()`.
-   * @returns True (availability gated by isAvailableForContext)
-   */
   isAvailableFor(_provider: string): boolean {
     return true;
   }
 
-  /**
-   * Enhanced availability check that considers context flags and model vision capabilities
-   * @returns True if tool should be available
-   */
   isAvailableForContext(provider: string, context?: ToolContext): boolean {
-    // Base provider check
     if (!this.isAvailableFor(provider)) {
       return false;
     }
@@ -117,11 +91,6 @@ export class PeekProfilePictureTool extends BaseTool {
     return true;
   }
 
-  /**
-   * Execute profile picture processing
-   * @param args - Arguments containing target_identity and optional reason
-   * @returns Promise resolving to tool result with processed image data
-   */
   async execute(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
     if (context.streamContext?.disableProfilePictureProcessing) {
       log.info(
@@ -150,7 +119,6 @@ export class PeekProfilePictureTool extends BaseTool {
     const targetIdentity = (
       (args.target_identity as string | undefined) ?? (args.user_id as string | undefined)
     )?.trim();
-    const reason = (args.reason as string) || "User-requested avatar analysis";
 
     if (!targetIdentity) {
       return {
@@ -165,7 +133,7 @@ export class PeekProfilePictureTool extends BaseTool {
     }
 
     const requestScope: [context?: ProviderUsageContext] = [];
-    log.info(`Processing profile picture for identity: ${targetIdentity} - Reason: ${reason}`);
+    log.info(`Processing profile picture for identity: ${targetIdentity}`);
 
     try {
       const avatarData = await resolveAvatarByIdentity(targetIdentity, context, {
@@ -196,23 +164,17 @@ export class PeekProfilePictureTool extends BaseTool {
       const targetTypeLabel =
         avatarData.sourceType === "persona" ? "persona" : avatarData.sourceType === "webhook" ? "webhook" : "user";
 
-      // Non-vision redirect path: if the primary model cannot see images but a dedicated
-      // vision model is configured, call the vision model directly with the avatar image
-      // and return a text description. The primary model then responds to that description.
+      // Non-vision primary models cannot consume injected images, so redirect to vision_llm for a text description.
       if (!context.tomoriState.llm.sees_images && context.tomoriState.vision_llm) {
         return await this.redirectToVisionModel(
           preparedImages,
           targetTypeLabel,
           userDisplayText,
-          reason,
           context,
           requestScope,
         );
       }
 
-      // Enhanced context restart path: inject the raw image into the context so the
-      // vision-capable primary model can see it directly on the next iteration.
-      // Check if this is the bot's own profile picture (Discord user identity only)
       const isBotSelf =
         targetIdentity.toLowerCase() === "self" ||
         (avatarData.sourceType === "user" &&
@@ -251,7 +213,7 @@ export class PeekProfilePictureTool extends BaseTool {
               },
               isProfilePicture: image.kind === "avatar",
               isProfileBanner: image.kind === "banner",
-              enhancedContext: true, // Special marker for processing
+              enhancedContext: true,
             } as EnhancedImageContent,
           ]),
         ],
@@ -272,8 +234,6 @@ export class PeekProfilePictureTool extends BaseTool {
           avatar_url: avatarData.avatarUrl,
           banner_url: avatarData.bannerUrl ?? null,
           avatar_source: avatarData.sourceType,
-          reason: reason,
-          // Clean metadata only - no base64 data anywhere in response
           image_processed: true,
           banner_included: hasBanner,
           status: "completed",
@@ -336,18 +296,10 @@ export class PeekProfilePictureTool extends BaseTool {
     }
   }
 
-  /**
-   * Redirect profile picture analysis to the configured vision model.
-   * Used when the primary chat model cannot see images but a vision_llm is configured.
-   * Calls the vision model's API directly with the resolved profile images and returns a text description.
-   * @param images - Base64-encoded profile image inputs
-   * @param userDisplayText - Display name (with optional nickname)
-   */
   private async redirectToVisionModel(
     images: PreparedProfileImage[],
     targetTypeLabel: string,
     userDisplayText: string,
-    reason: string,
     context: ToolContext,
     requestScope: [context?: ProviderUsageContext],
   ): Promise<ToolResult> {
@@ -386,18 +338,15 @@ export class PeekProfilePictureTool extends BaseTool {
 
     const apiKey = creds.apiKey;
 
-    // Resolve API model name and provider from the vision LLM row
     const provider = visionLlm.llm_provider.toLowerCase();
     const apiModelName = resolveVisionApiModelName(provider, visionLlm.llm_codename);
 
-    const hasBanner = images.some((image) => image.kind === "banner");
-    const prompt = `${DEFAULT_AVATAR_ANALYSIS_PROMPT} This is the profile picture of ${targetTypeLabel}: ${userDisplayText}. Reason for analysis: ${reason}${hasBanner ? " A profile banner is also attached; use it as supporting context and describe any additional visual information it provides." : ""}`;
+    const prompt = `${DEFAULT_AVATAR_ANALYSIS_PROMPT} This is the profile picture of ${targetTypeLabel}: ${userDisplayText}.`;
 
     log.info(
       `PeekProfilePictureTool: Redirecting avatar analysis to vision model ${provider}/${apiModelName} (primary model is non-vision)`,
     );
 
-    // Route to the appropriate API based on provider family
     let analysisResult: string;
 
     if (provider === "google") {
@@ -441,11 +390,6 @@ export class PeekProfilePictureTool extends BaseTool {
     };
   }
 
-  /**
-   * Call the Google GenAI vision API with one or more profile images.
-   * @param model - Model name (e.g., "gemini-2.0-flash")
-   * @param images - Base64-encoded profile image inputs
-   */
   private async callGoogleVisionWithBase64(
     apiKey: string,
     model: string,
@@ -479,11 +423,6 @@ export class PeekProfilePictureTool extends BaseTool {
     return text;
   }
 
-  /**
-   * Call an OpenAI-compatible vision API with one or more profile images.
-   * @param endpointUrl - Chat completions endpoint URL
-   * @param images - Base64-encoded profile image inputs
-   */
   private async callOpenAICompatibleVisionWithBase64(
     apiKey: string,
     model: string,
@@ -561,11 +500,6 @@ export class PeekProfilePictureTool extends BaseTool {
     return responseContent;
   }
 
-  /**
-   * Fetch avatar image from Discord CDN and convert to base64
-   * @param avatarUrl - Discord avatar URL to fetch
-   * @returns Promise resolving to base64 encoded image data
-   */
   private async fetchAndConvertImageToBase64(avatarUrl: string): Promise<string> {
     try {
       // Data URIs (e.g. local preset avatars) are already base64-encoded, so decode directly.

@@ -4,7 +4,6 @@ import { isMemoryDecayEnabled } from "@/utils/memory/memoryDecay";
 import { orderNativePromptBlocks, STM_TAIL_SLOT, type PromptLayoutItem } from "@/utils/text/context/promptLayout";
 import { personaRepository } from "@/utils/db/repositories";
 import { log } from "@/utils/misc/logger";
-import { hasExplicitLongTermMemoryIntent } from "@/utils/memory/explicitLongTermMemoryIntent";
 import { buildLorebookContextItems } from "@/modules/lorebooks/runtime/contextItems";
 import { buildUncensorInjectionText } from "@/utils/text/uncensor";
 import { createToolPromptMacroResolver, resolvePromptCapabilityValues } from "@/utils/tools/toolPromptMacros";
@@ -34,19 +33,12 @@ export type NativeBuildContextResult = {
   tailDirectives: string[];
   lowerPriorityTailDirectives: string[];
   uncensorDirective?: string;
-  /** Unified STM nudge, injected positionally by the pipeline at `nudgeInjectionDepth`. */
-  nudgeItem?: StructuredContextItem;
-  /** Saved dialogue-item depth preserves spacer and directive counting (0 = tail). */
-  nudgeInjectionDepth?: number;
-  /** Fresh STM and saved non-negative depths bypass preset buckets for downstream positional insertion. */
+  // Returned separately from contextItems because fresh STM and non-negative depths must bypass preset buckets for
+  // downstream positional insertion.
   memoryInjectionItems?: StructuredContextItem[];
-  /** Saved dialogue-item depth is compared with the tail slot after history assembly. */
   memoryInjectionDepth?: number;
 };
 
-/**
- * Native fixed-order context assembly used directly, or as the input to preset reassembly.
- */
 export async function buildContextNative(params: BuildContextParams): Promise<NativeBuildContextResult> {
   const {
     guildId,
@@ -84,12 +76,13 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
     impersonatedUserPrompt,
     personaUserBlocks,
     includeTimestamps = false,
-    explicitLongTermMemoryIntent: explicitLongTermMemoryIntentOverride,
     deliberateToolAllowedNames,
+    toolStreamContext,
     presetOwnsSystemPrompt = false,
     messageIdMap,
   } = params;
 
+  const tomoriState = snapshot?.tomoriState ?? (await personaRepository.loadState(guildId));
   const mentionMemo: MentionMemo = new Map();
   const convertMentions: MentionConverter = (
     text,
@@ -116,13 +109,12 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
       },
       mentionMemo,
       preparedParticipantContext.requestScope,
+      personaLineageId ?? tomoriState?.persona_lineage_id,
     );
 
   const contextItems: StructuredContextItem[] = [];
   const tailDirectives: string[] = [];
   const lowerPriorityTailDirectives: string[] = [];
-  let nudgeItem: StructuredContextItem | undefined;
-  let nudgeInjectionDepth = 2;
   let memoryInjectionItems: StructuredContextItem[] | undefined;
   let memoryInjectionDepth = -1;
   let uncensorDirective: string | undefined;
@@ -139,7 +131,6 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
     unicodeSpacesEnabled: tomoriConfig.uncensor_unicode_space_enabled,
     sanitizeEnabled: tomoriConfig.uncensor_sanitize_enabled,
   };
-  const tomoriState = snapshot?.tomoriState ?? (await personaRepository.loadState(guildId));
   const memoryDemand = Promise.withResolvers<boolean>();
   const retrieval = startQueryRetrieval(
     { tomoriState, simplifiedMessageHistory, triggererUserId },
@@ -162,6 +153,7 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
     provider: tomoriState?.llm?.llm_provider,
     capabilities: resolvePromptCapabilityValues(tomoriConfig, Boolean(tomoriState?.llm?.has_tools)),
     deliberateToolAllowedNames,
+    streamContext: toolStreamContext,
     stateForContext:
       tomoriState?.server_id && tomoriState.llm
         ? {
@@ -193,11 +185,6 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
   const dateSpacerTemplate =
     tomoriConfig.time_awareness_enabled !== false ? await toolPromptMacroResolver.expand(SPACER_TEMPLATE) : null;
   const documentHintTemplate = await toolPromptMacroResolver.expand(DOCUMENT_HINT_TEMPLATE);
-  const explicitLongTermMemoryIntent =
-    explicitLongTermMemoryIntentOverride ??
-    hasExplicitLongTermMemoryIntent(
-      simplifiedMessageHistory.filter((message) => message.authorType === "user").at(-1)?.content,
-    );
 
   contextItems.push(
     ...(await buildPromptContextItems({
@@ -350,12 +337,7 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
   try {
     const actualTriggeringUserId =
       impersonatedUserId ?? shortTermMemoryUserId ?? snapshot?.triggererUserRow?.user_disc_id;
-    // Per-server master switch (migration 054): when STM is disabled we no longer skip the
-    // whole build. "Off" means the bot stops AUTO-managing STM (the write tool and the
-    // cadence nudge are suppressed): but existing STM content STILL surfaces so admins can
-    // curate it by hand via `/persona stm edit` and crude messages remain visible. The
-    // nudge suppression now lives inside buildShortTermMemoryContext (gated on the same
-    // switch), and the write tool gates itself in updateShortTermMemoryTool.
+    // Read curated STM even when automatic summarization is off.
     if (actualTriggeringUserId) {
       const stmResult = await buildShortTermMemoryContext({
         triggeringUserId: actualTriggeringUserId,
@@ -367,12 +349,8 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
         personalMemoriesEnabled: tomoriConfig.personal_memories_enabled,
         client,
         isUserImpersonation,
-        explicitLongTermMemoryIntent,
-        toolPromptMacroResolver,
         convertMentions,
       });
-      nudgeItem = stmResult.nudgeItem;
-      nudgeInjectionDepth = stmResult.nudgeInjectionDepth;
       memoryInjectionDepth = stmResult.memoryInjectionDepth;
       if (memoryInjectionDepth >= 0 || stmResult.memoryItems.some((item: PromptLayoutItem) => item[STM_TAIL_SLOT])) {
         // Deferred content bypasses preset buckets so the tail slot and saved item depth can be compared after history assembly.
@@ -393,6 +371,8 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
       userId: triggererUserId,
       contextItems,
       isUserImpersonation,
+      streamContext: toolStreamContext,
+      deliberateToolAllowedNames,
     }),
   );
   const recallPromise = memoryRecall.finish();
@@ -487,8 +467,6 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
     tailDirectives,
     lowerPriorityTailDirectives,
     uncensorDirective,
-    nudgeItem,
-    nudgeInjectionDepth,
     memoryInjectionItems,
     memoryInjectionDepth,
   };

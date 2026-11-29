@@ -18,10 +18,8 @@ const recorded: RecordStatInput[] = [];
 const metricSpy = spyOn(log, "metric").mockImplementation(() => {});
 const sampleSpy = spyOn(metricSampleRepository, "recordSample").mockResolvedValue(undefined);
 
-// A `mock.module` over the repositories barrel would be process-global for the whole run and is not
-// undone by `mock.restore()`, which left `spyOn` against `statRepository` silently installing
-// nothing in every file loaded afterwards. `recordStat` is resolved off the live singleton at call
-// time, so spying the method captures the same calls without replacing the module for anyone else.
+// Spy on the live singleton rather than mocking the repositories barrel because Bun's mock.module is
+// process-global and breaks spies in later files.
 const recordStatSpy = spyOn(statRepository, "recordStat").mockImplementation((input: RecordStatInput) => {
   recorded.push(input);
 });
@@ -276,8 +274,7 @@ describe("emoji stats count only what Discord accepted", () => {
         streamResults: [{ status: "completed", accumulatedText: "hey <:Smile:111>" }],
         personaResponses: [
           {
-            // The short-term-memory payload: delivered text plus the `<details>` drain,
-            // which never reached Discord.
+            // Short-term-memory payload: delivered text plus the `<details>` drain, which never reached Discord.
             text: "hey <:Smile:111>\n\n[Scene Metadata]\nshe grins <:Sneaky:222>",
             personaName: "Tomori",
             personaId: 3,
@@ -396,8 +393,9 @@ describe("emoji stats count only what Discord accepted", () => {
     context.simplifiedMessages = [
       { authorType: "user", authorName: "Juno", content: "Stay here." },
     ] as ChatTurnContext["simplifiedMessages"];
-    const memory = spyOn(stm, "storeShortTermMemory").mockImplementation(() => {});
-    const cadence = spyOn(stm, "incrementStmTurnCounter").mockImplementation(async () => {});
+    const warm = spyOn(stm, "preWarmStmEntry").mockResolvedValue(undefined);
+    const memory = spyOn(stm, "storeShortTermMemory").mockResolvedValue(undefined);
+    const cadence = spyOn(stm, "incrementStmTurnCounter").mockResolvedValue(undefined);
     try {
       const result = makeResult({
         streamResults: [
@@ -420,6 +418,7 @@ describe("emoji stats count only what Discord accepted", () => {
         ],
       });
       await runPostTurnEffects(context, result);
+      await Bun.sleep(0);
       expect(memory).toHaveBeenCalledTimes(1);
       const stored = memory.mock.calls[0]?.[2] ?? [];
       expect(stored.filter((entry) => entry.role === "model").map((entry) => entry.content)).toEqual([
@@ -433,6 +432,7 @@ describe("emoji stats count only what Discord accepted", () => {
           .reduce((total, entry) => total + (entry.delta ?? 0), 0),
       ).toBe(22);
     } finally {
+      warm.mockRestore();
       memory.mockRestore();
       cadence.mockRestore();
     }
@@ -458,13 +458,15 @@ describe("emoji stats count only what Discord accepted", () => {
     first.simplifiedMessages = [
       { authorType: "user", authorName: "Juno", content: "Stay here." },
     ] as ChatTurnContext["simplifiedMessages"];
-    const memory = spyOn(stm, "storeShortTermMemory").mockImplementation(() => {});
-    const cadence = spyOn(stm, "incrementStmTurnCounter").mockImplementation(async () => {});
+    const warm = spyOn(stm, "preWarmStmEntry").mockResolvedValue(undefined);
+    const memory = spyOn(stm, "storeShortTermMemory").mockResolvedValue(undefined);
+    const cadence = spyOn(stm, "incrementStmTurnCounter").mockResolvedValue(undefined);
     try {
       await runPostTurnEffects(
         first,
         makeResult({ status: "stopped_by_user", personaResponses: [], usageEntries: [] }),
       );
+      await Bun.sleep(0);
       expect(memory).not.toHaveBeenCalled();
       for (const personaId of [3, 4]) {
         const context = { ...first, currentPersona: createPersona({ persona_id: personaId, server_id: SERVER_ID }) };
@@ -478,6 +480,7 @@ describe("emoji stats count only what Discord accepted", () => {
           }),
         );
       }
+      await Bun.sleep(0);
       expect(first.textQuotaState?.consumed).toBe(true);
       expect(memory).toHaveBeenCalledTimes(2);
       expect(memory.mock.calls.map((call) => call[6])).toEqual([3, 4]);
@@ -495,6 +498,7 @@ describe("emoji stats count only what Discord accepted", () => {
       );
       expect(recorded).toHaveLength(before);
     } finally {
+      warm.mockRestore();
       memory.mockRestore();
       cadence.mockRestore();
     }

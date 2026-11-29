@@ -1,11 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { GemmaToolCallParser } from "@/providers/custom/customGemmaToolParser";
 
-/**
- * Drives a parser with a list of chunks and collects every function call and all
- * visible text emitted across feed() plus the final flush(). Mirrors how
- * CustomStreamAdapter.processChunk consumes the parser chunk-by-chunk.
- */
 function run(chunks: string[]): {
   visible: string;
   calls: { name: string; args: Record<string, unknown> }[];
@@ -33,11 +28,9 @@ function run(chunks: string[]): {
 
 describe("GemmaToolCallParser — special-token dialect (<|tool_call>)", () => {
   it("parses a complete special-token call and emits no visible text", () => {
-    const { visible, calls } = run([
-      '<|tool_call>call:update_short_term_memory{summary:<|"|>They had tea.<|"|>}<tool_call|>',
-    ]);
+    const { visible, calls } = run(['<|tool_call>call:web_search{query:<|"|>They had tea.<|"|>}<tool_call|>']);
     expect(visible).toBe("");
-    expect(calls).toEqual([{ name: "update_short_term_memory", args: { summary: "They had tea." } }]);
+    expect(calls).toEqual([{ name: "web_search", args: { query: "They had tea." } }]);
   });
 
   it("passes normal prose through unchanged", () => {
@@ -49,31 +42,23 @@ describe("GemmaToolCallParser — special-token dialect (<|tool_call>)", () => {
 
 describe("GemmaToolCallParser — tool_code dialect (<tool_code>)", () => {
   it("parses a complete Python-call block and emits no visible text", () => {
-    const { visible, calls } = run([
-      '<tool_code>update_short_term_memory(summary="Nerine and Pali had tea.")</tool_code>',
-    ]);
+    const { visible, calls } = run(['<tool_code>web_search(query="Nerine and Pali had tea.")</tool_code>']);
     expect(visible).toBe("");
-    expect(calls).toEqual([{ name: "update_short_term_memory", args: { summary: "Nerine and Pali had tea." } }]);
+    expect(calls).toEqual([{ name: "web_search", args: { query: "Nerine and Pali had tea." } }]);
   });
 
   it("keeps text before the block visible, and resumes visible text in a later chunk", () => {
-    // A completed call ends the turn for the pipeline (the adapter drops same-chunk
-    // trailing content), but the parser returns to idle so a *subsequent* chunk's
-    // prose is emitted normally.
+    // The adapter drops same-chunk trailing content after a completed call, so the parser returns to idle for later
+    // chunks.
     const { visible, calls } = run(['Sure!<tool_code>note(text="hi")</tool_code>', "Done."]);
     expect(visible).toBe("Sure!Done.");
     expect(calls).toEqual([{ name: "note", args: { text: "hi" } }]);
   });
 
   it("handles a block split across chunk boundaries", () => {
-    const { visible, calls } = run([
-      "<tool_co",
-      'de>update_short_term_memory(summary="split val',
-      'ue")</tool_',
-      "code>",
-    ]);
+    const { visible, calls } = run(["<tool_co", 'de>web_search(query="split val', 'ue")</tool_', "code>"]);
     expect(visible).toBe("");
-    expect(calls).toEqual([{ name: "update_short_term_memory", args: { summary: "split value" } }]);
+    expect(calls).toEqual([{ name: "web_search", args: { query: "split value" } }]);
   });
 
   it("parses mixed scalar and string args, including single quotes", () => {

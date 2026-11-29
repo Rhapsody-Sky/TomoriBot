@@ -9,14 +9,6 @@ import {
 } from "@/utils/provider/providerUsage";
 import { reportProviderFailure } from "@/utils/provider/providerErrorMetrics";
 import { classifySendFailure } from "@/utils/discord/stream/sendFailureCache";
-/**
- * Video Generation Tool
- * Allows TomoriBot to generate videos using the active provider's native video API.
- * Supports text-to-video and image-to-video (via media_id reference).
- *
- * Key difference from image generation: all video APIs are async with polling,
- * so the execute() method blocks for 30s-5min while the video renders.
- */
 
 import { AttachmentBuilder } from "discord.js";
 import { log, ColorCode } from "../../utils/misc/logger";
@@ -53,19 +45,14 @@ import { isExpectedVideoFailure, ProviderVideoFilteredError } from "@/providers/
 import { resolveMessageImageUrls } from "@/utils/image/imageExtractor";
 import { beginTextModelHandoffBeforeComfyUi } from "@/utils/provider/textModelComfyUiHandoff";
 
-/** Discord file size limit for non-boosted servers (25 MB) */
+// Discord rejects attachments over 25 MB in non-boosted servers, so video uploads are capped at that byte limit.
 const DISCORD_FILE_SIZE_LIMIT = 25 * 1024 * 1024;
 const DEFAULT_VIDEO_DURATION_SECONDS = 5;
 const MAX_VIDEO_DURATION_SECONDS = 20;
 
-/**
- * Tool for generating videos using the active provider's native video API.
- * Registered automatically by the tool initializer from src/tools/functionCalls/.
- */
 export class GenerateVideoTool extends BaseTool {
   name = "generate_video";
-  description =
-    "Generate a short AI video using the active provider's native video model. Provide a detailed text prompt describing the video scene, action, and style. Optionally reference a Discord message containing an image to use as the starting frame (image-to-video). Video generation takes 1-3 minutes. The video will be sent directly to the Discord channel as an MP4 file.";
+  description = "Generate a short video with the active video model. Sends an MP4 to Discord, usually in 1-3 minutes.";
   category = "utility" as const;
   requiresFeatureFlag = "video_gen";
 
@@ -74,49 +61,45 @@ export class GenerateVideoTool extends BaseTool {
     properties: {
       nsfw: {
         type: "boolean",
-        description: "Set true when the video requires a Discord spoiler, useful for NSFW videos.",
+        description: "Send as a Discord spoiler.",
       },
       prompt: {
         type: "string",
         description:
-          "A detailed text description of the video you want to generate. Describe the scene, camera movement, action, style, and any dialogue or sound effects. For image-to-video, describe the desired motion and changes from the reference image.",
+          "Describe the scene, action, style, camera motion, dialogue, and sound. With a source image, describe how it should move or change.",
       },
       media_id: {
         type: "string",
         description:
-          "Optional: The media reference ID (e.g., media_1) from the system hint for the message containing an image to use as the starting frame for image-to-video generation. The first image from this message will be used as the initial frame. If not provided, generates a video from scratch (text-to-video).",
+          "Use a media ID such as media_1. The message's first image becomes the opening frame. Omit for text-to-video.",
       },
       aspect_ratio: {
         type: "string",
-        description:
-          "Optional: The aspect ratio for the generated video. Default is '16:9'. Note: '1:1' is not supported by all providers (e.g. Google) and will fall back to '16:9'.",
+        description: "Defaults to 16:9. Providers that lack 1:1 fall back to 16:9.",
         enum: ["16:9", "9:16", "1:1"],
       },
       duration: {
         type: "number",
-        description:
-          "Optional: Target video duration in seconds. Defaults to 5. Maximum is 20 seconds. Providers may fall back to the nearest supported duration.",
+        description: "Seconds, default 5 and maximum 20. The provider may use its closest supported duration.",
       },
       resolution: {
         type: "string",
         description:
-          "Optional: Target video resolution. Defaults to '480p' for Grok Imagine Video 1.5 Lite and '720p' otherwise. Supported values are '480p' (SD), '720p' (HD), and '1080p' (FHD). Providers may fall back to the nearest supported resolution.",
+          "Defaults to 480p for Grok Imagine Video 1.5 Lite and 720p otherwise. The provider may use its closest supported resolution.",
         enum: ["480p", "720p", "1080p"],
       },
       generate_audio: {
         type: "boolean",
-        description:
-          "Optional: Whether to generate audio alongside the video. Defaults to false. Enable when the user asks for sound, music, speech, ambience, or sound effects.",
+        description: "Enable for requested sound, music, speech, or ambience. Defaults to false.",
       },
       audio_prompt: {
         type: "string",
-        description:
-          "Optional: A separate description of the desired audio, foley, ambience, music, or speech. Use this when generate_audio is true. If omitted, the video prompt is reused for audio generation.",
+        description: "Optional audio directions when generate_audio is true. Defaults to the video prompt.",
       },
       loop: {
         type: "boolean",
         description:
-          "Optional: For image-to-video, whether to make the video loop by using the reference image as both the first and last frame. Defaults to false. Set true only when the user explicitly wants a looping video.",
+          "For an explicitly requested image-to-video loop, use the source as the first and last frame. Defaults to false.",
       },
     },
     required: ["prompt"],
@@ -153,34 +136,18 @@ export class GenerateVideoTool extends BaseTool {
       : rawMediaId;
   }
 
-  /**
-   * Standard video generation is available for any tool-capable chat model.
-   * The actual execution provider is resolved from the configured video slot.
-   * @returns Always true, so actual availability is gated by config + credential resolution
-   */
   isAvailableFor(_provider: string): boolean {
     return true;
   }
 
-  /**
-   * Hide the tool unless a video slot is configured for the active state.
-   */
   isAvailableForContext(_provider: string, context?: ToolContext): boolean {
     return (context?.tomoriState.config.video_model_id ?? null) !== null;
   }
 
-  /**
-   * Check if video generation is enabled in Tomori config.
-   * @returns True if video generation is enabled
-   */
   protected isEnabled(context: ToolContext): boolean {
     return context.tomoriState.config.videogen_enabled;
   }
 
-  /**
-   * Get the video model codename from the database via repository.
-   * @returns The model codename string (e.g., "gemini-omni-1.1-flash")
-   */
   private async getVideoModelCodename(videoModelId: number): Promise<string> {
     const model = await llmModelRepo.loadVideoGenerationModelById(videoModelId);
 
@@ -221,11 +188,6 @@ export class GenerateVideoTool extends BaseTool {
     return message;
   }
 
-  /**
-   * Extract the first image from a Discord message for image-to-video generation.
-   * Returns the source URL directly, so providers that need base64 can fetch it themselves.
-   * @returns Reference image with url and mimeType, or null if no image found
-   */
   private async extractReferenceImageFromMessage(
     messageId: string,
     context: ToolContext,
@@ -238,13 +200,12 @@ export class GenerateVideoTool extends BaseTool {
         log.info(`Using image from replied-to message ${sourceMessageId} for image-to-video reference ${messageId}`);
       }
 
-      // Return the URL directly, so embedding large images as base64 in the request body
-      // can exceed provider body size limits. Providers fetch the URL themselves.
+      // Leave data empty and pass the URL so large images do not exceed provider request size limits.
       return {
         url: image.proxyUrl || image.url,
         ...(image.proxyUrl && image.proxyUrl !== image.url ? { fallbackUrl: image.url } : {}),
         mimeType: image.mimeType,
-        data: "", // Empty: providers that need base64 must fetch the url themselves
+        data: "",
       };
     } catch (error) {
       log.error(`Failed to extract reference image from message ${messageId}`, error as Error);
@@ -252,21 +213,7 @@ export class GenerateVideoTool extends BaseTool {
     }
   }
 
-  /**
-   * Execute video generation.
-   *
-   * Flow:
-   *   1. Validate params and check permissions/quota
-   *   2. Look up video model and decrypt API key
-   *   3. Send progress notice (video gen takes 1-3 min)
-   *   4. Optionally extract reference image from message
-   *   5. Route to appropriate provider implementation
-   *   6. Check Discord file size limit
-   *   7. Send video attachment to Discord
-   *   8. Settle the quota reservation and return success
-   */
   async execute(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
-    // Capture generation start time for the "Generated in Xs" caption (mirrors image tool)
     const startedAtMs = Date.now();
 
     const validation = this.validateParameters(args);
@@ -321,13 +268,13 @@ export class GenerateVideoTool extends BaseTool {
       };
     }
 
-    // Default to allowed; overwritten below for server-credential users
     let quotaCheck: VideoQuotaClaim = { allowed: true, reservation: null };
     let usageContext: ProviderUsageContext | undefined;
     let failureProvider: string | undefined;
     let failureScope: "server" | "personal" | undefined;
     let quotaReservation: QuotaReservation | null = null;
-    let quotaDelivered = false;
+    let providerRequested = false;
+    let quotaSpent = false;
 
     try {
       const { credentials: creds, quotaCheck: serverQuotaCheck } = await resolveCredentialsWithMediaQuota(
@@ -405,7 +352,6 @@ export class GenerateVideoTool extends BaseTool {
       const executionProvider = creds.provider;
       failureProvider = executionProvider;
 
-      // Send progress notice, so video generation takes 1-3 minutes
       const baseNoticeDescription = localizer(
         context.locale,
         usesReference ? "tools.video.generating_with_references_description" : "tools.video.generating_description",
@@ -461,6 +407,11 @@ export class GenerateVideoTool extends BaseTool {
       let videoFilename = `generated_${Date.now()}.mp4`;
       const videoImplementation = resolveProviderFeatureImplementation(executionProvider, "videoGeneration");
 
+      const submitToProvider = <T>(request: () => Promise<T>): Promise<T> => {
+        context.abortSignal?.throwIfAborted();
+        providerRequested = true;
+        return withProviderUsageContext(usageContext, request);
+      };
       if (creds.customEndpoint) {
         const endpoint = creds.customEndpoint;
         const handoff =
@@ -471,7 +422,7 @@ export class GenerateVideoTool extends BaseTool {
               })
             : null;
         try {
-          const result = await withProviderUsageContext(usageContext, () =>
+          const result = await submitToProvider(() =>
             generateCustomVideoViaEndpoint({
               endpoint,
               apiKey,
@@ -493,7 +444,7 @@ export class GenerateVideoTool extends BaseTool {
         }
       } else if (videoImplementation === "google") {
         const { generateGoogleNativeVideo } = await import("@/providers/google/googleVideoGeneration");
-        const result = await withProviderUsageContext(usageContext, () =>
+        const result = await submitToProvider(() =>
           generateGoogleNativeVideo({
             apiKey,
             model: modelCodename,
@@ -512,7 +463,7 @@ export class GenerateVideoTool extends BaseTool {
         videoFilename = result.filename ?? videoFilename;
       } else if (videoImplementation === "openrouter") {
         const { generateOpenRouterNativeVideo } = await import("@/providers/openrouter/openrouterVideoGeneration");
-        const result = await withProviderUsageContext(usageContext, async () =>
+        const result = await submitToProvider(async () =>
           generateOpenRouterNativeVideo({
             apiKey,
             model: modelCodename,
@@ -536,7 +487,7 @@ export class GenerateVideoTool extends BaseTool {
         videoFilename = result.filename ?? videoFilename;
       } else if (videoImplementation === "zai") {
         const { generateZaiNativeVideo } = await import("@/providers/zai/zaiVideoGeneration");
-        const result = await withProviderUsageContext(usageContext, () =>
+        const result = await submitToProvider(() =>
           generateZaiNativeVideo({
             apiKey,
             model: modelCodename,
@@ -566,9 +517,9 @@ export class GenerateVideoTool extends BaseTool {
           error: "No video data received from API. The generation may have been blocked or failed.",
         };
       }
+      quotaSpent = true;
 
-      // /kill stops awaiting this tool but cannot stop it, so a native provider that ignores the
-      // signal still finishes here; posting now would deliver and charge for a reply the user killed.
+      // A native provider that ignores /kill's abort signal still finishes here, so check again before posting.
       if (context.abortSignal?.aborted) {
         return { success: false, error: "Video generation was cancelled." };
       }
@@ -606,7 +557,6 @@ export class GenerateVideoTool extends BaseTool {
 
       log.success("Successfully generated and sent video to Discord");
 
-      quotaDelivered = true;
       // Record canonical generation telemetry for all providers; quotas enforce limits only.
       if (context.internalUserId) {
         statRepository.recordStat({
@@ -644,11 +594,12 @@ export class GenerateVideoTool extends BaseTool {
         };
       }
       if (error instanceof DiscordDeliveryError) return mediaDeliveryFailure(context, error.outcome);
-      if (context.abortSignal?.aborted) {
-        return { success: false, error: "Video generation was cancelled." };
-      }
       const denied = findProviderRequestDeniedError(error, usageContext);
       if (denied) return notifyProviderToolFailure(context, denied);
+      if (context.abortSignal?.aborted) {
+        quotaSpent ||= providerRequested;
+        return { success: false, error: "Video generation was cancelled." };
+      }
       const toolFailure = createProviderToolFailure(error, {
         locale: context.locale,
         provider: failureProvider ?? "unknown",
@@ -689,7 +640,7 @@ export class GenerateVideoTool extends BaseTool {
 
       return toolFailure;
     } finally {
-      if (quotaReservation && !quotaDelivered) {
+      if (quotaReservation && !quotaSpent) {
         await releaseVideoQuota(context.tomoriState.server_id, userDiscId, quotaReservation);
       }
     }

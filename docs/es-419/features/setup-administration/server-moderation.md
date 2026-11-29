@@ -16,13 +16,18 @@ La generación cuesta dinero, ya sea que la paguen desde su cuenta de proveedor 
 
 Los grupos de todo el servidor se restablecen automáticamente en un intervalo configurable en días.
 
+Qué cuenta:
+
+- **Texto** cuenta respuestas, no costo. Cada mensaje que el bot responde consume una unidad, sin importar cuántos pasos de herramientas tome la respuesta, incluso si no envía texto o alguien la detiene con `/kill` una vez que el modelo comenzó a responder. Si la solicitud al modelo falla por completo o se detiene antes de que el modelo responda, la unidad se reembolsa. Cada ejecución de una tarea programada de un miembro consume una de las unidades de ese miembro.
+- **Imágenes y videos** consumen una unidad en cuanto el proveedor acepta la solicitud, incluso si el resultado se detiene o es demasiado grande para publicarse, porque el proveedor igual lo cobra.
+
 ## BYOK de usuario (trae tu propia clave)
 <!-- anchor: user-byok-bring-your-own-key -->
 
 En `/moderation` > `Acceso de miembros`, puedes controlar si los miembros pueden usar IA financiada por el servidor:
 
 - **Modelos de servidor permitidos** (predeterminado): los miembros utilizan proveedores configurados en el servidor.
-- **Se requieren proveedores personales**: los miembros deben configurar sus propias claves API a través de `/personal providers`. El servidor no paga nada por los mensajes iniciados por los miembros. Las acciones iniciadas por el servidor (como saludos automatizados o tareas programadas) aún utilizan el proveedor del servidor.
+- **Se requieren proveedores personales**: los miembros deben configurar sus propias claves de API a través de `/personal providers`. El servidor no paga nada por los mensajes iniciados por los miembros ni por las tareas programadas de los miembros. Las acciones iniciadas por el servidor (como saludos automatizados) aún utilizan el proveedor del servidor.
 
 Los miembros configuran sus proveedores personales en [Personalización](/features/knowledge/personalization/#your-own-providers).
 
@@ -52,7 +57,7 @@ Configura el tiempo de reutilización de la respuesta global en todo el servidor
   Las exportaciones exitosas siempre son públicas en el canal. Los miembros a los que se les niegue el acceso reciben una respuesta
   privada que los dirige a un administrador del servidor. Los administradores pueden exportar sin importar este ajuste.
 - **Lista negra de usuarios**: en `/moderation` > `Lista negra de usuarios`, elige miembros para que TomoriBot los ignore por completo. Los miembros de la lista negra no pueden activarla ni ejecutar comandos, y sus mensajes nunca llegan al contexto del mensaje. También puedes establecer bloqueos de miembros específicos de una persona.
-- **Reglas de canal**: en `/config` > `Canales` > `Reglas de canal`, marca canales de texto públicos como privados o agrega listas negras de herramientas entre canales. Los canales con restricciones en Discord son privados automáticamente. Los canales privados no tienen registros de pensamiento ni herramientas entrantes entre canales, incluidos vistazos, creación de hilos y tareas programadas desde otros canales. La STM no puede entrar ni salir a menos que `Uso compartido de STM de canales privados` esté en `Permitido`. Aún puedes pedirle al bot que trabaje dentro de un canal privado o despachar tareas hacia afuera; una tarea saliente puede incluir información de tu conversación.
+- **Reglas de canal**: en `/config` > `Canales` > `Reglas de canal`, marca canales de texto públicos como privados o agrega listas negras de herramientas entre canales. Los canales con restricciones en Discord son privados automáticamente. Los canales privados no tienen registros de pensamiento ni herramientas entrantes entre canales, incluidos vistazos, creación de hilos y tareas programadas desde otros canales. Su STM no puede salir a menos que `Uso compartido de STM de canales privados` esté en `Permitido`, pero aún recuerdan la STM de canales públicos. Aún puedes pedirle al bot que trabaje dentro de un canal privado o despachar tareas hacia afuera; una tarea saliente puede incluir información de tu conversación.
 
 `/config` requiere `Administrar servidor` en servidores, incluido ver atributos de persona, diálogos de ejemplo,
 sprites y memoria a corto plazo. Solo los administradores del servidor pueden editar los atributos de persona y los

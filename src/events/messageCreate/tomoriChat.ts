@@ -8,7 +8,7 @@ import {
   runWithChannelLock,
   suppressNextSelfReply,
 } from "@/utils/chat/channelQueue";
-import { buildChatTurnContext } from "@/utils/chat/contextPipelineIntent";
+import { buildChatTurnContext } from "@/utils/chat/contextPipeline";
 import {
   recordChatDiagnostic,
   runWithChatDiagnostic,
@@ -24,6 +24,12 @@ import { isDeliveredTurnResult, runPostTurnEffects, shouldRetryEmptyResponse } f
 import { createChatResponseSink, handleStopResponse } from "@/utils/chat/responseEmitter";
 import { shouldBotReply } from "@/utils/chat/replyDecision";
 import { releaseTextQuotaForTrigger } from "@/utils/chat/textQuotaState";
+import {
+  observeReplyControlMessage,
+  offerFastRegeneration,
+  prepareFastRegeneration,
+} from "@/utils/discord/fastRegeneration";
+import { isReplyControlMessage } from "@/utils/discord/replyControlMessage";
 import { planChatTurns } from "@/utils/chat/turnPlanner";
 
 export {
@@ -34,13 +40,8 @@ export {
   suppressNextSelfReply,
 };
 
-/**
- * Readable messageCreate chat coordinator.
- *
- * Keep Discord event registration here. Put implementation modules under
- * `src/utils/chat/` so helper files are not auto-registered as messageCreate
- * handlers by the shallow event dispatcher.
- */
+// Only event registration belongs in this directory because the shallow event dispatcher auto-registers every file
+// here as a messageCreate handler.
 export async function tomoriChat(input: TomoriChatInput): Promise<ChatAdmissionDisposition> {
   const startedAt = performance.now();
   const receivedAt = Date.now();
@@ -63,9 +64,8 @@ export async function tomoriChat(input: TomoriChatInput): Promise<ChatAdmissionD
     () => runWithChatDiagnostic(incoming, () => runAdmittedChatTurn(incoming, latencyInvocation)),
   );
 
-  // User impersonation owns its user-facing error UI at the slash interaction. Waiting here keeps
-  // returned error/timeout statuses and queued turns attached to that interaction instead of letting
-  // a non-throwing tomoriChat() result be mistaken for successful generation.
+  // Wait for impersonation completion so non-throwing error/timeout dispositions and queued turns remain attached to
+  // the slash interaction.
   if (userImpersonationCompletion) {
     await userImpersonationCompletion;
   }
@@ -87,9 +87,8 @@ async function runAdmittedChatTurn(
     // The queue only advances when a lock is released, so a rejected nudge turn would strand the rest.
     if (isNudgeTurn) clearQueuedNudgeWork(incoming.message.channelId);
     await handleChatDisposition(admission);
-    // A queued turn is still live work: its callbacks are copied into QueuedMessage and fire when
-    // that turn eventually runs (or is genuinely discarded). Treating "queued" as a discard here
-    // detaches command callers from the real generation outcome.
+    // Queued turns copy callbacks into QueuedMessage and settle later, so only non-queued rejections fire
+    // onQueueDiscard.
     if (admission.disposition !== "queued") {
       await incoming.onQueueDiscard?.("admission_rejected");
     }
@@ -106,7 +105,7 @@ async function runAdmittedChatTurn(
     userDiscId: admission.userDiscId,
   });
 
-  await runWithChannelLock(
+  const replyControls = await runWithChannelLock(
     admission,
     async (lockedTurn, startTyping) => {
       const planStartedAt = performance.now();
@@ -115,10 +114,19 @@ async function runAdmittedChatTurn(
       recordChatDiagnostic({ kind: "turns_planned", count: turnPlan.turns.length });
       let generationResultCount = 0;
       let nudgeContinues = false;
+      let offerLatestReplyControls: (() => Promise<void>) | undefined;
 
       if (turnPlan.turns.length > 0) {
         try {
           for (const turn of turnPlan.turns) {
+            if (incoming.fastRegeneration) {
+              const preparation = await prepareFastRegeneration(turn, incoming.fastRegeneration);
+              if (preparation !== "ready") {
+                await releaseTextQuotaForTrigger(turn.textQuotaTriggerKey);
+                incoming.fastRegeneration.onDecline?.(preparation);
+                continue;
+              }
+            }
             await runWithChatTurnLatency(latencyInvocation, admissionMs, planMs, async () => {
               const typingPromise =
                 turn === turnPlan.turns[0]
@@ -144,12 +152,15 @@ async function runAdmittedChatTurn(
               );
 
               await runPostTurnEffects(context, result);
+              if (context.streamingContext?.deliveredMessageRefs?.length) {
+                offerLatestReplyControls = () => offerFastRegeneration(context, result);
+              }
               generationResultCount++;
               // A pending retry decides for itself, because clearing here would drop nudge turns the retry could still save.
               nudgeContinues ||= willRetryEmptyResponse || isDeliveredTurnResult(result);
 
               if (!willRetryEmptyResponse) {
-                await incoming.onGenerationResult?.(result);
+                await incoming.onGenerationResult?.(result, context.streamingContext.deliveryReceipts);
               }
             });
           }
@@ -174,6 +185,7 @@ async function runAdmittedChatTurn(
           personaResponses: [],
         });
       }
+      return { publication: offerLatestReplyControls?.() };
     },
     {
       handleStopResponse,
@@ -217,15 +229,16 @@ async function runAdmittedChatTurn(
     },
   );
 
+  await replyControls?.publication;
   recordChatDiagnostic({ kind: "invocation_finished", disposition: "run" });
   return "run";
 }
 
-/** Thin event-dispatch adapter: satisfies EventFunction(client, ...args) called by the event loader. */
 export default async function messageCreateHandler(client: Client, message: Message): Promise<void> {
-  // Discord emits pin notifications as ChannelPinnedMessage system messages with
-  // a message reference to the pinned message. That reference is context metadata,
-  // not an intentional conversational reply, so it must never enter the trigger path.
+  if (isReplyControlMessage(message, client.user?.id)) return;
+  observeReplyControlMessage(message);
+  // Discord's ChannelPinnedMessage carries a context messageReference rather than a conversational reply, so skip it
+  // before triggering.
   if (message.type === MessageType.ChannelPinnedMessage) {
     return;
   }

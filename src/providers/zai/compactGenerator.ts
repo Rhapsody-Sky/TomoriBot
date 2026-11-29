@@ -1,14 +1,3 @@
-/**
- * Conversation compaction for the Z.ai provider (shared with Zaicoding).
- *
- * - Plain-text conversation summaries via direct POST to the Z.ai
- *   chat-completions endpoint.
- * - Roleplay structured summaries delegated to callZaiStructuredJSON,
- *   which handles json_object mode + prompt steering + Zod validation.
- *
- * Both functions accept an optional `endpointUrl` override so the same
- * generators can be reused by the Zaicoding provider with its own endpoint.
- */
 import { log } from "@/utils/misc/logger";
 import type {
   CompactConversationResult,
@@ -19,12 +8,6 @@ import { callZaiStructuredJSON } from "@/providers/zai/zaiStructuredOutput";
 import { toZaiApiModelName, ZAI_GENERAL_CHAT_COMPLETIONS_URL, ZAI_REASONING_MODELS } from "@/providers/zai/zaiShared";
 import { buildRoleplaySchema, CompactRoleplaySummarySchema } from "@/providers/utils/compactCommon";
 
-/**
- * Generate a plain-text conversation summary using the Z.ai API.
- *
- * @param endpointUrl - Override endpoint URL (defaults to ZAI_GENERAL_CHAT_COMPLETIONS_URL)
- * @returns Plain-text summary or an error object
- */
 export async function generateConversationSummaryZai(
   request: ProviderCompactSummaryRequest,
   endpointUrl?: string,
@@ -49,7 +32,7 @@ export async function generateConversationSummaryZai(
       stream: false,
     };
 
-    // Skip temperature for reasoning models (they don't support it)
+    // Omit temperature because Z.ai reasoning models reject it.
     if (!ZAI_REASONING_MODELS.includes(apiModel)) {
       body.temperature = request.temperature ?? 0.7;
     }
@@ -65,16 +48,22 @@ export async function generateConversationSummaryZai(
 
     if (!response.ok) {
       const errorBody = await response.text();
-      log.error("Z.ai compact summary request failed", new Error(errorBody), {
-        errorType: "ZaiCompactHttpError",
-        metadata: {
-          model: apiModel,
-          status: response.status,
-          errorBody,
-        },
-      });
+      if (!request.deferFailureReport) {
+        log.error("Z.ai compact summary request failed", new Error(errorBody), {
+          errorType: "ZaiCompactHttpError",
+          metadata: {
+            model: apiModel,
+            status: response.status,
+            errorBody,
+          },
+        });
+      }
       return {
         error: `Z.ai request failed (${response.status}): ${response.statusText}`,
+        cause: Object.assign(new Error("Provider request failed"), {
+          status: response.status,
+          responseBody: errorBody.replaceAll(request.apiKey, "[REDACTED]"),
+        }),
       };
     }
 
@@ -90,22 +79,14 @@ export async function generateConversationSummaryZai(
 
     return { summary: responseText };
   } catch (error) {
-    log.error("Z.ai compact summary failed", error as Error);
+    if (!request.deferFailureReport) log.error("Z.ai compact summary failed", error as Error);
     return {
+      cause: error instanceof Error ? error : undefined,
       error: error instanceof Error ? error.message : "Unknown Z.ai error",
     };
   }
 }
 
-/**
- * Generate a structured roleplay summary using the Z.ai API.
- *
- * Delegates to callZaiStructuredJSON, which uses json_object mode with
- * schema/example injected into the system prompt and Zod validation.
- *
- * @param endpointUrl - Override endpoint URL (defaults to ZAI_GENERAL_CHAT_COMPLETIONS_URL)
- * @returns Structured roleplay summary or an error object
- */
 export async function generateRoleplaySummaryZai(
   request: ProviderCompactSummaryRequest,
   endpointUrl?: string,

@@ -98,6 +98,8 @@ interface WorkspaceConfigProjectionRow {
   deliberate_tool_mode: boolean;
   deliberate_tool_context_turns: number | null;
   deliberate_tool_triggers: Record<string, unknown>;
+  fast_regeneration_retry_enabled: boolean;
+  fast_regeneration_continue_enabled: boolean;
   cooldown_type: number;
   cooldown_length: number;
   stm_privacy_bypass: boolean;
@@ -116,9 +118,7 @@ interface WorkspaceConfigProjectionRow {
   refresh_cadence: number | null;
   render_mode: "supersede" | "crude_summary" | null;
   crude_message_count: number | null;
-  tool_description_override: string | null;
-  update_nudge_override: string | null;
-  nudge_injection_depth: number | null;
+  summarizer_instructions_override: string | null;
   content_injection_depth: number | null;
 }
 
@@ -166,14 +166,6 @@ interface PersonaMemoryScopeRow extends PersonaLabelProjectionRow {
   persona_id: DatabaseId;
 }
 
-/**
- * ExportRepository: owns all data export operations.
- *
- * Handles personal and server data export, per-domain slice exports
- * (memories, settings, config, personality), JSON sanitization, and
- * schema validation. Export operations are read-only; no cache
- * invalidation is performed here.
- */
 export class ExportRepository {
   private readonly database: typeof sql;
 
@@ -181,13 +173,7 @@ export class ExportRepository {
     this.database = database;
   }
 
-  /**
-   * Sanitizes a string for safe JSON serialization.
-   * Removes control characters (except newlines and tabs) that could break JSON.
-   * @returns Object with sanitized content and flag indicating if sanitization occurred
-   */
   private sanitizeForJson(content: string): { sanitized: string; wasSanitized: boolean } {
-    // Remove null bytes and control characters except \n (0x0A) and \t (0x09)
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Intentionally matching control characters for sanitization
     const cleaned = content.replace(/[\x00-\x08\x0B-\x0C\x0E-\x1F]/g, "");
     return { sanitized: cleaned, wasSanitized: cleaned !== content };
@@ -224,13 +210,6 @@ export class ExportRepository {
     );
   }
 
-  /**
-   * Exports personal user data (nickname, language preference, impersonation prompt, memories).
-   * @param userDiscId - Discord user ID to export data for
-   * @param personaLineageId - Persona lineage namespace to export memories from
-   * @param includeGlobalMemories - Include lineage-0 memories when exporting a non-zero lineage
-   * @returns ExportResult containing the exported data or error
-   */
   async exportPersonalData(
     userDiscId: string,
     personaLineageId = 0,
@@ -282,7 +261,6 @@ export class ExportRepository {
         tags: row.tags ?? [],
       }));
 
-      // Sanitize memories for safe JSON export
       const sanitizedMemories = this.sanitizeMemoryItems(rawPersonalMemories, "personal memories");
 
       const exportData: PersonalExport = {
@@ -310,12 +288,6 @@ export class ExportRepository {
     }
   }
 
-  /**
-   * Exports server data (configuration and server memories).
-   * @param serverDiscId - Discord server ID to export data for
-   * @param personaId - Optional persona ID to export persona-scoped server memories from
-   * @returns ExportResult containing the exported data or error
-   */
   async exportServerData(serverDiscId: string, personaId?: number): Promise<ExportResult> {
     try {
       const serverRows = await sql`
@@ -331,8 +303,7 @@ export class ExportRepository {
 
       const serverId = serverRows[0].server_id;
 
-      // Get tomori configuration: 13 split-table LEFT JOINs + welcome (E6: replaces dual tomori_configs join).
-      //    COALESCE defaults are belt-and-suspenders for the migration window (servers without a split row).
+      // COALESCE defaults apply when a server is missing a secondary split-config row.
       const configRows = await sql`
         SELECT
           COALESCE(smc.llm_temperature, 1.0)                        AS llm_temperature,
@@ -390,6 +361,8 @@ export class ExportRepository {
           COALESCE(stbc.deliberate_tool_mode, false)                AS deliberate_tool_mode,
           stbc.deliberate_tool_context_turns                         AS deliberate_tool_context_turns,
           COALESCE(stbc.deliberate_tool_triggers, '{}'::JSONB)      AS deliberate_tool_triggers,
+          COALESCE(stbc.fast_regeneration_retry_enabled, false) AS fast_regeneration_retry_enabled,
+          COALESCE(stbc.fast_regeneration_continue_enabled, false) AS fast_regeneration_continue_enabled,
           COALESCE(stbc.cooldown_type, 0)                           AS cooldown_type,
           COALESCE(stbc.cooldown_length, 5)                         AS cooldown_length,
           COALESCE(scsc.stm_privacy_bypass, false)                  AS stm_privacy_bypass,
@@ -416,7 +389,7 @@ export class ExportRepository {
           COALESCE(snc.uncensor_unicode_space_enabled, false)       AS uncensor_unicode_space_enabled,
           COALESCE(snc.uncensor_sanitize_enabled, false)            AS uncensor_sanitize_enabled,
           COALESCE(scac.tool_use_enabled, true)                     AS tool_use_enabled,
-          COALESCE(scac.short_term_memory_enabled, true)            AS short_term_memory_enabled,
+          COALESCE(scac.short_term_memory_enabled, false)           AS short_term_memory_enabled,
           COALESCE(scac.user_info_updates_enabled, true)            AS user_info_updates_enabled,
           COALESCE(smpc.prompt_snapshot_enabled, false)             AS prompt_snapshot_enabled,
           COALESCE(smpc.persona_export_enabled, false)              AS persona_export_enabled,
@@ -523,7 +496,6 @@ export class ExportRepository {
         legacy_channel_tags: row.legacy_channel_tags ?? [],
       }));
 
-      // Sanitize memories for safe JSON export
       const sanitizedServerMemories = this.sanitizeMemoryItems(rawServerMemories, "server memories");
 
       const lore = await lorebookRepository.listScope(serverId, targetPersonaLineageId);
@@ -532,9 +504,7 @@ export class ExportRepository {
         return { success: false, error: "commands.data.export.error_export_failed" };
       }
 
-      // Per-channel STM state is intentionally excluded from the export: only the
-      // reusable customization (cadence, render mode, prompt overrides, categories)
-      // is portable across servers.
+      // Exclude per-channel STM state because only cadence, render mode, prompt overrides, and categories are portable.
       const stmExport = await shortTermMemoryRepository.toExportShape(serverDiscId);
 
       const exportData: ServerExport = {
@@ -598,6 +568,8 @@ export class ExportRepository {
             deliberate_tool_mode: configData.deliberate_tool_mode,
             deliberate_tool_context_turns: configData.deliberate_tool_context_turns ?? null,
             deliberate_tool_triggers: configData.deliberate_tool_triggers ?? {},
+            fast_regeneration_retry_enabled: configData.fast_regeneration_retry_enabled,
+            fast_regeneration_continue_enabled: configData.fast_regeneration_continue_enabled,
             cooldown_type: configData.cooldown_type,
             cooldown_length: configData.cooldown_length,
             stm_privacy_bypass: configData.stm_privacy_bypass,
@@ -631,7 +603,6 @@ export class ExportRepository {
             memory_tagging_enabled: configData.memory_tagging_enabled,
             channel_memory_enabled: configData.channel_memory_enabled,
             welcome_prompt: configData.welcome_prompt ?? null,
-            // STM customization (nested config object + ordered categories array).
             stm_config: stmExport?.stm_config ?? null,
             stm_categories: stmExport?.stm_categories ?? [],
           },
@@ -654,10 +625,6 @@ export class ExportRepository {
     }
   }
 
-  /**
-   * Exports personal settings only (nickname, language, impersonation prompt, image appearance data).
-   * @param userDiscId - Discord user ID to export data for
-   */
   async exportPersonalSettings(userDiscId: string): Promise<ExportResult> {
     try {
       const rows = await sql`
@@ -751,10 +718,6 @@ export class ExportRepository {
     }
   }
 
-  /**
-   * Exports the portable workspace configuration in the v2 sectioned format.
-   * The read is scoped to configuration tables so memory rows are never loaded.
-   */
   async exportWorkspaceConfig(serverDiscId: string): Promise<ExportResult> {
     try {
       const configRows = await this.database<Array<WorkspaceConfigProjectionRow>>`
@@ -810,7 +773,7 @@ export class ExportRepository {
           COALESCE(scac.user_blocking_enabled, true) AS user_blocking_enabled,
           COALESCE(scac.time_awareness_enabled, true) AS time_awareness_enabled,
           COALESCE(scac.tool_use_enabled, true) AS tool_use_enabled,
-          COALESCE(scac.short_term_memory_enabled, true) AS short_term_memory_enabled,
+          COALESCE(scac.short_term_memory_enabled, false) AS short_term_memory_enabled,
           COALESCE(scac.user_info_updates_enabled, true) AS user_info_updates_enabled,
           COALESCE(snec.tool_notice_hidden_keys, ARRAY[]::TEXT[]) AS tool_notice_hidden_keys,
           snec.tool_notice_verbosity AS tool_notice_verbosity,
@@ -832,6 +795,8 @@ export class ExportRepository {
           COALESCE(stbc.deliberate_tool_mode, false) AS deliberate_tool_mode,
           stbc.deliberate_tool_context_turns AS deliberate_tool_context_turns,
           COALESCE(stbc.deliberate_tool_triggers, '{}'::JSONB) AS deliberate_tool_triggers,
+          COALESCE(stbc.fast_regeneration_retry_enabled, false) AS fast_regeneration_retry_enabled,
+          COALESCE(stbc.fast_regeneration_continue_enabled, false) AS fast_regeneration_continue_enabled,
           COALESCE(stbc.cooldown_type, 0) AS cooldown_type,
           COALESCE(stbc.cooldown_length, 5) AS cooldown_length,
           COALESCE(scsc.stm_privacy_bypass, false) AS stm_privacy_bypass,
@@ -850,9 +815,7 @@ export class ExportRepository {
           stmc.refresh_cadence AS refresh_cadence,
           stmc.render_mode AS render_mode,
           stmc.crude_message_count AS crude_message_count,
-          stmc.tool_description_override AS tool_description_override,
-          stmc.update_nudge_override AS update_nudge_override,
-          stmc.nudge_injection_depth AS nudge_injection_depth,
+          stmc.summarizer_instructions_override AS summarizer_instructions_override,
           stmc.content_injection_depth AS content_injection_depth
         FROM servers s
         LEFT JOIN server_model_configs smc ON smc.server_id = s.server_id
@@ -928,6 +891,8 @@ export class ExportRepository {
           deliberate_tool_mode: configData.deliberate_tool_mode,
           deliberate_tool_context_turns: configData.deliberate_tool_context_turns,
           deliberate_tool_triggers: configData.deliberate_tool_triggers,
+          fast_regeneration_retry_enabled: configData.fast_regeneration_retry_enabled,
+          fast_regeneration_continue_enabled: configData.fast_regeneration_continue_enabled,
           cooldown_type: configData.cooldown_type,
           cooldown_length: configData.cooldown_length,
         },
@@ -972,9 +937,7 @@ export class ExportRepository {
                   refresh_cadence: configData.refresh_cadence,
                   render_mode: configData.render_mode,
                   crude_message_count: configData.crude_message_count,
-                  tool_description_override: configData.tool_description_override,
-                  update_nudge_override: configData.update_nudge_override,
-                  nudge_injection_depth: configData.nudge_injection_depth,
+                  summarizer_instructions_override: configData.summarizer_instructions_override,
                   content_injection_depth: configData.content_injection_depth,
                 },
           stm_categories: categoryRows.map((category) => ({
@@ -1042,10 +1005,7 @@ export class ExportRepository {
     };
   }
 
-  /**
-   * Exports the portable personal configuration in the v2 sectioned format.
-   * The query omits naming lineage data because it cannot be rebound safely.
-   */
+  // Naming lineage data is intentionally omitted because it cannot be rebound safely on import.
   async exportPersonalConfig(userDiscId: string): Promise<ExportResult> {
     try {
       const rows = await this.database<Array<PersonalConfigProjectionRow>>`
@@ -1408,12 +1368,6 @@ export class ExportRepository {
     }
   }
 
-  /**
-   * Exports personality data as a human-readable text file.
-   * @param serverDiscId - Discord server ID to export personality for
-   * @param personaId - Optional persona ID to export personality for
-   * @returns PersonalityExportResult containing formatted text or error
-   */
   async exportPersonalityData(serverDiscId: string, personaId?: number): Promise<PersonalityExportResult> {
     try {
       const rows =
@@ -1503,16 +1457,10 @@ export class ExportRepository {
     }
   }
 
-  /**
-   * Exports a user's full personal data bundle (IRepository contract).
-   * The ownerId is the Discord snowflake of the user.
-   * @param ownerId - Discord user snowflake
-   */
   async toExportShape(ownerId: string | number): Promise<ExportResult | null> {
     const result = await this.exportPersonalData(String(ownerId));
     return result.success ? result : null;
   }
 }
 
-/** Singleton instance: import this in callers. */
 export const exportRepository = new ExportRepository();

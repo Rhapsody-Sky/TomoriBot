@@ -5,8 +5,8 @@ import { log } from "@/utils/misc/logger";
 import { normalizeProviderName } from "@/utils/provider/providerInfoRegistry";
 import { resolveServerTextModel } from "@/utils/provider/textModelSelection";
 import { resolveToolsEnabled } from "@/utils/tools/toolUseGate";
+import { getAvailableToolSelectors } from "@/utils/tools/toolActions";
 
-/** Built-in tools this persona's turn would be offered, which is what tool prerequisites test. */
 export async function loadAvailableToolNames(persona: TomoriState): Promise<Set<string>> {
   if (!resolveToolsEnabled(persona, persona.llm.has_tools)) return new Set();
   const state: ToolStateForContext = {
@@ -48,14 +48,15 @@ export async function loadAvailableToolNames(persona: TomoriState): Promise<Set<
   };
   try {
     const { builtInTools } = await getAvailableToolsWithMCP(normalizeProviderName(persona.llm.llm_provider), state);
-    return new Set(builtInTools.map((tool) => tool.name));
+    return new Set(builtInTools.flatMap(getAvailableToolSelectors));
   } catch (error) {
     log.warn("Natural Nudges: could not resolve tool availability", error, { personaId: persona.persona_id });
     return new Set();
   }
 }
 
-/** The nudge turn runs on the channel's text model, so its tool prerequisites follow that model rather than the server default. */
+// Nudge turns run on the channel's text model, so tool prerequisites must be checked against that resolved model
+// rather than the server default.
 export async function loadChannelAvailableToolNames(
   persona: TomoriState,
   channel: GuildTextBasedChannel,

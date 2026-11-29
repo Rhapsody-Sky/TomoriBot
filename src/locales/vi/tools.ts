@@ -14,6 +14,9 @@ export default {
       delivery_failed: "Không thể đăng kết quả xúc xắc. Không có lượt tung nào được gửi thành công.",
     },
     execution: {
+      action_unavailable: "Không thể dùng thao tác `{action}` của `{tool}` trong lượt này.",
+      invalid_action_arguments:
+        "Hãy xem lược đồ của `{tool}` để biết thao tác này yêu cầu và chấp nhận những trường nào.",
       channel_history_unavailable: "Cả người yêu cầu và mình đều cần quyền đọc lịch sử tin nhắn của kênh đích.",
       private_channel_target:
         "Công cụ liên kênh không thể nhắm vào các kênh riêng tư hoặc kênh không thể xác minh quyền xem. Thay vào đó, hãy hỏi mình ngay trong kênh đó.",
@@ -27,6 +30,7 @@ export default {
     generate_voice_message: {
       persona_missing: `Persona này không còn khả dụng.`,
       stale: `Model giọng nói, thông tin xác thực hoặc giọng của persona đã thay đổi trong lượt này. Hãy bắt đầu lượt mới trước khi tạo tin nhắn thoại.`,
+      turn_limit: `Phản hồi này đã có tin nhắn thoại rồi. Hãy tiếp tục bằng văn bản.`,
     },
     generate_image: {
       quota_exceeded_generic: `Đã vượt quá hạn mức tạo ảnh.`,

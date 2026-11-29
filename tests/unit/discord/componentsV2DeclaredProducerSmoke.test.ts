@@ -21,10 +21,6 @@ import { createPersona } from "../../helpers/fixtures";
 
 beforeAll(async () => initializeLocalizer());
 
-/**
- * What the declared producers return: Discord's own option types, whose `components` admit raw API
- * JSON and builders and whose `flags` differ between the create and edit variants.
- */
 interface ProducerComponentsV2Payload {
   components?: BaseMessageOptions["components"];
   flags?: unknown;
@@ -121,6 +117,8 @@ describe("Declared Components V2 producer smoke fixtures", () => {
       ContextItemTag.SYSTEM_HUMANIZER_RULES,
       ContextItemTag.SYSTEM_PERSONALITY,
       ContextItemTag.KNOWLEDGE_SERVER_INFO,
+      ContextItemTag.KNOWLEDGE_SERVER_EMOJIS,
+      ContextItemTag.KNOWLEDGE_SERVER_STICKERS,
       ContextItemTag.KNOWLEDGE_SERVER_MEMORIES,
       ContextItemTag.KNOWLEDGE_USERS_IN_CONVERSATION,
       ContextItemTag.DIALOGUE_HISTORY,
@@ -143,9 +141,16 @@ describe("Declared Components V2 producer smoke fixtures", () => {
             parts: [{ type: "text", text: "x".repeat(4_000) }],
             metadataTag,
           })),
-          toolsData: [{ name: "weather" }],
-          budget: { contextLength: 1_048_576, outputReserve: 8192 },
-          historyPairsDropped: 3,
+          toolsData: [{ name: "weather" }, { name: "mcp_doc" }],
+          mcpToolSchemaFraction: 0.5,
+          budget: { contextLength: 10_000, outputReserve: 1_000 },
+          truncation: {
+            historyPairsDropped: 3,
+            transcriptTrimmed: false,
+            inputTokensBefore: 12_150,
+            inputTokensAfter: 9_000,
+            inputBudget: 8_100,
+          },
         },
         false,
       ),

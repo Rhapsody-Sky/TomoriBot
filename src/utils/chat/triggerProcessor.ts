@@ -2,7 +2,7 @@ import type { Client, Message } from "discord.js";
 import { DMChannel } from "discord.js";
 import type { AssembledServerConfig, TomoriState } from "@/types/db/schema";
 import { isMatrixBridgeWebhookUsername } from "@/utils/bridges";
-import { isKnownMessageProxyMessage } from "@/utils/messageProxy/proxyExpectation";
+import { getMessageProxyMessageRecord, isKnownMessageProxyMessage } from "@/utils/messageProxy/proxyExpectation";
 import { normalizeRenderModifierName, resolveRenderModifierSourcePersona } from "@/utils/discord/renderModifierParser";
 import { escapeRegExp, isUnspacedScriptText, wrapWithWordBoundary } from "@/utils/text/processors/regexUtils";
 import { normalizeTriggerWord } from "@/utils/text/triggerWords";
@@ -10,10 +10,6 @@ import { isManagedWebhookMessage } from "@/utils/chat/webhookIdentity";
 
 const NEVER_MATCH_REGEX = /a^/i;
 
-/**
- * Creates a regex that matches a trigger word with "screaming" support.
- * Allows repeated letters, e.g. "Lilja" matches "Liiiljaaaa".
- */
 function createScreamingRegex(trigger: string): RegExp {
   const normalizedTrigger = normalizeTriggerWord(trigger, { lowercase: false });
   if (!normalizedTrigger) {
@@ -80,11 +76,8 @@ export function getDeliberateTriggerMatch(content: string, trigger: string): Reg
   return content.match(createDeliberateTriggerRegex(firstTriggerWord));
 }
 
-/**
- * Finds a persona trigger in already-sanitized text without applying deliberate
- * trigger mode. Context-reference discovery uses this so loading a public
- * profile cannot affect response routing.
- */
+// Context-reference discovery uses this sanitized-text helper with default deliberateOnly=false so loading a public
+// profile cannot affect response routing.
 export function getTriggerFirstMatchIndexInContent(content: string, trigger: string, deliberateOnly = false): number {
   const normalizedTrigger = normalizeTriggerWord(trigger, { lowercase: false });
   if (!normalizedTrigger) {
@@ -238,19 +231,22 @@ export function isAutochatCounterHit(tomoriState: TomoriState, channelId: string
   );
 }
 
-/**
- * Checks whether a message contains an explicit trigger pointing to a persona
- * other than the currently active one. Used during follow-up admission to detect
- * cross-persona intent before the full turn planner runs.
- *
- * Covers all three explicit-trigger signal paths:
- * 1. Trigger words matching a different persona
- * 2. Bot mention or reply-to-bot message → main persona
- * 3. Reply to a webhook persona message → that persona
- *
- * @param message - The incoming Discord message
- * @param allPersonas - All known personas for this server
- */
+export function isDirectReplyToBot(message: Message, referenceMessage: Message | null): boolean {
+  const botUserId = message.client.user?.id;
+  if (!botUserId || referenceMessage?.author.id !== botUserId) {
+    return false;
+  }
+  if (message.channel instanceof DMChannel) {
+    return true;
+  }
+
+  const proxyRecord = message.webhookId ? getMessageProxyMessageRecord(message.id) : null;
+  // A proxy service that verifies only the repost cannot report the original reply ping.
+  return (
+    proxyRecord?.originalMessage === null || (proxyRecord?.originalMessage ?? message).mentions.users.has(botUserId)
+  );
+}
+
 export function hasExplicitCrossPersonaTrigger(
   message: Message,
   allPersonas: TomoriState[],
@@ -268,8 +264,7 @@ export function hasExplicitCrossPersonaTrigger(
   const clientUserId = message.client.user?.id;
 
   const isBotMentioned = clientUserId ? message.mentions.users.has(clientUserId) : false;
-  const isReplyToBot = refMessage ? refMessage.author.id === clientUserId : false;
-  if ((isBotMentioned || isReplyToBot) && mainPersona?.persona_id !== activePersonaId) {
+  if ((isBotMentioned || isDirectReplyToBot(message, refMessage)) && mainPersona?.persona_id !== activePersonaId) {
     return true;
   }
 
@@ -363,8 +358,8 @@ export function determineMatchingPersonas(
 
   let repliedToPersona: TomoriState | undefined;
   if (referenceMessage) {
-    if (referenceMessage.author.id === client.user?.id) {
-      repliedToPersona = allPersonas.find((persona) => !persona.is_alter);
+    if (isReplyToBot && referenceMessage.author.id === client.user?.id) {
+      repliedToPersona = mainPersona;
     } else if (isManagedWebhookMessage(referenceMessage)) {
       const webhookName = referenceMessage.author.username;
       repliedToPersona =

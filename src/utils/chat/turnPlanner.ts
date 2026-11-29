@@ -36,6 +36,7 @@ import { readNaturalNudgeGate, recordNaturalNudgeDirectChat } from "@/modules/na
 import { NUDGE_MENTION_CASCADE_LIMIT } from "@/modules/natural-nudges/runtime/tuning";
 import { getMatchLimit, queueAdditionalPersonaTurns } from "@/utils/chat/personaQueue";
 import { shouldBotReply } from "@/utils/chat/replyDecision";
+import { resolveWelcomeReplyPersona } from "@/utils/chat/welcomeReply";
 import { buildSceneTextQuotaTriggerKey, buildSceneTurnDirective } from "@/utils/chat/sceneTurn";
 import {
   determineMatchingPersonas,
@@ -91,6 +92,7 @@ export async function planChatTurns(lockedTurn: LockedChatTurn): Promise<ChatTur
     });
     incoming.shouldSurfaceUserErrors = shouldSurfaceNoStateError;
     if (shouldSurfaceNoStateError) {
+      const user = await getCachedUserRow(userDiscId);
       await validateDirectChatTrigger({
         client,
         message,
@@ -102,7 +104,7 @@ export async function planChatTurns(lockedTurn: LockedChatTurn): Promise<ChatTur
         isManuallyTriggered: incoming.isManuallyTriggered,
         userDiscId,
         serverDiscId,
-        locale: admission.locale ?? "en-US",
+        locale: user?.language_pref ?? admission.locale,
       });
     }
     log.info(`No persona state available for message ${message.id} in server ${serverDiscId}.`);
@@ -113,12 +115,9 @@ export async function planChatTurns(lockedTurn: LockedChatTurn): Promise<ChatTur
     return { lockedTurn, turns: [] };
   }
 
-  const userRow = await loadOrRegisterTriggerUser(message, guild, userDiscId, incoming.manualTriggerInvoker);
+  const userRow = await loadOrRegisterTriggerUser(message, userDiscId, admission.locale, incoming.manualTriggerInvoker);
   // A borrowed trigger's author is a bystander, so a guild turn speaks the server's language, not theirs.
-  const locale =
-    incoming.borrowsTriggerMessage && guild
-      ? (guild.preferredLocale ?? "en-US")
-      : (userRow.language_pref ?? incoming.manualTriggerInvoker?.locale ?? admission.locale);
+  const locale = incoming.borrowsTriggerMessage && guild ? (guild.preferredLocale ?? "en-US") : userRow.language_pref;
   admission.locale = locale;
   admission.userRow = userRow;
   admission.tomoriState = tomoriState;
@@ -193,10 +192,8 @@ export async function planChatTurns(lockedTurn: LockedChatTurn): Promise<ChatTur
     userId: userRow.user_id,
     allPersonas,
   });
-  // Reminder turns are system-initiated because the role whitelist guards against unauthorized
-  // users triggering Tomori, but reminders were authorized at creation time. The channel
-  // whitelist (is this channel allowed at all?) still applies via whitelistStatus.isTriggerAllowed,
-  // but role-based rejection that derives from the last message author is skipped.
+  // System-initiated turns (reminders, borrowed triggers) bypass last-author whitelist rejection because
+  // authorization happened when created or configured.
   const isSystemInitiatedTurn = isSystemInitiatedIncoming(incoming);
   if (accessState.rejectedByWhitelist && !isSystemInitiatedTurn) {
     return { lockedTurn, turns: [] };
@@ -461,11 +458,8 @@ export async function planChatTurns(lockedTurn: LockedChatTurn): Promise<ChatTur
       )
     : new Map();
 
-  // Scene turns are a scripted persona-to-persona chain: each speaker responds to the
-  // PREVIOUS speaker, so {{user}} (which resolves to triggererName) should be that prior
-  // persona rather than the command invoker: matching how a normal self-reply queue
-  // resolves the triggerer to the last persona in the chain. Turn 0 has no prior speaker
-  // and keeps the invoker as the entity being responded to.
+  // After turn 0, resolve {{user}} (`triggererName`) to the previous scene speaker so each persona responds to
+  // the prior persona rather than the invoker.
   if (incoming.sceneTurn && incoming.sceneTurn.turnIndex > 0) {
     const previousSpeakerName = incoming.sceneTurn.sequence[incoming.sceneTurn.turnIndex - 1]?.personaName.trim();
     if (previousSpeakerName) {
@@ -544,11 +538,8 @@ export async function planChatTurns(lockedTurn: LockedChatTurn): Promise<ChatTur
   return { lockedTurn, turns };
 }
 
-/**
- * The user whose name `{user}` and the triggerer name carry. A Ping User speaks to its target, not to
- * whoever posted the message it borrowed as a trigger, so only naming moves to the target: credentials,
- * quotas, and stats stay with the trigger message's author. Null when the target's row is unreadable.
- */
+// Ping User moves only {user} and triggerer naming to its target, so credentials, quotas, and stats stay with the
+// trigger message's author.
 async function resolveNamingSubject(params: {
   incoming: ChatIncoming;
   message: Message;
@@ -589,14 +580,13 @@ async function resolveNamingSubject(params: {
 
 async function loadOrRegisterTriggerUser(
   message: Message,
-  guild: Guild | null,
   userDiscId: string,
+  locale: string,
   manualTriggerInvoker: LockedChatTurn["admission"]["incoming"]["manualTriggerInvoker"],
 ): Promise<UserRow> {
   const existing = await getCachedUserRow(userDiscId);
   if (existing) return existing;
 
-  const locale = manualTriggerInvoker?.locale ?? guild?.preferredLocale ?? "en-US";
   // A persona webhook message is credited to the bot, so the persona's webhook name must not name the bot's row.
   const author = userDiscId === message.client.user?.id ? message.client.user : message.author;
   const displayName = resolvePreferredDiscordDisplayName({
@@ -611,10 +601,8 @@ async function loadOrRegisterTriggerUser(
   return registered;
 }
 
-/**
- * A borrowed-trigger turn counts as system-initiated because an admin configured it (random trigger
- * or Natural Nudges allow-list), as creation authorizes a reminder.
- */
+// Borrowed-trigger turns count as system-initiated because admin configuration (random trigger or Natural Nudges
+// allow-list) authorizes them like reminders.
 function isSystemInitiatedIncoming(incoming: ChatIncoming): boolean {
   return Boolean(
     incoming.reminderRecipientID || incoming.reminderData?.self_reminder || incoming.borrowsTriggerMessage,
@@ -632,7 +620,6 @@ export async function resolveTextCredentialPolicy(params: {
   isManuallyTriggered?: boolean;
   isUserImpersonation: boolean;
   borrowsTriggerMessage: boolean;
-  /** Who a borrowed-trigger turn bills instead of the anchor message's author, such as a reminder's creator. */
   borrowedTurnOwnerUserId?: number | null;
   userRow: UserRow;
   channel: Message["channel"];
@@ -712,9 +699,8 @@ export async function resolveTextCredentialPolicy(params: {
         });
       return null;
     }
-    // Checked ahead of CredentialUnavailableError because an unreadable database used to arrive
-    // here as `no_saved_config` and render "API Key Missing", telling an admin to run
-    // /config setup during a transient blip. That embed logged 41 times in one cascade.
+    // Checked ahead of CredentialUnavailableError because transient DB failures would otherwise surface as
+    // `no_saved_config` and tell admins to run /config setup.
     if (error instanceof DatabaseUnavailableError) {
       if (params.shouldSurfaceUserErrors) {
         await sendFailureNotice({
@@ -823,9 +809,8 @@ function selectPersonasForTurn(args: {
           (typeof persona.persona_id === "number" && args.allowedPersonaIds.has(persona.persona_id))),
     );
 
-  // Reminder and Natural Nudges turns are system-initiated: bypass personal spotlight and user
-  // blocks (preferences that govern which persona responds *to that user*, not system-triggered
-  // events). Only the persona-channel whitelist is still enforced so channel admins can restrict personas.
+  // System-initiated turns bypass personal spotlight and user blocks while still enforcing the channel
+  // whitelist so channel restrictions hold.
   if (isSystemInitiatedIncoming(incoming)) {
     return selectedPersona &&
       whitelistRepository.isPersonaAllowedByWhitelistStatus(args.whitelistStatus, selectedPersona.persona_id)
@@ -845,6 +830,8 @@ function selectPersonasForTurn(args: {
   }
 
   const config = args.tomoriState.config;
+  const message = args.lockedTurn.admission.message;
+  const isAutochatEligible = isAutochatQualifyingMessage(message, args.isSelfMessage);
   const personalAutoTriggerPersonaId = isPersonaAllowedForTrigger(
     args.whitelistStatus,
     args.personalSpotlightStatus,
@@ -852,31 +839,36 @@ function selectPersonasForTurn(args: {
   )
     ? (args.personalAutoTriggerPersonaId ?? null)
     : null;
-  const isPersonalAutoTriggerActive =
-    personalAutoTriggerPersonaId !== null &&
-    isAutochatQualifyingMessage(args.lockedTurn.admission.message, args.isSelfMessage);
+  const isPersonalAutoTriggerActive = personalAutoTriggerPersonaId !== null && isAutochatEligible;
+  const personalDtmMode = args.userRow.personal_dtm ?? "follow";
+  const isDtmActive =
+    (personalDtmMode === "on" || (personalDtmMode === "follow" && config.deliberate_trigger_mode)) &&
+    !!message.guild &&
+    !isMatrixRelayMessage(message);
+  const welcomeReplyPersona = resolveWelcomeReplyPersona(
+    message,
+    args.tomoriState,
+    args.allPersonas,
+    args.allowedPersonaIds,
+    args.isSelfMessage,
+    isDtmActive,
+  );
   const isAutoMsgHit =
     !isPersonalAutoTriggerActive &&
-    isAutochatQualifyingMessage(args.lockedTurn.admission.message, args.isSelfMessage) &&
+    !welcomeReplyPersona &&
+    isAutochatEligible &&
     isAutochatCounterHit(args.tomoriState, args.effectiveChannelId);
   const serverAutoTriggerPersonaId = getAutochatAssignedPersonaId(config, args.effectiveChannelId);
   const isScopedAlwaysReplyActive =
-    isAutochatAlwaysReplyChannelActive(config, args.effectiveChannelId) &&
-    isAutochatQualifyingMessage(args.lockedTurn.admission.message, args.isSelfMessage);
-  const serverDtmEnabled = !!config.deliberate_trigger_mode;
-  const personalDtmMode = args.userRow.personal_dtm ?? "follow";
-  const isDtmActive =
-    (personalDtmMode === "on" || (personalDtmMode === "follow" && serverDtmEnabled)) &&
-    !!args.lockedTurn.admission.message.guild &&
-    !isMatrixRelayMessage(args.lockedTurn.admission.message);
+    isAutochatAlwaysReplyChannelActive(config, args.effectiveChannelId) && isAutochatEligible;
   const isAlwaysReplyActive =
-    (!!config.always_reply_enabled &&
-      isAutochatQualifyingMessage(args.lockedTurn.admission.message, args.isSelfMessage)) ||
+    (!!config.always_reply_enabled && isAutochatEligible) ||
     isScopedAlwaysReplyActive ||
-    isPersonalAutoTriggerActive;
+    isPersonalAutoTriggerActive ||
+    welcomeReplyPersona !== undefined;
 
   let personasToRespond = determineMatchingPersonas(
-    args.lockedTurn.admission.message,
+    message,
     args.allPersonas,
     args.lockedTurn.admission.client,
     args.lockedTurn.admission.referencedMessage,
@@ -886,11 +878,12 @@ function selectPersonasForTurn(args: {
     isAutoMsgHit,
     isAlwaysReplyActive,
     personalAutoTriggerPersonaId ?? serverAutoTriggerPersonaId,
-    isPersonalAutoTriggerActive
-      ? personalAutoTriggerPersonaId
-      : isScopedAlwaysReplyActive
-        ? serverAutoTriggerPersonaId
-        : null,
+    welcomeReplyPersona?.persona_id ??
+      (isPersonalAutoTriggerActive
+        ? personalAutoTriggerPersonaId
+        : isScopedAlwaysReplyActive
+          ? serverAutoTriggerPersonaId
+          : null),
     isDtmActive,
     args.allowedPersonaIds,
   );
@@ -991,8 +984,7 @@ async function prepareTextQuota(
   const incoming = lockedTurn.admission.incoming;
   const triggerKey = incoming.textQuotaTriggerKey ?? lockedTurn.admission.message.id;
   const shouldTreatAsQuotaSharedPersonaJob = incoming.isPersonaJob && !incoming.sceneTurn;
-  // A personal route spends the user's own credentials, so it never draws on the server's quota.
-  // The server route a personal turn can still fall back to admits itself, in generationTurn.
+  // Personal routes skip server quota here because any server fallback admits itself in generationTurn.
   const shouldApply =
     textCredentialSource === "server" && shouldApplyServerTextQuota(incoming, lockedTurn.admission.isDMChannel);
 
@@ -1006,7 +998,7 @@ async function prepareTextQuota(
     locale: lockedTurn.admission.locale,
     notifyUser: shouldSurfaceUserErrors && !hasTextQuotaBeenRefused(triggerKey),
   });
-  if (!quota.allowed) markTextQuotaRefused(triggerKey);
+  if (!quota.allowed) markTextQuotaRefused(triggerKey, quota.reason);
 
   return {
     allowed: quota.allowed,

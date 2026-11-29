@@ -11,11 +11,8 @@ import {
 } from "./checkCommentPolicy";
 import { collectRepoPatternFindings, maskMarkdownCode } from "./lib/docProse";
 
-/**
- * The audit limits are a parameter now, but a maintainer recalibrating the corpus exports the
- * environment variables that the command line reads. Those must not change what these tests
- * assert, so the overrides are removed for the duration of the file and restored afterwards.
- */
+// Env override keys are cleared and restored per file because locally exported COMMENT_AUDIT_* recalibration vars
+// would skew test assertions.
 const AUDIT_OVERRIDE_KEYS = [
   "COMMENT_AUDIT_DUPLICATE_MIN_WORDS",
   "COMMENT_AUDIT_DUPLICATE_MIN_CHARS",
@@ -110,7 +107,7 @@ describe("comment policy", () => {
 
     const findings = inspectCommentPolicySource(source);
 
-    expect(findings.map((finding) => finding.rule)).toEqual(["numbered-narration"]);
+    expect(findings.map((finding) => finding.rule)).toEqual(["numbered-narration", "disallowed-jsdoc"]);
   });
 
   it("finds compound, sub-indexed, and parenthesized narration", () => {
@@ -198,104 +195,67 @@ describe("comment policy", () => {
     ).toEqual(["obvious-narration"]);
   });
 
-  it("finds JSDoc tags that only repeat the identifier or its type", () => {
+  it("warns when a heading repeats the file path or adjacent property names", () => {
+    const file = "src/locales/en-US/commands/moderation.ts";
     const source = [
-      "/**",
-      " * Resolve one request.",
-      " * @param request - Provider native image generation request",
-      " */",
-      "export function resolve(request: ProviderNativeImageGenerationRequest): void {}",
-      "/**",
-      " * Find a server.",
-      " * @returns Promise<string | null>",
-      " */",
-      "export function find(name: string): Promise<string | null> {",
-      "  return Promise.resolve(name);",
-      "}",
+      "// locales/en-US/commands/moderation.ts",
+      "// Assembler: edit the individual command files.",
       "",
+      "export default {",
+      "  // Whitelist: Channels",
+      '  whitelist_channels_count: "Channels",',
+      '  "whitelist-channels-description": "Allowed channels",',
+      "  // Member access",
+      '  memberAccess: "Members",',
+      "};",
     ].join("\n");
 
-    expect(inspectCommentPolicySource(source).map((finding) => finding.rule)).toEqual([
-      "jsdoc-restatement",
-      "jsdoc-restatement",
-    ]);
+    expect(inspectCommentPolicySource(source, file)).toEqual([]);
+    const changedLines = new Map([[file, new Set([5, 8])]]);
+    expect(inspectCommentPolicySource(source, file, { auditNarration: true, changedLines })).toEqual(
+      [1, 5, 8].map((line) => expect.objectContaining({ line, rule: "redundant-heading", severity: "warning" })),
+    );
   });
 
-  it("reports a JSDoc summary that echoes the identifier only while auditing", () => {
+  it("leaves rationale, unrelated labels, inline notes, and template contents alone", () => {
     const source = [
-      "/**",
-      " * Build system prompt for LLM",
-      " */",
-      "export function buildSystemPrompt(): string {",
-      '  return "";',
-      "}",
-      "",
-    ].join("\n");
-
-    expect(inspectCommentPolicySource(source)).toEqual([]);
-    expect(
-      inspectCommentPolicySource(source, "fixture.ts", { auditNarration: true }).map((finding) => finding.rule),
-    ).toEqual(["obvious-narration"]);
-  });
-
-  it("sees through abbreviations, inflections, and condition words when a summary echoes a name", () => {
-    const source = [
-      "/**",
-      " * Parses a positive-integer environment variable, falling back to the given",
-      " * default when unset, non-numeric, or non-positive.",
-      " */",
-      "function parsePositiveIntEnv(name: string, fallback: number): number {",
-      "  return fallback;",
-      "}",
-      "",
+      "export default {",
+      "  // Discord denies this route for members without Manage Server.",
+      "  // Member access",
+      '  memberAccess: "Members", // Whitelist: Channels',
+      '  whitelist_channels_count: "Channels",',
+      '  whitelist_channels_description: "Allowed channels",',
+      "  // Voice options",
+      '  voice_options_title: "Voice",',
+      '  duration: "Duration",',
+      "  help: `Example",
+      "  // Voice options",
+      '  voice_options_title: "Voice",',
+      '  voice_options_description: "Available voices",',
+      "  `,",
+      "};",
     ].join("\n");
 
     expect(
-      inspectCommentPolicySource(source, "fixture.ts", { auditNarration: true }).map((finding) => finding.rule),
-    ).toEqual(["obvious-narration"]);
+      inspectCommentPolicySource(source, "src/locales/en-US/commands/moderation.ts", { auditNarration: true }),
+    ).toEqual([]);
   });
 
-  it("checks type and constant docblocks, and keeps one that states a unit", () => {
+  it("rejects JSDoc while allowing single-line public directives and license headers", () => {
     const source = [
-      "/** News search result */",
-      "export interface NewsResult {}",
-      "",
-      "/** Timeout in milliseconds for the GitHub API fetch */",
-      "const GITHUB_API_TIMEOUT_MS = 10000;",
-      "",
-    ].join("\n");
-
-    expect(
-      inspectCommentPolicySource(source, "fixture.ts", { auditNarration: true }).map((finding) => finding.text),
-    ).toEqual(["/** News search result */"]);
-  });
-
-  it("keeps a JSDoc summary that documents a side effect beyond the identifier", () => {
-    const source = [
+      "/** Copyright example */",
+      "/** @public dynamic timer */",
+      "export const timer = 1;",
+      "/** Description */",
+      "export const value = 1;",
+      "/** @public */",
+      "export const invalid = 1;",
       "/**",
-      " * Connect to a single guild MCP server and register it in the shared pool.",
+      " * @public dynamic timer",
       " */",
-      "export function connectGuildMcpServer(): void {}",
-      "",
+      "export const multiline = 1;",
     ].join("\n");
-
-    expect(inspectCommentPolicySource(source, "fixture.ts", { auditNarration: true })).toEqual([]);
-  });
-
-  it("keeps JSDoc tags that add what the type cannot express", () => {
-    const source = [
-      "/**",
-      " * Join supported modes.",
-      " * @param modes - Empty when the provider reports no capabilities",
-      " * @returns Comma-joined list, or empty string when no modes are supported",
-      " */",
-      "export function joinModes(modes: string[]): string {",
-      '  return modes.join(",");',
-      "}",
-      "",
-    ].join("\n");
-
-    expect(inspectCommentPolicySource(source)).toEqual([]);
+    expect(inspectCommentPolicySource(source).filter((finding) => finding.rule === "disallowed-jsdoc")).toHaveLength(3);
   });
 
   it("finds a continuation left without its opening comment", () => {
@@ -333,7 +293,7 @@ describe("comment policy", () => {
   it("finds empty JSDoc left after partial cleanup", () => {
     const findings = inspectCommentPolicySource("/**\n *\n */\nexport function value(): void {}\n");
 
-    expect(findings.map((finding) => finding.rule)).toEqual(["orphaned-comment"]);
+    expect(findings.map((finding) => finding.rule)).toEqual(["orphaned-comment", "disallowed-jsdoc"]);
   });
 });
 
@@ -355,35 +315,121 @@ describe("new comments", () => {
     "",
   ].join("\n");
 
-  it("holds a new line-comment block to three lines", () => {
-    expect(rulesFor(FOUR_LINE_BLOCK)).toEqual([["long-new-comment", "error"]]);
-    expect(rulesFor(FOUR_LINE_BLOCK.split("\n").slice(1).join("\n"))).toEqual([]);
+  it("limits new comments to two lines and one sentence without semicolon-joined clauses", () => {
+    expect(
+      rulesFor("// The cache stays warm because callers reuse it. Another sentence.\nconst value = true;\n"),
+    ).toEqual([["new-multi-sentence", "error"]]);
+    expect(
+      rulesFor(
+        "// The cache stays warm because callers reuse it; a cold miss reloads from disk.\nconst value = true;\n",
+      ),
+    ).toEqual([["new-multi-sentence", "error"]]);
+    expect(
+      rulesFor(
+        "// Escapes &amp; and `echo a; echo b` because https://example.test/a;b=1 stays literal.\nconst value = true;\n",
+      ),
+    ).toEqual([]);
+    expect(
+      rulesFor(
+        "// The cache stays warm because\n// callers reuse it across requests.\n// This continues the rationale.\nconst value = true;\n",
+      ),
+    ).toEqual([
+      ["long-new-comment", "error"],
+      ["new-multi-sentence", "error"],
+    ]);
   });
 
-  it("leaves an older long block alone when only one of its lines changed", () => {
+  it("checks a two-line block when its second line is edited", () => {
+    const twoLineEdited = [
+      "// The prompt rule against repeats is advisory, so case differences still",
+      "// count as the same subject; symbol-only labels stay distinct.",
+      "const value = true;",
+      "",
+    ].join("\n");
+    expect(rulesFor(twoLineEdited, new Map([["fixture.ts", new Set([2])]]))).toEqual([["new-multi-sentence", "error"]]);
+  });
+
+  it("leaves an older long block alone when only one of its lines changed without expanding", () => {
     expect(rulesFor(FOUR_LINE_BLOCK, new Map([["fixture.ts", new Set([2])]]))).toEqual([]);
   });
 
-  it("counts JSDoc description lines but not tags", () => {
-    const tagged = [
-      "/**",
-      " * Copies a persona's sprite because history shows it by label.",
-      " * @param modifier - Label text without the colon",
-      " * @param context - Stream state, read for the guild",
-      " * @returns Null when no participant matches",
-      " */",
-      "export function resolve(modifier: string, context: string): string | null {",
-      "  return modifier || context;",
+  it("warns when an edit expounds an existing comment instead of leaving, shrinking, or removing it", () => {
+    const baseSource = [
+      "// The prompt rule against repeats is advisory, so case differences still",
+      "// count as the same subject.",
+      "function topicKey(topic: string): string {",
+      "  return topic.toLowerCase();",
       "}",
       "",
     ].join("\n");
-    const narrative = tagged.replace(
-      " * Copies a persona's sprite because history shows it by label.",
-      [" * First line of story.", " * Second line of story.", " * Third line of story.", " * Fourth line."].join("\n"),
-    );
+    const expanded = [
+      "// The prompt rule against repeats is advisory, so case differences still",
+      "// count as the same subject, while symbol-only labels keep their symbols.",
+      "function topicKey(topic: string): string {",
+      "  return topic.toLowerCase();",
+      "}",
+      "",
+    ].join("\n");
+    const shortened = [
+      "// Case differences count as the same subject because the prompt rule is advisory.",
+      "function topicKey(topic: string): string {",
+      "  return topic.toLowerCase();",
+      "}",
+      "",
+    ].join("\n");
+    const removed = ["function topicKey(topic: string): string {", "  return topic.toLowerCase();", "}", ""].join("\n");
 
-    expect(rulesFor(tagged)).toEqual([]);
-    expect(rulesFor(narrative)).toEqual([["long-new-comment", "error"]]);
+    expect(
+      inspectCommentPolicySource(expanded, "fixture.ts", {
+        baseSource,
+        changedLines: new Map([["fixture.ts", new Set([2])]]),
+      }).map((finding) => [finding.rule, finding.severity]),
+    ).toEqual([["expounded-comment", "warning"]]);
+    expect(
+      inspectCommentPolicySource(shortened, "fixture.ts", {
+        baseSource,
+        changedLines: new Map([["fixture.ts", new Set([1])]]),
+      }),
+    ).toEqual([]);
+    expect(
+      inspectCommentPolicySource(removed, "fixture.ts", {
+        baseSource,
+        changedLines: new Map([["fixture.ts", new Set([1])]]),
+      }),
+    ).toEqual([]);
+  });
+
+  it("warns when a comment above the same statement is rewritten into a much longer explanation", () => {
+    const baseSource = [
+      "// Return immediately on a pending stop because no fallback runs.",
+      "if (hasStopRequest(channelId)) {",
+      "  return stopResult;",
+      "}",
+      "",
+    ].join("\n");
+    const rewrittenLonger = [
+      "// A pending stop runs no fallback, while the bounded settle still lets",
+      "// already-posted text reach short-term memory when review mode is off.",
+      "if (hasStopRequest(channelId)) {",
+      "  return stopResult;",
+      "}",
+      "",
+    ].join("\n");
+
+    expect(
+      inspectCommentPolicySource(rewrittenLonger, "fixture.ts", {
+        baseSource,
+        changedLines: new Map([["fixture.ts", new Set([1, 2])]]),
+      }).map((finding) => [finding.rule, finding.severity]),
+    ).toEqual([["expounded-comment", "warning"]]);
+  });
+
+  it("catches expanded narration verbs such as Emit, Hold, Skip, and Abort on changed lines", () => {
+    expect(rulesFor("// Emit the buffered chunk\nreturn chunk;\n")).toEqual([["obvious-narration", "error"]]);
+    expect(rulesFor("// Hold the pending token\nreturn null;\n")).toEqual([["obvious-narration", "error"]]);
+    expect(rulesFor("// Abort the active request\nabortController.abort();\n")).toEqual([
+      ["obvious-narration", "error"],
+    ]);
   });
 
   it("warns when a new comment states no reason, without repeating a narration error", () => {
@@ -459,8 +505,7 @@ describe("audit block signals", () => {
   });
 
   it("matches the same sentence reflowed onto different line breaks", () => {
-    // The two files carry the same sentence, wrapped at different columns. Line breaks are a
-    // function of the surrounding indent, so treating them as content would miss the pair.
+    // Wrap the same sentence at different columns because line breaks depend on indent and must normalize away.
     const findings = inspectAuditCorpusSources(
       new Map([
         [
@@ -522,16 +567,16 @@ describe("audit block signals", () => {
     expect(findings).toEqual([]);
   });
 
-  it("leaves an authored sentence standing in every locale tree alone", () => {
-    const findings = inspectAuditCorpusSources(
-      new Map([
-        ["src/locales/en-US/commands/legal.ts", source(SUBSTANTIVE)],
-        ["src/locales/ja/commands/legal.ts", source(SUBSTANTIVE)],
-        ["src/locales/pt-BR/commands/legal.ts", source(SUBSTANTIVE)],
-      ]),
-    ).filter((finding) => finding.rule === "duplicate-comment");
+  it("reports one warning listing every locale that copies the same rationale", () => {
+    const shared =
+      "The two policy leaves register only on the hosted instance, so a self-hosted bot advertises the license alone.";
+    const files = ["en-US", "ja", "pt-BR"].map((locale) => `src/locales/${locale}/commands/legal.ts`);
+    const findings = inspectAuditCorpusSources(new Map(files.map((file) => [file, source(shared)]))).filter(
+      (finding) => finding.rule === "duplicate-comment",
+    );
 
-    expect(findings).toEqual([]);
+    expect(findings).toEqual([expect.objectContaining({ severity: "warning" })]);
+    for (const file of files) expect(findings[0]?.text).toContain(`at ${file}:1`);
   });
 
   it("reports a duplicate inside one locale tree against the source tree", () => {
@@ -631,7 +676,7 @@ describe("audit block signals", () => {
         auditLimits: DEFAULT_AUDIT_LIMITS,
         auditNarration: true,
       }),
-    ).toEqual([]);
+    ).toEqual([expect.objectContaining({ rule: "disallowed-jsdoc" })]);
   });
 
   it("reports the length rule as a warning that never fails the command", () => {
@@ -778,11 +823,6 @@ describe("audit command line", () => {
     "",
   ].join("\n");
 
-  /**
-   * Strips the audit override variables a maintainer may have exported for recalibration. A child
-   * that inherits them would answer a different question than the assertion asks, and the test
-   * would fail for a reason that has nothing to do with the code.
-   */
   const withoutAuditOverrides = (extra: Record<string, string> = {}): Record<string, string> => {
     const env = Object.fromEntries(
       Object.entries(Bun.env).filter(([key, value]) => !key.startsWith("COMMENT_AUDIT_") && value !== undefined),
@@ -835,9 +875,7 @@ describe("audit command line", () => {
   });
 
   it("falls back to the calibrated limits when an override is malformed", async () => {
-    // `12words` and `5.5` would both pass a bare `parseInt` (`5.5` becomes 5), so a typo would
-    // silently become a threshold nobody chose. The fixture is 11 rendered lines, so the
-    // calibrated default reports it while a parsed `5` would not.
+    // Fixture is 11 lines so a bare `parseInt("5.5") === 5` bug would hide the warning.
     const malformed = await runChecker(["--audit", "--verbose"], {
       COMMENT_AUDIT_DUPLICATE_MIN_WORDS: "12words",
       COMMENT_AUDIT_LONG_BLOCK_LINES: "5.5",
@@ -868,6 +906,10 @@ describe("audit command line", () => {
       await mkdir(join(directory, "src"));
       await writeFile(join(directory, "scripts", "checks", "comment-policy-exceptions.json"), '{"exceptions":[]}');
       await writeFile(join(directory, "src", "committed.ts"), "const value = true;\n");
+      await writeFile(
+        join(directory, "src", "expounded.ts"),
+        "// Return early because the channel is already locked.\nif (isChannelLocked(id)) return;\n",
+      );
       await git("init", "--quiet");
       await git(
         "-c",
@@ -880,13 +922,17 @@ describe("audit command line", () => {
         "-m",
         "base",
       );
-      await git("add", "src/committed.ts");
+      await git("add", "src/committed.ts", "src/expounded.ts");
       await git("-c", "user.name=Mirri", "-c", "user.email=mirri@example.test", "commit", "--quiet", "-m", "file");
       await writeFile(join(directory, "src", "committed.ts"), longBlock);
+      await writeFile(
+        join(directory, "src", "expounded.ts"),
+        "// Return early because the channel is already locked, while queued callers wait for the next drain.\nif (isChannelLocked(id)) return;\n",
+      );
       await writeFile(join(directory, "src", "untracked.ts"), longBlock);
 
       const process = Bun.spawn({
-        cmd: ["bun", "run", join(import.meta.dir, "checkCommentPolicy.ts"), "--base", "HEAD", "src"],
+        cmd: ["bun", "run", join(import.meta.dir, "checkCommentPolicy.ts"), "--base", "HEAD", "--verbose", "src"],
         cwd: directory,
         env: withoutAuditOverrides(),
         stderr: "pipe",
@@ -895,6 +941,7 @@ describe("audit command line", () => {
       const [code, stdout] = await Promise.all([process.exited, new Response(process.stdout).text()]);
 
       expect(stdout).toContain("ERROR src/committed.ts:1 [long-new-comment]");
+      expect(stdout).toContain("WARN src/expounded.ts:1 [expounded-comment]");
       expect(stdout).toContain("ERROR src/untracked.ts:1 [long-new-comment]");
       expect(code).toBe(1);
     } finally {
@@ -924,5 +971,157 @@ describe("doc prose repository patterns", () => {
     const source = "a `code` b\n```\nx\n```\nc";
     expect(maskMarkdownCode(source).length).toBe(source.length);
     expect(maskMarkdownCode(source).split("\n")).toHaveLength(source.split("\n").length);
+  });
+});
+
+describe("hash-comment files", () => {
+  it("enforces policy rules on Dockerfiles while skipping parser directives", () => {
+    const source = [
+      "# syntax=docker/dockerfile:1",
+      "# --- SECURITY FIX ---",
+      "# Copy package files",
+      "# Alpine ships none — bundle fonts here",
+      "# 1. Build the image",
+      "FROM oven/bun:1.4.0-alpine",
+      "",
+    ].join("\n");
+
+    const findings = inspectCommentPolicySource(source, "Dockerfile", { auditNarration: true });
+
+    expect(findings.map(({ line, rule, severity }) => ({ line, rule, severity }))).toEqual([
+      { line: 2, rule: "obvious-narration", severity: "warning" },
+      { line: 3, rule: "obvious-narration", severity: "warning" },
+      { line: 4, rule: "prose-dash", severity: "error" },
+      { line: 5, rule: "numbered-narration", severity: "error" },
+    ]);
+  });
+
+  it("scans YAML comments and run scripts without mistaking prompt block scalars for comments", () => {
+    const source = [
+      "# yaml-language-server: $schema=https://example.test/schema.json",
+      "jobs:",
+      "  review:",
+      "    steps:",
+      "      - name: Prompt",
+      "        with:",
+      "          prompt: |-",
+      "            ## Heading — inside prompt data",
+      "            # 1. Not a comment",
+      "      - name: Script",
+      "        run: |",
+      "          # shellcheck disable=SC2016",
+      "          # 1. Numbered step inside run block",
+      "          cat <<'EOF'",
+      "          # 2. Not a comment inside heredoc",
+      "          EOF",
+      "",
+    ].join("\n");
+
+    const findings = inspectCommentPolicySource(source, ".github/workflows/ci.yml", { auditNarration: true });
+
+    expect(findings.map(({ line, rule }) => ({ line, rule }))).toEqual([{ line: 13, rule: "numbered-narration" }]);
+  });
+
+  it("skips shebangs, Python triple-quoted strings, and PowerShell here-strings", () => {
+    const pySource = [
+      "#!/usr/bin/env python3",
+      '"""',
+      "# 1. Docstring line — not a comment",
+      '"""',
+      "# 2. Real numbered comment",
+      "x = 1",
+      "",
+    ].join("\n");
+    const psSource = [
+      "$doc = @'",
+      "# 1. Here-string line — not a comment",
+      "'@",
+      "# 2. Real PowerShell comment",
+      "",
+    ].join("\n");
+
+    expect(inspectCommentPolicySource(pySource, "servers/tool.py").map(({ line, rule }) => ({ line, rule }))).toEqual([
+      { line: 5, rule: "numbered-narration" },
+    ]);
+    expect(
+      inspectCommentPolicySource(psSource, "servers/install.ps1").map(({ line, rule }) => ({ line, rule })),
+    ).toEqual([{ line: 4, rule: "numbered-narration" }]);
+  });
+
+  it("enforces new-comment limits and orphaned-comment rules on hash comments", () => {
+    const source = [
+      "#    orphaned continuation",
+      "FROM alpine",
+      "# First sentence. Second sentence.",
+      "# Line two",
+      "# Line three",
+      "RUN true",
+      "",
+    ].join("\n");
+    const changedLines = new Map([["Dockerfile", new Set([3, 4, 5])]]);
+
+    const findings = inspectCommentPolicySource(source, "Dockerfile", { changedLines });
+
+    expect(findings.map(({ line, rule, severity }) => ({ line, rule, severity }))).toEqual([
+      { line: 1, rule: "orphaned-comment", severity: "error" },
+      { line: 3, rule: "long-new-comment", severity: "error" },
+      { line: 3, rule: "new-multi-sentence", severity: "error" },
+      { line: 3, rule: "unexplained-comment", severity: "warning" },
+    ]);
+  });
+
+  it("closes YAML sequence-item block scalars at the key column rather than the dash column", () => {
+    const source = [
+      "steps:",
+      "  - prompt: |-",
+      "      ## Heading — inside prompt",
+      "    run: |",
+      "      # 1. Sibling run violation",
+      "  - run: |",
+      "      echo ok",
+      "    with:",
+      "      prompt: |-",
+      "        ## Heading — inside sibling prompt",
+      "",
+    ].join("\n");
+
+    expect(
+      inspectCommentPolicySource(source, ".github/workflows/test.yml").map(({ line, rule }) => ({ line, rule })),
+    ).toEqual([{ line: 5, rule: "numbered-narration" }]);
+  });
+
+  it("tracks single-line Python quotes before treating triple quotes or hashes as delimiters", () => {
+    const source = [
+      'cleaned = text.replace(\'"""\', "")',
+      "# 1. Comment after single-quoted triple quotes",
+      'prefix = "#"; note = """',
+      "# 2. Inside multiline string — not a comment",
+      '"""',
+      "# Broken — dash after closing triple quotes",
+      "",
+    ].join("\n");
+
+    expect(inspectCommentPolicySource(source, "servers/test.py").map(({ line, rule }) => ({ line, rule }))).toEqual([
+      { line: 2, rule: "numbered-narration" },
+      { line: 6, rule: "prose-dash" },
+    ]);
+  });
+
+  it("handles shell bitshifts and hyphenated heredoc delimiters without swallowing later comments", () => {
+    const source = [
+      "#!/usr/bin/env bash",
+      "mask=$((1 << SHIFT))",
+      "# 1. Comment after arithmetic bitshift",
+      "cat <<'END-MARKER'",
+      "# 2. Inside hyphenated heredoc — not a comment",
+      "END-MARKER",
+      "# Broken — dash after hyphenated heredoc",
+      "",
+    ].join("\n");
+
+    expect(inspectCommentPolicySource(source, "scripts/test.sh").map(({ line, rule }) => ({ line, rule }))).toEqual([
+      { line: 3, rule: "numbered-narration" },
+      { line: 7, rule: "prose-dash" },
+    ]);
   });
 });

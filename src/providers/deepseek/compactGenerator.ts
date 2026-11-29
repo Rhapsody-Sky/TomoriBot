@@ -1,11 +1,3 @@
-/**
- * Conversation compaction for the DeepSeek provider.
- *
- * - Plain-text conversation summaries via a direct POST to the DeepSeek
- *   chat-completions endpoint.
- * - Roleplay structured summaries delegated to callDeepseekStructuredJSON,
- *   which handles json_object mode + Zod validation.
- */
 import { log } from "@/utils/misc/logger";
 import { toDeepseekApiModelName } from "@/providers/deepseek/deepseekShared";
 import type {
@@ -58,9 +50,6 @@ async function buildDeepseekUserContent(
   return parts;
 }
 
-/**
- * Generate a plain-text conversation summary using the DeepSeek API.
- */
 export async function generateConversationSummaryDeepseek(
   request: ProviderCompactSummaryRequest,
 ): Promise<CompactConversationResult> {
@@ -98,16 +87,22 @@ export async function generateConversationSummaryDeepseek(
 
     if (!response.ok) {
       const errorBody = await response.text();
-      log.error("DeepSeek compact summary request failed", new Error(errorBody), {
-        errorType: "DeepseekCompactHttpError",
-        metadata: {
-          model: request.model,
-          status: response.status,
-          errorBody,
-        },
-      });
+      if (!request.deferFailureReport) {
+        log.error("DeepSeek compact summary request failed", new Error(errorBody), {
+          errorType: "DeepseekCompactHttpError",
+          metadata: {
+            model: request.model,
+            status: response.status,
+            errorBody,
+          },
+        });
+      }
       return {
         error: `DeepSeek request failed (${response.status}): ${response.statusText}`,
+        cause: Object.assign(new Error("Provider request failed"), {
+          status: response.status,
+          responseBody: errorBody.replaceAll(request.apiKey, "[REDACTED]"),
+        }),
       };
     }
 
@@ -123,19 +118,14 @@ export async function generateConversationSummaryDeepseek(
 
     return { summary: responseText };
   } catch (error) {
-    log.error("DeepSeek compact summary failed", error as Error);
+    if (!request.deferFailureReport) log.error("DeepSeek compact summary failed", error as Error);
     return {
+      cause: error instanceof Error ? error : undefined,
       error: error instanceof Error ? error.message : "Unknown DeepSeek error",
     };
   }
 }
 
-/**
- * Generate a structured roleplay summary using the DeepSeek API.
- *
- * Delegates to callDeepseekStructuredJSON, which uses json_object mode
- * with schema/example injected into the system prompt and Zod validation.
- */
 export async function generateRoleplaySummaryDeepseek(
   request: ProviderCompactSummaryRequest,
 ): Promise<CompactRoleplayResult> {

@@ -1,24 +1,4 @@
-/**
- * Regression harness: Repository layer delegation.
- *
- * Proves that each repository singleton correctly delegates to the underlying
- * DB functions and fires cache invalidation as a side effect of writes
- * without any manual cache wrangling in the test itself.
- *
- * Contrast with cache-invalidation.regression.test.ts, which calls
- * invalidateUserCache() explicitly. Here we rely entirely on the repository
- * method to do it, so a missing invalidation call surfaces as a test failure.
- *
- * Covered:
- *   UserRepository : register, loadByDiscordId, setPrivacyLevel, update,
- *                     isBlacklisted, getBlacklistedMemberIds,
- *                     toExportShape, fromExportShape, cache side-effects
- *   LlmRepository  : loadAvailableLlms, loadLlmById, getLlmsByIds,
- *                     result parity with repository SQL reads
- *
- * Requires: a local Postgres connection (see docs/en/contributing/testing/db-changes.md)
- */
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { PrivacyLevel } from "@/types/db/schema";
 import { clearUserCache, getCachedUserRow } from "@/utils/cache/userCache";
 import { configRepository, llmModelRepo, userRepository } from "@/utils/db/repositories";
@@ -88,16 +68,13 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Repositories — delegation & cache regres
 
   describe("UserRepository.register (cache side-effect)", () => {
     it("creates a new row and invalidates the cache without explicit invalidation call", async () => {
-      // Pre-warm the cache with null (simulates a prior miss).
-      // The repository's register() must invalidate so the next read goes to DB.
       clearUserCache();
-      await getCachedUserRow(REPO_USER_ID); // populates cache as null/miss
+      await getCachedUserRow(REPO_USER_ID);
 
       const user = await userRepository.register(REPO_USER_ID, "_rt_repo_name", "en");
       expect(user).not.toBeNull();
       expect(user?.user_disc_id).toBe(REPO_USER_ID);
 
-      // No explicit invalidation here: the repository must have done it.
       const fresh = await getCachedUserRow(REPO_USER_ID);
       expect(fresh).not.toBeNull();
       expect(fresh?.user_disc_id).toBe(REPO_USER_ID);
@@ -121,7 +98,6 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Repositories — delegation & cache regres
       const updated = await userRepository.setPrivacyLevel(REPO_USER_ID, PrivacyLevel.PARTIAL);
       expect(updated?.privacy_level).toBe(PrivacyLevel.PARTIAL);
 
-      // No manual invalidation: repository must flush it.
       const cached = await getCachedUserRow(REPO_USER_ID);
       expect(cached?.privacy_level).toBe(PrivacyLevel.PARTIAL);
     });
@@ -132,12 +108,11 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Repositories — delegation & cache regres
       const row = await userRepository.loadByDiscordId(REPO_USER_ID);
       if (!row || row.user_id === undefined) throw new Error("Expected REPO_USER_ID to exist after register()");
 
-      await getCachedUserRow(REPO_USER_ID); // warm cache
+      await getCachedUserRow(REPO_USER_ID);
 
       const updated = await userRepository.update(row.user_id, { user_nickname: "_rt_repo_renamed" });
       expect(updated?.user_nickname).toBe("_rt_repo_renamed");
 
-      // Cache must reflect the new nickname without explicit invalidation.
       const cached = await getCachedUserRow(REPO_USER_ID);
       expect(cached?.user_nickname).toBe("_rt_repo_renamed");
     });
@@ -173,14 +148,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Repositories — delegation & cache regres
     });
   });
 
-  // Each test asserts that the repository returns the same data as the direct
-  // repository SQL call, proving delegation is correct rather than silent no-ops.
-
-  // `llms.input_price_per_million` / `output_price_per_million` are Postgres NUMERIC, which the driver
-  // returns as strings on a raw SELECT (e.g. "0.1"). The repository parses rows through `llmSchema`, whose
-  // `z.coerce.number()` turns those columns into real numbers so `/tool estimate cost` can do price math.
-  // Normalize the raw rows the same way before comparing, so this parity check tracks data rather than the
-  // driver's NUMERIC-as-string serialization.
+  // Bun SQL returns Postgres NUMERIC columns as strings on raw SELECT, so raw rows must be coerced like llmSchema.
   const coerceLlmPriceColumns = <T extends Record<string, unknown>>(row: T): T => ({
     ...row,
     input_price_per_million:
@@ -236,6 +204,38 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Repositories — delegation & cache regres
     }
   });
 
+  describe("ConfigRepository auto-trigger writes", () => {
+    beforeEach(async () => {
+      await testSql`DELETE FROM server_auto_trigger_configs WHERE server_id = ${refs.serverId}`;
+    });
+
+    it("creates missing channel settings and preserves them when the threshold changes", async () => {
+      const channelId = "123456789012345678";
+      expect(
+        await configRepository.updateAutoTriggerConfig(refs.serverId, {
+          autoch_disc_ids: [channelId],
+          autoch_persona_overrides: [{ channel_disc_id: channelId, persona_id: refs.personaId }],
+        }),
+      ).toBe(true);
+      expect(await configRepository.setAutoChatThreshold(refs.serverId, refs.personaId, 6, 9, 8)).not.toBeNull();
+
+      const [config] = await testSql`SELECT * FROM server_auto_trigger_configs WHERE server_id = ${refs.serverId}`;
+      expect(config).toMatchObject({ autoch_disc_ids: [channelId], autoch_threshold: 6, autoch_threshold_max: 9 });
+      const [override] = await testSql`
+        SELECT persona_id FROM server_auto_trigger_persona_overrides
+        WHERE server_id = ${refs.serverId} AND channel_disc_id = ${channelId}
+      `;
+      expect(override?.persona_id).toBe(refs.personaId);
+    });
+
+    it("can set the threshold and initialize the runtime counter before any channels are configured", async () => {
+      const runtime = await configRepository.setAutoChatThreshold(refs.serverId, refs.personaId, 6, 9, 7);
+      expect(runtime).toMatchObject({ autoch_counter: 0, autoch_next_target: 7 });
+      const [config] = await testSql`SELECT * FROM server_auto_trigger_configs WHERE server_id = ${refs.serverId}`;
+      expect(config).toMatchObject({ autoch_disc_ids: [], autoch_threshold: 6, autoch_threshold_max: 9 });
+    });
+  });
+
   describe("LlmRepository.getLlmsByIds", () => {
     it("returns the same rows as the direct repository SQL call", async () => {
       const allLlms = await llmModelRepo.loadAvailableLlms();
@@ -258,10 +258,10 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Repositories — delegation & cache regres
     // To prove: remove the `invalidateUserCache` call from UserRepository.register()
     // and confirm the cache-side-effect test above fails.
     clearUserCache();
-    await getCachedUserRow(REPO_USER_ID); // warm as null
+    await getCachedUserRow(REPO_USER_ID);
     await userRepository.register(REPO_USER_ID, "_rt_probe", "en");
     const fresh = await getCachedUserRow(REPO_USER_ID);
-    expect(fresh).not.toBeNull(); // Would fail if invalidation is missing
+    expect(fresh).not.toBeNull();
   });
 
   it.skip("[REGRESSION PROBE] wrong delegation in loadAvailableLlms() would fail parity test", async () => {
@@ -269,6 +269,6 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Repositories — delegation & cache regres
     // and confirm the parity test above fails.
     const direct = await llmModelRepo.loadAvailableLlms();
     const via = await llmModelRepo.loadAvailableLlms();
-    expect(via).toEqual(direct); // Would fail if delegation were a no-op
+    expect(via).toEqual(direct);
   });
 });

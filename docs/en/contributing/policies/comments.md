@@ -28,9 +28,7 @@ instead.
 if (opensModal) return showModal();
 ```
 
-When writing new code and unsure, leave the comment out. When cleaning up existing comments and
-unsure, keep it: a wrong deletion can erase the only record of a constraint. A comment that
-restates the next line and also carries a keep fact is a keep.
+When unsure, omit the comment and make the name, type, or function boundary carry the meaning.
 
 ## Never write
 
@@ -38,7 +36,6 @@ restates the next line and also carries a keep fact is a keep.
   `parseCompositeKey(...)`.
 - A restated function, type, variable, or parameter name.
 - Step numbers (`// 1. Parse the value`, `// 5c-2. Build the menu`) or `// Rule 3:` scaffolding.
-  Numbered JSDoc lists are allowed only when the order is part of an exported contract.
 - Section banners or dividers; extract a named function instead.
 - Commented-out code.
 - What the code used to do, a line number, or an old phase or task label.
@@ -46,45 +43,31 @@ restates the next line and also carries a keep fact is a keep.
 - Point-in-time measurements ("31k entries", "adds ~40 ms"). They read as current and go stale.
 - Commentary about the comment ("Two exclusions are load-bearing", "Important:").
 - Justification aimed at a reviewer. That belongs in the PR description.
+- Diff narration on a new guard, helper, or field, or copies of one domain rule across call sites.
+  Put why a change happened in the commit message, and keep shared rationale on the shared helper.
+- Extra clauses added to an existing comment to cover new branches.
 
-A comment past two or three lines usually retells how the code came to be, and the constraint
-sentence is already in it. Cut to that sentence. Ordering, security, and compatibility rules sometimes need a short
-paragraph.
+Keep each comment to one sentence with no semicolon-joined clauses. A new comment may wrap over two
+lines.
 
 ```ts
 // Never sweep the client's own member: discord.js resolves permissions through it.
 ```
 
+## Editing commented code
+
+When changing code that already has a comment, do not expand the comment to describe the new code.
+Leave it alone when its constraint still holds, delete it when the updated code or a clearer name
+carries the meaning, or replace it with a shorter constraint when the invariant changed.
+
 Examples in docs are illustrative. Deployment sizes, record counts, and host details do not belong in
 this public repository (see [Docs Authoring](/contributing/localization/docs-authoring/#audience)).
 
-## JSDoc
+## No JSDoc
 
-The signature already states names and types, so a tag that repeats them adds nothing and goes stale.
-
-```ts
-/**
- * Extract image URLs from a Brave image search response.
- * @param response - Image search API response   // remove: the type says this
- * @returns Promise<string[]>                    // remove: so does the return type
- */
-```
-
-Keep tags that say what the type cannot: units, ranges, valid values, nullability the type does not
-encode, failure behavior, ordering and lifecycle, side effects, cancellation, and idempotency.
-
-```ts
-/**
- * @param modes - Empty when the provider reports no capabilities
- * @returns Comma-joined list, or empty string when no modes are supported
- * @throws {NvidiaImageModelUnavailableError} When the codename has no registered spec
- */
-```
-
-A partial tag list is correct. Never add tags to make a block look complete, and never delete a useful
-tag because its neighbours have none. The summary line follows the same rule: `Build system prompt for
-LLM` above `buildSystemPrompt()` goes, while "Finds the most active text channel that's accessible to
-the bot" above `findBestChannel()` stays, because it defines "best".
+Use TypeScript types and names to describe declarations. Preserve a constraint that protects against
+an actual bug in a single `//` sentence. The single-line `/** @public <caller> */` directive is
+allowed for Knip exemptions on release-only or dynamically imported exports.
 
 ## Dashes
 
@@ -97,7 +80,7 @@ names the relationship between the two halves:
 | Second half explains the first | Colon | `Retirement is process-local: a restart refetches every guild's stickers.` |
 | Cause | `, so` or `because` | `Discord rejects a second acknowledgement, so modal branches return early.` |
 | Aside | Parentheses | `The probe caches its own failure (until the next restart).` |
-| Independent clauses | Period or semicolon | `The webhook send failed. The bot path is the fallback.` |
+| Independent clauses | Period or semicolon (docs and locales) | `The webhook send failed. The bot path is the fallback.` |
 | Term and definition | Colon | `` `large-v3`: ~4-5 GB VRAM `` |
 | Numeric range | Plain hyphen | `1-5 minutes` |
 
@@ -113,31 +96,36 @@ bun run audit-comments --docs [paths]   # prose audit of Markdown, default docs/
 bun test ./scripts/checks/commentPolicy.test.ts
 ```
 
-`scripts/checks/checkCommentPolicy.ts` runs deterministic rules that fail in any mode, and heuristic
-rules that warn. `--staged` or `--base <ref>` also judges changed lines: `--base` covers everything
-since the merge base with `<ref>`, including uncommitted and untracked files, and `audit-comments`
-passes `--base HEAD`. On changed lines, `obvious-narration` becomes an error and the new-comment rules
-apply. A block counts as new when most of its lines changed, so a small edit inside an older block
-does not trigger them. Errors fail `bun run vl` (under Documentation); the checker is not part of the
-test runner.
+`scripts/checks/checkCommentPolicy.ts` scans TypeScript (`src/`, `scripts/`, `tests/`, `apps/`),
+Markdown (`docs/`), and standalone `#` comments in Dockerfiles, YAML, shell, PowerShell, Python,
+and TOML files (`Dockerfile`, `docker-compose.yaml`, `bunfig.toml`, `docker/`, `servers/`,
+`.github/`). It runs deterministic rules that fail in any mode, and heuristic rules that warn.
+`--staged` or `--base <ref>` also judges changed lines: `--base` covers everything since the merge
+base with `<ref>`, including uncommitted and untracked files, and `audit-comments` passes
+`--base HEAD`. On changed lines, `obvious-narration` becomes an error and the new-comment rules
+apply. Every changed block up to 2 lines is checked, while an older block over 2 lines counts as new
+only when most of its lines changed; `expounded-comment` still warns whenever an edit grows an
+existing block. Errors fail `bun run vl` (under Documentation); the checker is not part of the test
+runner.
 
 | Rule | Kind | Catches |
 |---|---|---|
 | `prose-dash` | Error | Dashes in comments, `docs/` Markdown, and `src/locales/` string literals. Skips code, URLs, link targets, CLI flags, `-# `, and empty table cells |
-| `jsdoc-restatement` | Error | A tag that equals its parameter name or type after normalization |
+| `disallowed-jsdoc` | Error | JSDoc blocks except single-line Knip directives and license headers |
 | `numbered-narration` | Error | Step numbers on line comments |
 | `rule-scaffolding` | Error | `Rule N:` and `Rule #N` prefixes |
-| `obvious-narration` | Warning (error on changed lines) | Summary echoes and action-verb narration |
+| `obvious-narration` | Warning (error on changed lines) | Action-verb narration and section banners |
+| `redundant-heading` | Audit warning | A file header that repeats the file name, or a standalone label that repeats the next object key or a prefix shared by the next two keys |
 | `orphaned-comment` | Error | Cleanup damage: a continuation with no opening line, a bare divider, an empty JSDoc block |
-| `duplicate-comment` | Audit warning | Blocks with the same text after normalizing markers, whitespace, and case. Floor: 12 words and 60 characters |
-| `long-comment-block` | Audit warning | A non-JSDoc block of 11 lines or more outside `tests/` |
-| `long-new-comment` | Error on changed lines | A new comment over 3 prose lines. JSDoc tags do not count toward the limit |
-| `unexplained-comment` | Warning on changed lines | A new `//` block with no reason, condition, or unit signal (`because`, `so`, `when`, a colon, and similar) |
+| `duplicate-comment` | Audit warning | TypeScript blocks with the same text after normalizing markers, whitespace, and case. Floor: 12 words and 60 characters |
+| `long-comment-block` | Audit warning | A non-JSDoc block of 8 lines or more outside `tests/` |
+| `long-new-comment` | Error on changed lines | A new comment over 2 lines |
+| `new-multi-sentence` | Error on changed lines | A changed line-comment block with multiple sentences or semicolon-joined clauses |
+| `expounded-comment` | Warning on changed lines | An edited comment block that grew by 5 or more words instead of staying put, shrinking, or being removed |
+| `unexplained-comment` | Warning on changed lines | A new line-comment block with no reason, condition, or unit signal (`because`, `so`, `when`, a colon, and similar) |
 
-A locale tree counts as one identity for `duplicate-comment`, so an English comment copied into every
-translated tree reports once. Suppression comments are skipped because each one is a separate lint
-decision. The standing `long-comment-block` finding is the pricing table in
-`src/db/seed/catalog/models.ts`, where the length is the data.
+Each duplicate warning lists every copy, including copies across locale files. The audit skips
+suppression comments because each one is a separate lint decision.
 
 `COMMENT_AUDIT_DUPLICATE_MIN_WORDS`, `COMMENT_AUDIT_DUPLICATE_MIN_CHARS`, and
 `COMMENT_AUDIT_LONG_BLOCK_LINES` override the limits for recalibration only. The bot never reads them,
@@ -152,6 +140,12 @@ the code it describes. Remove it only when the code already says everything in i
 it down to the constraint. Then re-read the surrounding lines for orphaned continuations and empty
 JSDoc, and review the diff as prose. Clear most duplicate groups by extracting the code path the
 copies share; deleting the copies loses the rationale.
+
+To pick files for manual review, rank standalone `//` lines by file.
+
+```bash
+git grep -c -E '^[[:space:]]*//' -- 'src/*.ts' | sort -t: -k2,2nr | head -20
+```
 
 ## Exceptions
 

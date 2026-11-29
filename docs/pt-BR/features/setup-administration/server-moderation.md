@@ -16,13 +16,18 @@ A geração custa dinheiro, seja pago pela conta do seu provedor ou pelos seus m
 
 Os pools de todo o servidor são redefinidos automaticamente em um intervalo configurável em dias.
 
+O que conta:
+
+- **Texto** conta respostas, não custo. Cada mensagem que o bot responde consome uma unidade, independentemente de quantas etapas de ferramenta a resposta exija, mesmo que não envie texto ou alguém a interrompa com `/kill` depois que o modelo começou a responder. Uma mensagem cuja solicitação ao modelo falhar por completo, ou que for interrompida antes de o modelo responder, é reembolsada. Cada execução de uma tarefa agendada de um membro consome uma das unidades desse membro.
+- **Imagens e vídeos** consomem uma unidade assim que o provedor aceita a solicitação, mesmo que o resultado seja interrompido ou grande demais para publicar, pois o provedor ainda realiza a cobrança.
+
 ## BYOK de Usuário (Traga Sua Própria Chave)
 <!-- anchor: user-byok-bring-your-own-key -->
 
 Em `/moderation` > `Acesso de Membros`, você pode controlar se os membros podem usar IA financiada pelo servidor:
 
 - **Modelos de servidor permitidos** (padrão): os membros usam provedores configurados no servidor.
-- **Provedores pessoais necessários**: os membros devem configurar suas próprias chaves API via `/personal providers`. O servidor não paga nada por mensagens iniciadas por membros. As ações iniciadas pelo servidor (como saudações automatizadas ou tarefas agendadas) ainda usam o provedor do servidor.
+- **Provedores pessoais necessários**: os membros devem configurar suas próprias chaves de API via `/personal providers`. O servidor não paga nada por mensagens iniciadas por membros nem por tarefas agendadas dos membros. As ações iniciadas pelo servidor (como saudações automatizadas) ainda usam o provedor do servidor.
 
 Os membros configuram seus provedores pessoais em [Personalização](/features/knowledge/personalization/#your-own-providers).
 
@@ -53,7 +58,7 @@ Configure o resfriamento da resposta global em todo o servidor em `/config` > `C
   recebem uma resposta privada direcionando-os a um administrador do servidor. Administradores podem exportar
   independentemente dessa configuração.
 - **Lista negra de usuários**: em `/moderation` > `Lista Negra de Usuários`, escolha membros para TomoriBot ignorar completamente. Os membros da lista negra não podem acioná-la ou executar comandos, e suas mensagens nunca alcançam o contexto imediato. Você também pode definir bloqueios de membros específicos para cada pessoa.
-- **Regras de canal**: em `/config` > `Canais` > `Regras de Canal`, marque canais de texto públicos como privados ou adicione listas de bloqueio de ferramentas multicanal. Canais restritos do Discord são privados automaticamente. Canais privados não têm logs de pensamento nem ferramentas multicanal de entrada, incluindo espiadas, criação de tópicos e tarefas agendadas a partir de outros canais. A STM não pode entrar nem sair, a menos que `Compartilhamento de STM de Canais Privados` esteja `Permitido`. Você ainda pode pedir para o bot trabalhar dentro de um canal privado ou despachar tarefas para fora; uma tarefa enviada para fora pode incluir informações da sua conversa.
+- **Regras de canal**: em `/config` > `Canais` > `Regras de Canal`, marque canais de texto públicos como privados ou adicione listas de bloqueio de ferramentas multicanal. Canais restritos do Discord são privados automaticamente. Canais privados não têm logs de pensamento nem ferramentas multicanal de entrada, incluindo espiadas, criação de tópicos e tarefas agendadas a partir de outros canais. A STM deles não pode sair, a menos que `Compartilhamento de STM de Canais Privados` esteja `Permitido`, mas eles ainda recordam a STM de canais públicos. Você ainda pode pedir para o bot trabalhar dentro de um canal privado ou despachar tarefas para fora; uma tarefa enviada para fora pode incluir informações da sua conversa.
 
 `/config` exige `Gerenciar Servidor` em servidores, incluindo ver atributos da persona, diálogos de exemplo,
 sprites e memória de curto prazo. Atributos da persona e diálogos de exemplo só podem ser editados por administradores

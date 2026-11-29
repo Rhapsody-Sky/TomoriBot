@@ -19,6 +19,7 @@ import { DashboardServiceError } from "@/web/dashboard/errors";
 import { DashboardSessionStore, OAUTH_STATE_COOKIE, SESSION_COOKIE } from "@/web/dashboard/auth";
 import { initializeLocalizer } from "@/utils/text/localizer";
 import { createServerConfig, createUserRow } from "../../helpers/fixtures";
+import { useEnvSandbox } from "../../helpers/env";
 import { localizedCopy } from "../../helpers/localeCases";
 import type { DashboardServerStats } from "@/web/dashboard/core";
 import {
@@ -141,6 +142,7 @@ describe("dashboard HTTP shell", () => {
       ["app.css", "text/css"],
       ["companion.css", "text/css"],
       ["app.js", "application/javascript"],
+      ["tool-trigger-test.js", "application/javascript"],
       ["collection.css", "text/css"],
       ["design.js", "application/javascript"],
       ["fx.js", "application/javascript"],
@@ -451,6 +453,7 @@ describe("dashboard HTTP shell", () => {
 describe("dashboard memory and naming authorization", () => {
   beforeAll(() => initializeLocalizer());
   afterEach(() => mock.restore());
+  useEnvSandbox(["WEB_SETTINGS_GLOBAL_ADMIN_IDS"]);
 
   function setup(
     canManage = false,
@@ -745,6 +748,54 @@ describe("dashboard memory and naming authorization", () => {
     expect(write).toHaveBeenLastCalledWith(42, { deliberate_tool_triggers: { dice: ["roll"] } });
   });
 
+  it("adds regular expressions with the existing tool trigger permissions and validation", async () => {
+    const saved = { image: ["draw this", { type: "regex" as const, value: "^paint" }], dice: ["roll"] };
+    const { app, headers } = setup(true, { deliberate_tool_triggers: saved });
+    const path = "/settings/api/guilds/123456789012345678/settings/tool-triggers";
+    let canManage = false;
+    spyOn(fakeClient.guilds.cache, "get").mockReturnValue({
+      members: {
+        fetch: async () => ({
+          permissions: new PermissionsBitField(canManage ? PermissionFlagsBits.ManageGuild : 0n),
+        }),
+      },
+    } as unknown as Guild);
+    const write = spyOn(configRepository, "updateTriggerBehaviorConfig").mockResolvedValue(true);
+    const patch = (value: string, requestHeaders = headers) =>
+      app.request(path, {
+        method: "PATCH",
+        headers: requestHeaders,
+        body: JSON.stringify({ action: "add", target: "image", kind: "regex", value }),
+      });
+
+    expect((await app.request(path, { headers })).status).toBe(403);
+    expect((await patch("^Sketch")).status).toBe(403);
+    canManage = true;
+    expect((await patch("^Sketch", { ...headers, "X-CSRF-Token": "invalid" })).status).toBe(403);
+    const invalid = await patch("[");
+    expect(invalid.status).toBe(422);
+    expect((await invalid.json()).error.code).toBe("tool_regex_invalid");
+    expect((await patch(" ^paint ")).status).toBe(409);
+    expect((await patch("x".repeat(121))).status).toBe(422);
+    expect(write).not.toHaveBeenCalled();
+
+    const result = await patch(" ^Sketch ");
+    expect(result.status).toBe(200);
+    expect((await result.json()).targets).toContainEqual(
+      expect.objectContaining({
+        target: "image",
+        entries: [
+          { kind: "literal", value: "draw this" },
+          { kind: "regex", value: "^paint" },
+          { kind: "regex", value: "^Sketch" },
+        ],
+      }),
+    );
+    expect(write).toHaveBeenLastCalledWith(42, {
+      deliberate_tool_triggers: { ...saved, image: [...saved.image, { type: "regex", value: "^Sketch" }] },
+    });
+  });
+
   it("edits schedules only in visible text channels and keeps the target of an existing schedule fixed", async () => {
     const { app, headers, session } = setup(true);
     const path = "/settings/api/guilds/123456789012345678/settings/random-triggers";
@@ -944,6 +995,7 @@ describe("dashboard memory and naming authorization", () => {
     expect(invalid.status).toBe(422);
     expect(await invalid.text()).not.toContain(credential.apiKey);
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ ...credential, serverDiscId: serverId }));
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ actorDiscId: session.user.id }));
     add.mockResolvedValue({ status: "success", entryId: "brave", displayName: "Brave Search", updated: false });
     expect(await (await send("/server/credentials", "POST", credential)).json()).toEqual({ saved: true });
     expect((await send("/server/credentials/brave", "DELETE")).status).toBe(200);
@@ -957,6 +1009,7 @@ describe("dashboard memory and naming authorization", () => {
     expect((await send(rotation, "PATCH", { action: "add", key: "test-rotation-key" })).status).toBe(200);
     expect(edit).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        actorDiscId: session.user.id,
         provider: "openrouter",
         apiKey: "",
         rotationKey: "test-rotation-key",
@@ -965,7 +1018,13 @@ describe("dashboard memory and naming authorization", () => {
     );
     expect((await send(rotation, "PATCH", { action: "clear" })).status).toBe(200);
     expect(edit).toHaveBeenLastCalledWith(
-      expect.objectContaining({ provider: "openrouter", apiKey: "", rotationKey: "", deleteRotationKeys: true }),
+      expect.objectContaining({
+        actorDiscId: session.user.id,
+        provider: "openrouter",
+        apiKey: "",
+        rotationKey: "",
+        deleteRotationKeys: true,
+      }),
     );
   });
 
@@ -1956,26 +2015,20 @@ describe("dashboard memory and naming authorization", () => {
   });
 
   it("keeps instance administrators separate from guild permissions", async () => {
-    const previous = process.env.WEB_SETTINGS_GLOBAL_ADMIN_IDS;
-    try {
-      for (const [ids, canManage, expected] of [
-        ["", true, false],
-        ["123456789012345678, 987654321098765432", false, true],
-        ["987654321098765432x", true, false],
-      ] as const) {
-        process.env.WEB_SETTINGS_GLOBAL_ADMIN_IDS = ids;
-        const { app, headers } = setup(canManage);
-        const response = await app.request("/settings/api/session", { headers });
-        expect(response.status).toBe(200);
-        const payload = await response.json();
-        expect(payload.user.isGlobalAdmin).toBe(expected);
-        expect(payload.guilds[0].canManage).toBe(canManage);
-        expect(payload.globalAdminIds).toBeUndefined();
-        mock.restore();
-      }
-    } finally {
-      if (previous === undefined) delete process.env.WEB_SETTINGS_GLOBAL_ADMIN_IDS;
-      else process.env.WEB_SETTINGS_GLOBAL_ADMIN_IDS = previous;
+    for (const [ids, canManage, expected] of [
+      ["", true, false],
+      ["123456789012345678, 987654321098765432", false, true],
+      ["987654321098765432x", true, false],
+    ] as const) {
+      process.env.WEB_SETTINGS_GLOBAL_ADMIN_IDS = ids;
+      const { app, headers } = setup(canManage);
+      const response = await app.request("/settings/api/session", { headers });
+      expect(response.status).toBe(200);
+      const payload = await response.json();
+      expect(payload.user.isGlobalAdmin).toBe(expected);
+      expect(payload.guilds[0].canManage).toBe(canManage);
+      expect(payload.globalAdminIds).toBeUndefined();
+      mock.restore();
     }
   });
 

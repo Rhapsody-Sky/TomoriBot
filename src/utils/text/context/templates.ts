@@ -33,10 +33,6 @@ export type MentionConverter = (
   identityValues?: { userFormatted?: string; userTerm?: string },
 ) => Promise<string>;
 
-/**
- * Resolves ST-style random choice macros that can appear in imported presets
- * or prompt fields. Each macro occurrence is rolled independently.
- */
 function resolveRandomChoiceMacros(text: string): string {
   return text.replace(
     RANDOM_CHOICE_MACRO_REGEX,
@@ -85,8 +81,6 @@ export function resolveRandomChoiceMacrosInBuildOutput(output: {
   tailDirectives: string[];
   lowerPriorityTailDirectives: string[];
   uncensorDirective?: string;
-  nudgeItem?: StructuredContextItem;
-  nudgeInjectionDepth?: number;
   memoryInjectionItems?: StructuredContextItem[];
   memoryInjectionDepth?: number;
   memoryRecall?: import("@/utils/text/context/memoryRecall").MemoryRecallOutcome;
@@ -95,8 +89,6 @@ export function resolveRandomChoiceMacrosInBuildOutput(output: {
   tailDirectives: string[];
   lowerPriorityTailDirectives: string[];
   uncensorDirective?: string;
-  nudgeItem?: StructuredContextItem;
-  nudgeInjectionDepth?: number;
   memoryInjectionItems?: StructuredContextItem[];
   memoryInjectionDepth?: number;
   memoryRecall?: import("@/utils/text/context/memoryRecall").MemoryRecallOutcome;
@@ -108,8 +100,6 @@ export function resolveRandomChoiceMacrosInBuildOutput(output: {
     lowerPriorityTailDirectives: output.lowerPriorityTailDirectives.map(resolveRandomChoiceMacros),
     uncensorDirective:
       output.uncensorDirective !== undefined ? resolveRandomChoiceMacros(output.uncensorDirective) : undefined,
-    nudgeItem: output.nudgeItem ? resolveRandomChoiceMacrosInContextItem(output.nudgeItem) : undefined,
-    nudgeInjectionDepth: output.nudgeInjectionDepth,
     // Deferred STM block items get the same random-choice macro resolution the inline
     // path applies via `contextItems.map(...)`, so out-of-band placement is identical.
     memoryInjectionItems: output.memoryInjectionItems?.map(resolveRandomChoiceMacrosInContextItem),
@@ -138,14 +128,11 @@ export async function buildPromptContextItems(params: {
   if (!params.isUserImpersonation) {
     const channelOverride = params.channelPromptOverride;
 
-    // Resolve the server-level system prompt (or default fallback).
     const baseSystemPrompt = params.presetOwnsSystemPrompt
       ? null
       : params.tomoriConfig.system_prompt?.trim() || DEFAULT_SYSTEM_PROMPT;
 
-    // Replace mode: the channel prompt fully takes over the system-prompt slot's
-    //    content (persona prompt + attributes below are untouched). Otherwise keep
-    //    the server/default system prompt in that slot.
+    // Replace mode swaps only the server system prompt slot so persona prompt and attributes stay intact.
     const systemPrompt = channelOverride?.mode === "replace" ? channelOverride.prompt : baseSystemPrompt;
 
     if (systemPrompt) {
@@ -159,6 +146,7 @@ export async function buildPromptContextItems(params: {
           params.botName,
           params.tomoriConfig.personal_memories_enabled,
           params.snapshot,
+          "template",
         );
         contextItems.push({
           role: "system",
@@ -168,8 +156,6 @@ export async function buildPromptContextItems(params: {
       }
     }
 
-    // Append mode: emit the channel prompt as its own distinct block placed
-    //    immediately after the system prompt (and before the persona prompt).
     if (channelOverride?.mode === "append" && channelOverride.prompt.trim()) {
       const expandedChannelPrompt = await params.toolPromptMacroResolver.expand(channelOverride.prompt);
       if (expandedChannelPrompt.trim()) {
@@ -181,6 +167,7 @@ export async function buildPromptContextItems(params: {
           params.botName,
           params.tomoriConfig.personal_memories_enabled,
           params.snapshot,
+          "template",
         );
         contextItems.push({
           role: "system",
@@ -207,6 +194,7 @@ export async function buildPromptContextItems(params: {
               params.botName,
               params.tomoriConfig.personal_memories_enabled,
               params.snapshot,
+              "template",
             ),
           },
         ],
@@ -233,6 +221,7 @@ export async function buildPromptContextItems(params: {
               params.botName,
               params.tomoriConfig.personal_memories_enabled,
               params.snapshot,
+              "template",
             ),
           },
         ],
@@ -257,6 +246,7 @@ export async function buildPromptContextItems(params: {
               params.botName,
               params.tomoriConfig.personal_memories_enabled,
               params.snapshot,
+              "template",
             ),
           },
         ],
@@ -309,6 +299,8 @@ export async function buildSampleDialogueContextItems(params: {
                 params.triggererName,
                 params.botName,
                 params.tomoriConfig.personal_memories_enabled,
+                undefined,
+                "template",
               ),
               params.uncensorInputOptions,
             ),
@@ -336,6 +328,8 @@ export async function buildSampleDialogueContextItems(params: {
               params.triggererName,
               params.botName,
               params.tomoriConfig.personal_memories_enabled,
+              undefined,
+              "template",
             ),
             params.uncensorInputOptions,
           ),

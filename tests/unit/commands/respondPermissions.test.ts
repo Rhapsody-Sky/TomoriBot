@@ -13,10 +13,12 @@ import { execute } from "@/commands/respond";
 import * as chat from "@/events/messageCreate/tomoriChat";
 import { invalidateWhitelistCache } from "@/utils/cache/channelWhitelistCache";
 import { invalidatePersonalSpotlightCache } from "@/utils/cache/personalSpotlightCache";
+import { invalidateAllPersonaUserBlockCacheForServer } from "@/utils/cache/personaUserBlockCache";
 import {
   cooldownRepository,
   llmModelRepo,
   personaRepository,
+  personaUserBlockRepository,
   userRepository,
   whitelistRepository,
 } from "@/utils/db/repositories";
@@ -34,6 +36,8 @@ beforeEach(() => {
   invalidateWhitelistCache(guildId);
   invalidateWhitelistCache("fake_user_id");
   invalidatePersonalSpotlightCache(persona.server_id);
+  invalidateAllPersonaUserBlockCacheForServer(persona.server_id);
+  spyOn(personaUserBlockRepository, "loadActiveBlocksForUser").mockResolvedValue([]);
   spyOn(personaRepository, "loadState").mockResolvedValue(persona);
   spyOn(personaRepository, "loadAllForServer").mockResolvedValue([persona]);
   spyOn(cooldownRepository, "checkMessageTriggerCooldownWithWhitelist").mockResolvedValue({
@@ -62,7 +66,12 @@ afterEach(() => {
   invalidatePersonalSpotlightCache(persona.server_id);
 });
 
-function invocation(voice: boolean, connect: boolean, error?: Error) {
+function invocation(
+  voice: boolean,
+  connect: boolean,
+  error?: Error,
+  me: object = { isCommunicationDisabled: () => false },
+) {
   const fetch = mock(async (): Promise<Collection<string, Message>> => {
     if (error) throw error;
     return new Collection();
@@ -78,7 +87,7 @@ function invocation(voice: boolean, connect: boolean, error?: Error) {
     channel,
     channelId,
     guildId,
-    guild: { id: guildId, members: { me: {} }, channels: { cache: new Map([[channelId, channel]]) } },
+    guild: { id: guildId, members: { me }, channels: { cache: new Map([[channelId, channel]]) } },
   });
   const editReply = fake.interaction.editReply;
   fake.interaction.editReply = async (...args) => {
@@ -140,6 +149,27 @@ describe("/respond history permissions", () => {
     const error = new Error("Network failure");
     const { interaction } = invocation(false, false, error);
     await expect(execute({} as Client, interaction, createUserRow(), "en-US")).rejects.toBe(error);
+  });
+});
+
+describe("/respond delivery blocks", () => {
+  it("tells the invoker the bot is timed out instead of starting a turn admission would drop", async () => {
+    const until = Date.now() + 3_600_000;
+    const { interaction, calls, fetch } = invocation(false, true, undefined, {
+      isCommunicationDisabled: () => true,
+      communicationDisabledUntilTimestamp: until,
+    });
+
+    await execute({} as Client, interaction, createUserRow(), "en-US");
+
+    expect(calls.map((call) => call.method)).not.toContain("deferReply");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(chat.tomoriChat).not.toHaveBeenCalled();
+    expect(description(calls)).toBe(
+      localizedCopy("en-US", "commands.shared.send_blocked.timed_out_description", {
+        time: `<t:${Math.floor(until / 1000)}:f>`,
+      }),
+    );
   });
 });
 
@@ -294,6 +324,38 @@ describe("/respond invocation options", () => {
       expect(description(calls)).toBe(localizedCopy("en-US", "commands.respond.invalid_persona_description"));
     }
     expect(chat.tomoriChat).not.toHaveBeenCalled();
+  });
+
+  it("explains a persona block privately instead of reporting success", async () => {
+    spyOn(personaRepository, "loadAllForServer").mockResolvedValue([persona, alter]);
+    const expiresAt = new Date(Date.now() + 3_600_000);
+    for (const [blockedPersona, strings] of [
+      [alter, { persona: String(alter.persona_id) }],
+      [persona, {}],
+    ] as const) {
+      invalidateAllPersonaUserBlockCacheForServer(persona.server_id);
+      spyOn(personaUserBlockRepository, "loadActiveBlocksForUser").mockResolvedValue([
+        {
+          server_id: persona.server_id,
+          persona_id: blockedPersona.persona_id as number,
+          user_disc_id: "fake_user_id",
+          block_type: "mute",
+          reason: "Spam",
+          expires_at: expiresAt,
+        },
+      ]);
+      const { interaction, calls } = responseInvocation(strings);
+      await execute(client, interaction, createUserRow(), "en-US");
+      expect(description(calls)).toBe(
+        localizedCopy("en-US", "commands.respond.persona_blocked_description", {
+          bot: blockedPersona.persona_nickname,
+          time: `<t:${Math.floor(expiresAt.getTime() / 1000)}:R>`,
+        }),
+      );
+      expect(calls.some((call) => call.method === "followUp")).toBe(false);
+    }
+    expect(chat.tomoriChat).not.toHaveBeenCalled();
+    expect(cooldownRepository.setMessageTriggerCooldownWithWhitelist).not.toHaveBeenCalled();
   });
 
   it("reports a missing reasoning model without triggering a turn", async () => {

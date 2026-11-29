@@ -1,18 +1,6 @@
 import { storedCredentialUsageContext } from "@/utils/security/apiKeyRetention";
 import { withProviderUsageContext } from "@/utils/provider/providerUsage";
 import { createProviderToolFailure } from "@/utils/provider/providerToolFailure";
-/**
- * NovelAI Image Generation Tool
- * Generates images using NovelAI's diffusion models with imageboard-style tag prompts.
- * Supports positioned multi-character generation for V4 models via `characters[]`.
- *
- * Inpainting mode (Phase 2):
- * When `media_id` + `edit_target` are provided, the tool enters inpaint mode:
- * 1. Extracts the image from the referenced Discord message
- * 2. Calls Gemini segmentation to identify the edit target region
- * 3. Generates a mask (white = redraw, black = preserve)
- * 4. Sends image + mask to NovelAI's infill endpoint with an inpainting model
- */
 
 import { AttachmentBuilder } from "discord.js";
 import { prepareGeneratedImage } from "@/utils/image/generatedImageMetadata";
@@ -64,21 +52,15 @@ import { resolveCredentialsWithMediaQuota } from "@/utils/quota/mediaQuotaGate";
 // can hurt generation reliability; enable again once the API is consistently healthy.
 const NAI_IMAGE_ENABLE_TAG_RESOLUTION =
   (process.env.NAI_IMAGE_ENABLE_TAG_RESOLUTION || "false").toLowerCase() === "true";
-// Inpainting strength: denoising level for the masked region (0.0-1.0).
-// 1.0 fully redraws the masked area from the prompt with no original pixel bleed-through.
-// Lower values preserve more of the original structure but cause color blending artifacts
-// when the edit changes colors (e.g. white hair → red hair at 0.7 produces grey).
+// 1.0 fully redraws the masked area because lower denoising values blend old and new colors (white to red turns grey).
 const NAI_INPAINT_STRENGTH = 1.0;
 const NAI_ENABLE_CHAR_REFERENCES = (process.env.NAI_ENABLE_CHAR_REFERENCES || "true").toLowerCase() === "true";
-// Intentionally disabled: profile-driven autofill can conflict with inline tags the
-// LLM picks from context. The LLM reads Physical Appearance tags from context and writes them
-// directly into `tags`, so no DB merge needed.  Re-enable only after conflict resolution
-// strategy is designed and validated.
+// Disabled because the LLM already reads Physical Appearance tags from context, so DB autofill would conflict with
+// inline tags.
 const NAI_ENABLE_PROFILE_CHARACTER_AUTOFILL = false;
 const NAI_ENABLE_PROFILE_CHARACTER_REMOVE_TAGS = false;
 const NAI_IMAGE_BASE_URL = "https://image.novelai.net";
 
-/** Pattern to detect Japanese characters for language selection in tag suggestion */
 const JAPANESE_CHAR_PATTERN = /[\u3000-\u9FFF\uF900-\uFAFF]/;
 const DISCORD_SNOWFLAKE_PATTERN = /^\d{17,20}$/;
 const POSITION_TO_COORD = {
@@ -128,10 +110,8 @@ export async function loadUserNaiProfileByDiscordId(
   };
 }
 
-/**
- * Reads a persona's tags and character reference from the assembled persona state, which resolves a preset
- * pointer's shared reference that `persona_imagegen_configs` does not store.
- */
+// Assembled persona state is required here because persona_imagegen_configs omits shared references resolved by
+// preset pointers.
 export async function loadPersonaNaiProfile(
   guildId: string | undefined,
   personaId: number,
@@ -167,9 +147,6 @@ function buildCharacterNoticeLines(locale: string, characters: GenerateImageNaiC
     .filter((line) => line.length > 0);
 }
 
-/**
- * Response shape from NovelAI's suggest-tags endpoint
- */
 interface SuggestTagsResponse {
   tags: Array<{
     tag: string;
@@ -178,61 +155,56 @@ interface SuggestTagsResponse {
   }>;
 }
 
-/**
- * Tool for generating images using NovelAI's diffusion models.
- * Uses imageboard-style tag prompts instead of natural language descriptions.
- */
 export class GenerateImageNaiTool extends BaseTool {
   name = "generate_image_nai";
   description =
-    "Generate an anime-styled AI image with NovelAI diffusion's uncensored models. Use this only when the user explicitly asks you to make, draw, generate, create, edit, or continue an image; do not call it for casual visual discussion. If the user asks you to make/draw/generate an image and this tool is available, call this tool instead of only describing the image. Put shared scene, background, composition, camera, lighting, atmosphere, and style tags in 'prompt'. Use 'characters' for visible people in the image, and describe each character fully in that character's 'tags'. When known users or personas have Physical Appearance context, copy the relevant comma-separated tags into the matching character tags.";
+    "Generate an anime-style image with NovelAI's uncensored models. Call for explicit requests to create, edit, or continue an image.";
   category = "utility" as const;
   requiresFeatureFlag = "image_gen";
-  requiresFollowUp = true; // Allow model to generate a text response after image is sent, preventing orphaned self-reply
+  // Prevents an orphaned self-reply by letting the model send a follow-up text message after the image.
+  requiresFollowUp = true;
 
   parameters: ToolParameterSchema = {
     type: "object",
     properties: {
       nsfw: {
         type: "boolean",
-        description: "Set true when the image requires a Discord spoiler, useful for NSFW images.",
+        description: "Send as a Discord spoiler.",
       },
       prompt: {
         type: "string",
         description:
-          "Imageboard-style tags for the shared scene: background, composition, camera, lighting, atmosphere, style, and quality, separated by commas (e.g. 'indoors, wooden chair, dutch angle'). When 'characters' is provided, keep this scene-level only; put each character's appearance, action, interaction, nudity/outfit state, and other per-character details in that character's 'tags'. For inpainting, describe what should replace the masked region.",
+          "Comma-separated imageboard scene tags such as 'indoors, wooden chair, dutch angle'. When using characters, put shared setting, composition, lighting, and style here. For inpaint, describe the replacement.",
       },
       artist: {
         type: "string",
-        description:
-          "Optional comma-separated artist names to emulate their art style (e.g. 'jjune, wanke'). Do not fill up if user did not explicitly mention a style.",
+        description: "Comma-separated artist names. Use only when the user requests a style.",
       },
       location: {
         type: "string",
-        description: "Optional comma-separated location/background setting tags (e.g. 'park, cherry blossoms').",
+        description: "Comma-separated location tags.",
       },
       orientation: {
         type: "string",
         description:
-          "Image orientation/aspect ratio. 'portrait' (832x1216), 'landscape' (1216x832), or 'square' (1024x1024). Default: portrait. Ignored in inpaint mode (uses source image dimensions).",
+          "Defaults to portrait (832x1216). Landscape is 1216x832 and square is 1024x1024. Inpaint uses the source dimensions.",
         enum: ["portrait", "landscape", "square"],
       },
       characters: {
         type: "array",
-        description:
-          "Visible characters in the image. Each array item is one character instance. In multi-character scenes, give every intended visible character its own entry and its own role tags. Always describe that character's full appearance plus what they are doing in that same entry's 'tags', especially exact name tag if it exists (eg. hataya misuzu, hatsune miku). If Physical Appearance tags for a known character are shown in conversation context, copy the relevant ones into 'tags'.",
+        description: "One entry per visible character, with distinct appearance, role, and position.",
         items: {
           type: "object",
           properties: {
             tags: {
               type: "string",
               description:
-                "Required. Imageboard-style tags for this character. Include the full appearance plus that character's role in the scene: hair, eyes, outfit or nude state, body traits, pose, action, expression, gaze, and interaction as needed, and then add [brackets] to strengthen tags to the model, and {braces} to weaken them if needed (eg. '1girl, {{chibi}}, black hair, ponytail, brown eyes, medium breasts, white shirt, black skirt, [[school uniform]], eating, hotdog, sitting'). In multi-character scenes, every visible character needs their own full tags. If Physical Appearance tags for a known character are shown in conversation context, copy them here to the correct corresponding character before adding scene-specific actions or expressions. For erotic scenes, omit relevant clothing tags and directly use explicit tags saying what's visible and what the act/position is (eg. 'nude, pussy, penis, sex') when that is the intended result.",
+                "Comma-separated imageboard tags for this character's full appearance, outfit, pose, and actions. Copy matching Physical Appearance tags and use the exact name tag if known. Use [brackets] to strengthen and {braces} to weaken tags. For erotic scenes, tag visible anatomy and actions directly.",
             },
             spoken_text: {
               type: "string",
               description:
-                "Optional exact dialogue rendered in the image (e.g. 'Hello there!'). Use only if the user requests visible speech. V4/V4.5 support English; V5 also supports Japanese and Chinese. This is placed in the base prompt's final Text: section automatically.",
+                "Exact dialogue, only if the user requests visible speech. V4/V4.5 support English. V5 also supports Japanese and Chinese.",
             },
             x: {
               type: "string",
@@ -248,43 +220,20 @@ export class GenerateImageNaiTool extends BaseTool {
           required: ["tags", "x", "y"],
         },
       },
-      /* Inpainting parameters temporarily disabled
-      media_id: {
-        type: "string",
-        description:
-          "Optional: The media reference ID (e.g., media_1) from the system hint for the message containing the image to edit. When provided with edit_target, enables inpainting mode. The first image found in the message (attachment, embed, sticker, or emoji) will be used as the source.",
-      },
-      edit_target: {
-        type: "string",
-        description:
-          "Optional: Natural language description of the region to edit (e.g. 'background', 'hair', 'cat'). Required when media_id is provided. Gemini AI will segment this region to create an inpainting mask.",
-      },
-      */
     },
     required: ["prompt"],
   };
 
-  /**
-   * NovelAI image generation is available for any provider that supports tools.
-   * When the active provider is not 'novelai', the tool requires a NovelAI opt API key
-   * (checked by the tool registry's post-filtering in getAvailableToolsWithMCP).
-   * @returns Always true, so actual availability is gated by opt key check in the registry
-   */
+  // Unconditional true is intentional because non-NovelAI providers can use an optional key enforced later by
+  // getAvailableToolsWithMCP.
   isAvailableFor(_provider: string): boolean {
     return true;
   }
 
-  /**
-   * Hide the tool unless a NovelAI image slot is configured for the active state.
-   */
   isAvailableForContext(_provider: string, context?: ToolContext): boolean {
     return (context?.tomoriState.config.nai_diffusion_model_id ?? null) !== null;
   }
 
-  /**
-   * Check if image generation is enabled in Tomori config
-   * @returns True if image generation feature flag is enabled
-   */
   protected isEnabled(context: ToolContext): boolean {
     return context.tomoriState.config.imagegen_enabled;
   }
@@ -328,12 +277,6 @@ export class GenerateImageNaiTool extends BaseTool {
     return message;
   }
 
-  /**
-   * Calls NovelAI's suggest-tags API to normalize a single tag.
-   * Automatically detects Japanese characters for language selection.
-   * @param tag - The raw tag to normalize
-   * @returns The best-matching normalized tag, or the original if suggestion fails
-   */
   private async suggestTag(tag: string, model: string, apiKey: string): Promise<string> {
     try {
       const lang = JAPANESE_CHAR_PATTERN.test(tag) ? "jp" : "en";
@@ -370,37 +313,18 @@ export class GenerateImageNaiTool extends BaseTool {
     }
   }
 
-  /**
-   * Normalizes all tags in the prompt by calling the suggest-tags API in parallel.
-   * Each tag is independently resolved; failures fall back to the original tag.
-   * @param tags - Array of raw tags to normalize
-   * @returns Array of normalized tags in the same order
-   */
   private async normalizeTags(tags: string[], model: string, apiKey: string): Promise<string[]> {
     const results = await Promise.allSettled(tags.map((tag) => this.suggestTag(tag, model, apiKey)));
 
     return results.map((result, index) => (result.status === "fulfilled" ? result.value : tags[index]));
   }
 
-  /**
-   * Checks whether the given model codename is a v4+ model that requires the v4_prompt format.
-   * V4 models use a structured caption object instead of a flat prompt string.
-   * @returns True if the model requires v4_prompt format
-   */
-  /**
-   * Derive the inpainting model codename from the base model.
-   * NovelAI inpainting models use a `-inpainting` suffix and are NOT stored
-   * in the `image_diffusion_models` table, so the codename is derived at runtime.
-   * @param baseCodename - Base model codename (e.g. "nai-diffusion-4-5-curated")
-   * @returns Inpainting model codename (e.g. "nai-diffusion-4-5-curated-inpainting")
-   */
+  // NovelAI inpainting models are omitted from image_diffusion_models, so the codename is derived at runtime using
+  // the "-inpainting" suffix.
   private getInpaintingModelCodename(baseCodename: string): string {
     return `${baseCodename}-inpainting`;
   }
 
-  /**
-   * @returns Decrypted Google API key, or null if unavailable
-   */
   private async resolveGoogleApiKey(context: ToolContext) {
     const savedGoogleConfig = await llmProviderRepo.loadSavedProviderConfig(context.tomoriState.server_id, "google");
     if (savedGoogleConfig?.api_key) {
@@ -684,19 +608,8 @@ export class GenerateImageNaiTool extends BaseTool {
     };
   }
 
-  /**
-   * Calls NovelAI's infill (inpainting) endpoint with a source image and mask.
-   *
-   * Flow:
-   * 1. Build infill request payload with inpainting model, image, and mask
-   * 2. Send POST request to NovelAI image generation endpoint
-   * 3. Extract the resulting PNG from the ZIP response
-   *
-   * @param prompt - Tag prompt describing what to draw in the masked region
-   * @param imageBase64 - Base64-encoded source image
-   * @param maskBase64 - Base64-encoded mask (white = redraw, black = preserve)
-   * @returns Buffer containing the inpainted PNG image data
-   */
+  // NovelAI's infill endpoint expects maskBase64 in white-on-black polarity: white pixels mark regions to redraw, and
+  // black pixels mark regions to preserve.
   private async generateInpaintImage(
     apiKey: string,
     model: string,
@@ -825,22 +738,6 @@ export class GenerateImageNaiTool extends BaseTool {
     return await extractPngFromZipResponse(response);
   }
 
-  /**
-   * Execute NovelAI image generation.
-   *
-   * Flow:
-   * 1. Validate parameters and feature flag
-   * 2. Check image quota
-   * 3. Get diffusion model and decrypt API key
-   * 4. Resolve base scene tags and optional positioned character identities
-   * 5. Resolve prompt tags via suggest-tags API (optional; disabled by default)
-   * 6. Generate image via NAI API
-   * 7. Send image to Discord channel
-   * 8. Increment quota and return success
-   *
-   * @param args - Tool arguments (prompt, orientation, characters, inpaint params)
-   * @returns Tool result with success/error status
-   */
   async execute(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
     const startedAtMs = Date.now();
 
@@ -886,11 +783,11 @@ export class GenerateImageNaiTool extends BaseTool {
       };
     }
 
-    // Default to allowed; overwritten below for server-credential users
     let quotaCheck: ImageQuotaClaim = { allowed: true, reservation: null };
     let failureScope: "server" | "personal" | undefined;
     let quotaReservation: QuotaReservation | null = null;
-    let quotaDelivered = false;
+    let providerRequested = false;
+    let quotaSpent = false;
 
     try {
       const { credentials: creds, quotaCheck: serverQuotaCheck } = await resolveCredentialsWithMediaQuota(
@@ -953,7 +850,6 @@ export class GenerateImageNaiTool extends BaseTool {
           getResolvedCapabilityModelId(creds, "image-nai") ?? context.tomoriState.config.nai_diffusion_model_id,
       };
 
-      // Resolve the dedicated NovelAI diffusion model slot.
       const resolvedModel = await resolveNaiDiffusionModel(resolvedConfig);
       if (!resolvedModel) {
         return {
@@ -1019,9 +915,7 @@ export class GenerateImageNaiTool extends BaseTool {
         "GenerateImageNaiTool",
       );
 
-      // Build base scene tag list, so server style tags are trusted and should
-      //    bypass suggest-tags normalization. Character tags are handled separately
-      //    through v4_prompt.caption.char_captions when characters[] is provided.
+      // Server style tags are trusted, so they bypass suggest-tags normalization.
       const effectiveImageParams = resolveNaiImageParams(context.tomoriState.config);
       const styleTags = context.tomoriState.config.image_default_positive_tags ?? [];
       const configuredNegativeTags = context.tomoriState.config.image_default_negative_tags ?? [];
@@ -1041,7 +935,6 @@ export class GenerateImageNaiTool extends BaseTool {
         .filter((t) => t.length > 0);
       const trustedTags = [...styleTags];
 
-      // Resolve only the model-provided tags via suggest-tags API when enabled
       const resolvedModelTags = NAI_IMAGE_ENABLE_TAG_RESOLUTION
         ? await withProviderUsageContext(creds.usageContext, () =>
             this.normalizeTags(modelTags, baseModelCodename, apiKey),
@@ -1052,7 +945,6 @@ export class GenerateImageNaiTool extends BaseTool {
         log.info("[NAI] Tag resolution via suggest-tags is disabled; using raw model-provided tags");
       }
 
-      // Prepend artist:/location: prefixed tags when provided (trusted, skip normalization)
       const specialPrefixTags: string[] = [];
       if (artistRaw) {
         for (const name of artistRaw
@@ -1071,11 +963,9 @@ export class GenerateImageNaiTool extends BaseTool {
         }
       }
 
-      // Combine: trusted tags first (as-is), then resolved/raw model tags
       const normalizedTags = [...specialPrefixTags, ...trustedTags, ...resolvedModelTags];
 
-      // Build spoken text section for the base prompt when characters have dialogue.
-      // Spoken lines use a final Text: block, with English-only tagging on V4/V4.5.
+      // NovelAI renders spoken lines via a final Text: block and always treats V4/V4.5 speech as English text.
       const spokenEntries: { index: number; text: string }[] = [];
       for (let i = 0; i < characters.length; i++) {
         const raw = characters[i].spoken_text;
@@ -1174,7 +1064,6 @@ export class GenerateImageNaiTool extends BaseTool {
           `[NAI] Segmentation complete: ${segResult.segmentCount} segment(s) found [${segResult.labels.join(", ")}]`,
         );
 
-        // If debug mode is enabled, DM the invoking user the mask and bbox overlay
         if ((segResult.debugMaskBuffer || segResult.debugOverlayBuffer) && context.userId) {
           try {
             const debugUser = await context.client.users.fetch(context.userId);
@@ -1209,6 +1098,8 @@ export class GenerateImageNaiTool extends BaseTool {
 
         const inpaintModel = generationSource.model;
 
+        context.abortSignal?.throwIfAborted();
+        providerRequested = true;
         imageBuffer = await withProviderUsageContext(creds.usageContext, () =>
           this.generateInpaintImage(
             apiKey,
@@ -1226,6 +1117,8 @@ export class GenerateImageNaiTool extends BaseTool {
 
         log.success(`[NAI] Inpainting complete with model "${inpaintModel}"`);
       } else {
+        context.abortSignal?.throwIfAborted();
+        providerRequested = true;
         imageBuffer = await withProviderUsageContext(creds.usageContext, () =>
           generateNovelAiImage({
             apiKey,
@@ -1239,9 +1132,10 @@ export class GenerateImageNaiTool extends BaseTool {
           }),
         );
       }
+      quotaSpent = true;
 
       // /kill stops awaiting this tool but cannot stop it (the inpaint path takes no signal), so
-      // posting now would deliver and charge for a reply the user killed.
+      // posting now would deliver a reply the user killed.
       if (context.abortSignal?.aborted) {
         return { success: false, error: "NAI image generation was cancelled." };
       }
@@ -1269,7 +1163,6 @@ export class GenerateImageNaiTool extends BaseTool {
 
       log.success(`Successfully ${isInpaintMode ? "inpainted" : "generated"} and sent NAI image to Discord`);
 
-      quotaDelivered = true;
       // Record canonical generation telemetry for all providers; quotas enforce limits only.
       if (context.internalUserId) {
         statRepository.recordStat({
@@ -1302,8 +1195,7 @@ export class GenerateImageNaiTool extends BaseTool {
         success: true,
         message: successMessage,
         data: generationSource,
-        // imageMetadata intentionally omitted, so Discord CDN URLs are protected
-        // End the LLM turn immediately when this tool is the target of a hidden agent turn
+        // Omit imageMetadata because external model servers cannot fetch protected Discord CDN URLs.
         endTurn: context.streamContext?.endTurnAfterTools?.includes(this.name) ?? false,
       };
     } catch (error) {
@@ -1316,6 +1208,7 @@ export class GenerateImageNaiTool extends BaseTool {
       }
       if (error instanceof DiscordDeliveryError) return mediaDeliveryFailure(context, error.outcome);
       if (context.abortSignal?.aborted) {
+        quotaSpent ||= providerRequested;
         return { success: false, error: "NAI image generation was cancelled." };
       }
       const errorKind = classifyNaiImageError(error);
@@ -1350,7 +1243,7 @@ export class GenerateImageNaiTool extends BaseTool {
                 : undefined,
       });
     } finally {
-      if (quotaReservation && !quotaDelivered) {
+      if (quotaReservation && !quotaSpent) {
         await releaseImageQuota(context.tomoriState.server_id, userDiscId, quotaReservation);
       }
     }

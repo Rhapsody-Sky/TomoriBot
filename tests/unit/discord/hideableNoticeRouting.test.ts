@@ -12,7 +12,7 @@ import {
 } from "discord.js";
 import { NOTICE_CONFIG_HINT_KEY, type NoticeVerbosity, type ToolNoticeKey } from "@/constants/toolNotices";
 import type { ToolContext } from "@/types/tool/interfaces";
-import { UpdateLongTermMemoryTool } from "@/tools/functionCalls/updateLongTermMemoryTool";
+import { ManageLongTermMemoryTool } from "@/tools/functionCalls/manageLongTermMemoryTool";
 import { UpdateUserInfoTool } from "@/tools/functionCalls/updateUserInfoTool";
 import { sendUserBlockedNotice } from "@/tools/functionCalls/userBlockToolShared";
 import { serverMemoryRepository, userNamingRepository, userRepository } from "@/utils/db/repositories";
@@ -37,7 +37,6 @@ beforeAll(async () => initializeLocalizer());
 
 const SOURCE_URL = "https://discord.com/channels/1/200/300";
 
-/** A guild channel every member can read unless `restricted` denies `@everyone` the channel. */
 function fakeChannel(id: string, options: { dm?: boolean; parentId?: string; restricted?: boolean } = {}) {
   const sent: string[] = [];
   const delivered: string[] = [];
@@ -121,7 +120,6 @@ const memoryNotice = {
 
 const BLOCK_TITLE_VARS = { persona_name: "Mirri", user_name: "Bau", duration_hours: 72 };
 
-/** Delivers the block confirmation the `block_user` tool posts after saving a row. */
 function sendBlockNotice(context: ToolContext): Promise<void> {
   return sendUserBlockedNotice({
     context,
@@ -190,8 +188,13 @@ describe("hideable tool notices", () => {
     spyOn(minimalNoticeRefRepository, "record").mockResolvedValue(true);
     spyOn(minimalNoticeRefRepository, "pruneOlderThanDays").mockResolvedValue(0);
 
-    const result = await new UpdateLongTermMemoryTool().execute(
-      { memory_id: memory.server_memory_id, memory_content: operation === "update" ? content : "" },
+    const result = await new ManageLongTermMemoryTool().execute(
+      {
+        action: operation,
+        memory_scope: "server_wide",
+        memory_id: memory.server_memory_id,
+        memory_content: operation === "update" ? content : null,
+      },
       context,
     );
 

@@ -1,4 +1,9 @@
-import { ApplicationCommandOptionType, PermissionsBitField, type ApplicationCommandData } from "discord.js";
+import {
+  ApplicationCommandOptionType,
+  PermissionsBitField,
+  type ApplicationCommandData,
+  type GuildMember,
+} from "discord.js";
 import { ToolRegistry, type ToolStateForContext } from "@/tools/toolRegistry";
 import type { Tool } from "@/types/tool/interfaces";
 import { BaseTool, type ToolContext, type ToolParameterSchema, type ToolResult } from "@/types/tool/interfaces";
@@ -6,6 +11,7 @@ import { loadCommandData } from "@/utils/discord/commandLoader";
 import { log } from "@/utils/misc/logger";
 import { getLlmDisplayName } from "@/utils/provider/modelDisplay";
 import { getProviderDisplayName } from "@/utils/provider/providerInfoRegistry";
+import { getAvailableToolSelectors } from "@/utils/tools/toolActions";
 
 interface ToolSnapshot {
   builtInTools: Tool[];
@@ -17,6 +23,14 @@ interface CommandOptionShape {
   name?: string;
   description?: string;
   options?: CommandOptionShape[];
+}
+
+async function resolveRequestingMember(context: ToolContext): Promise<GuildMember | null> {
+  // A borrowed turn has no human requester, so its anchor author (often a manager or the bot) grants nothing.
+  if (context.borrowsTriggerMessage || !context.userId || !context.guildId) return null;
+  if (context.message?.member?.id === context.userId) return context.message.member;
+  const guild = await context.client.guilds.fetch(context.guildId).catch(() => null);
+  return guild ? await guild.members.fetch(context.userId).catch(() => null) : null;
 }
 
 function buildToolAssemblyState(context: ToolContext): ToolStateForContext {
@@ -65,7 +79,10 @@ function buildToolAssemblyState(context: ToolContext): ToolStateForContext {
 }
 
 async function loadToolSnapshot(context: ToolContext): Promise<ToolSnapshot> {
-  const liveBuiltInTools = ToolRegistry.getAvailableTools(context.provider, context);
+  const liveBuiltInTools = ToolRegistry.getAvailableTools(context.provider, {
+    ...context,
+    streamContext: context.streamContext && { ...context.streamContext, deliberateToolAllowedNames: undefined },
+  });
   const assembled = await ToolRegistry.getAvailableToolsWithMCP(context.provider, buildToolAssemblyState(context));
   const assembledBuiltInNames = new Set(assembled.builtInTools.map((tool) => tool.name));
 
@@ -104,7 +121,7 @@ function getCommandOptions(command: ApplicationCommandData): CommandOptionShape[
   return command.options.filter(isCommandOptionShape);
 }
 
-/** Formats the same registration payload sent to Discord, so discovery cannot drift from runtime commands. */
+// Capability discovery formats the Discord registration payload directly, so it cannot drift from runtime commands.
 export function formatCommandCapabilities(registrationData: ApplicationCommandData[]): {
   markdown: string;
   totalCommands: number;
@@ -168,7 +185,7 @@ export function formatCommandCapabilities(registrationData: ApplicationCommandDa
 export class ReviewCapabilitiesTool extends BaseTool {
   name = "review_capabilities";
   description =
-    "Check your current model, runtime capabilities, available tools, settings, or registered Discord slash commands instead of guessing. Use chat for user-safe conversational capabilities, commands for the authoritative command catalog, and settings for detailed configuration. Operational settings are redacted unless the requesting member can manage the server.";
+    "Look up the current model, tools, runtime settings, or registered slash commands. Detailed operational settings require Manage Server.";
   category = "utility" as const;
 
   parameters: ToolParameterSchema = {
@@ -177,7 +194,7 @@ export class ReviewCapabilitiesTool extends BaseTool {
       capability_type: {
         type: "string",
         description:
-          "Use 'chat' for current conversational abilities and tools, 'commands' for registered slash commands, or 'settings' for runtime feature configuration and disabled reasons.",
+          "Use chat for user-safe capabilities, commands for the registered catalog, or settings for feature status and disabled reasons.",
         enum: ["chat", "commands", "settings"],
       },
     },
@@ -227,6 +244,7 @@ export class ReviewCapabilitiesTool extends BaseTool {
     const snapshot = await loadToolSnapshot(context);
     const displayModelName = getLlmDisplayName(llm, config.custom_model_name);
     const builtInNames = new Set(snapshot.builtInTools.map((tool) => tool.name));
+    const availableSelectors = new Set(snapshot.builtInTools.flatMap(getAvailableToolSelectors));
     const content: string[] = [
       "# Your Current Chat Capabilities",
       "",
@@ -267,7 +285,7 @@ export class ReviewCapabilitiesTool extends BaseTool {
       "",
       "## Memory and Knowledge",
       "",
-      `- **Long-term memory writing**: ${builtInNames.has("create_long_term_memory") || builtInNames.has("update_long_term_memory") ? "available" : "unavailable"}`,
+      `- **Long-term memory writing**: ${builtInNames.has("manage_long_term_memory") ? "available" : "unavailable"}`,
       `- **Short-term memory**: ${config.short_term_memory_enabled ? "enabled" : "disabled"}`,
       `- **Personal memories**: ${config.personal_memories_enabled ? "enabled" : "disabled"}`,
       `- **User info updates**: ${config.user_info_updates_enabled ? "enabled" : "disabled"}`,
@@ -278,7 +296,7 @@ export class ReviewCapabilitiesTool extends BaseTool {
       `- **Image generation**: ${builtInNames.has("generate_image") || builtInNames.has("generate_image_nai") ? "available" : "unavailable"}`,
       `- **Video generation**: ${builtInNames.has("generate_video") ? "available" : "unavailable"}`,
       `- **Voice messages**: ${builtInNames.has("generate_voice_message") ? "available" : "unavailable"}`,
-      `- **Message management**: ${builtInNames.has("manage_message") ? "available" : "unavailable"}`,
+      `- **Message management**: ${availableSelectors.has("manage_message") ? "available" : "unavailable"}`,
       `- **Thread creation**: ${builtInNames.has("create_thread") ? "available" : "unavailable"}`,
       `- **Danbooru tag lookup**: ${builtInNames.has("danbooru_search_tags") ? "available" : "unavailable"}`,
       "",
@@ -306,7 +324,7 @@ export class ReviewCapabilitiesTool extends BaseTool {
     const { config, llm } = context.tomoriState;
     const snapshot = await loadToolSnapshot(context);
     const canViewOperationalDetails =
-      context.message?.member?.permissions.has(PermissionsBitField.Flags.ManageGuild) ?? false;
+      (await resolveRequestingMember(context))?.permissions.has(PermissionsBitField.Flags.ManageGuild) ?? false;
     const displayModelName = getLlmDisplayName(llm, config.custom_model_name);
     const disabledFeatures = [
       ["web search", config.web_search_enabled],

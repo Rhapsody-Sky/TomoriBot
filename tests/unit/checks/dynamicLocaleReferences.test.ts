@@ -15,6 +15,8 @@ describe("unused locale-key audit", () => {
       "tools.intent_packs.deliberate.image",
       "general.duration.now",
       "general.text_preview.truncated_footer",
+      "general.dashboard.interface_tool_regex_match",
+      "general.dashboard.tool_regex_invalid",
       "commands.legal.license-only.description",
       "genai.novelai.400_trial_message",
       "genai.google.400_billing_default_message",

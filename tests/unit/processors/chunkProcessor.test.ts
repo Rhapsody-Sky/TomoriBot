@@ -1,10 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { chunkMessage, createSentenceSplitRegex, maskInlineCodeAndUrls } from "@/utils/text/processors/chunkProcessor";
 
-// The regex is a negative-lookbehind split: it matches sentence-ending periods
-// that do NOT follow abbreviations, numbers, or acronyms. Tests verify both
-// the "splits here" and "does NOT split here" cases, which are equally load-bearing.
-
 describe("createSentenceSplitRegex", () => {
   let regex: RegExp;
 
@@ -88,10 +84,8 @@ describe("createSentenceSplitRegex", () => {
   });
 
   describe("acronym trailing-period behavior (known limitation)", () => {
-    // The lookbehind guards mid-sequence dots (e.g. the dot between U and S in U.S.)
-    // but the character immediately before the *final* trailing period is always a letter,
-    // not a dot so the acronym guard does not fire on the trailing dot.
-    // "U.S. is large" → the period after S IS matched and consumed by the split.
+    // The lookbehind only checks one character before the dot, so an acronym's final letter-preceded period still
+    // splits.
     it("splits trailing period of 'U.S.' (lookbehind does not cover the final dot)", () => {
       regex = getRegex();
       const text = "The U.S. is large";
@@ -158,13 +152,77 @@ describe("chunkMessage hard breaks", () => {
       expect(chunk).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
     }
   });
+
+  it("splits a paragraph longer than the limit in paragraph mode", () => {
+    const text = "word ".repeat(520).trim();
+    const chunks = chunkMessage(text, "paragraphs", 1950);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.filter((chunk) => chunk.length > 2000)).toEqual([]);
+    expect(chunks.join("")).toBe(text);
+  });
+
+  it("splits an overlong code line into non-empty fenced messages that fit Discord", () => {
+    const line = "x".repeat(2500);
+    const chunks = chunkMessage(`\`\`\`js\n${line}\n\`\`\``, "lines", 1950);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(2000);
+      expect(chunk).toMatch(/^```js\n[^`]+```$/);
+    }
+    expect(
+      chunks
+        .map((chunk) => chunk.slice("```js\n".length, -3))
+        .join("")
+        .replaceAll("\n", ""),
+    ).toBe(line);
+  });
+
+  it("keeps a fenced word run with no newline as code instead of dropping it", () => {
+    const run = "a".repeat(2000);
+    const chunks = chunkMessage(`Here it is:\n\`\`\`${run}\`\`\`\nThanks`, "lines", 1950);
+    expect(chunks.filter((chunk) => chunk.length > 2000)).toEqual([]);
+    const code = chunks.filter((chunk) => chunk.startsWith("```"));
+    expect(code.map((chunk) => chunk.slice("```\n".length, -3)).join("")).toBe(run);
+  });
+
+  it("keeps blank lines inside a code block it splits", () => {
+    const content = `${"x".repeat(1000)}${"\n".repeat(101)}${"y".repeat(1000)}\n`;
+    const chunks = chunkMessage(`\`\`\`\n${content}\`\`\``, "lines", 1950);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.map((chunk) => chunk.slice("```\n".length, -3)).join("\n")).toBe(content);
+  });
+
+  it("moves a fence label too long to leave room for code into the code", () => {
+    const label = "a".repeat(1000);
+    const body = "b".repeat(1500);
+    const chunks = chunkMessage(`\`\`\`${label}\n${body}\`\`\``, "lines", 1950);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(2000);
+      expect(chunk.startsWith("```\n")).toBe(true);
+    }
+    expect(chunks.map((chunk) => chunk.slice("```\n".length, -3)).join("\n")).toBe(`${label}\n${body}`);
+  });
+});
+
+describe("chunkMessage message order", () => {
+  const modes = ["lines", "paragraphs", "sentences"] as const;
+
+  it("sends a short code block between the text around it", () => {
+    for (const mode of modes) {
+      expect(chunkMessage("intro\n```js\nx\n```\noutro", mode, 1950)).toEqual(["intro", "```js\nx\n```", "outro"]);
+    }
+  });
+
+  it("keeps a mid-line URL inside its line", () => {
+    for (const mode of modes) {
+      expect(chunkMessage("see https://example.com/a now", mode, 1950)).toEqual(["see https://example.com/a now"]);
+    }
+  });
 });
 
 describe("chunkMessage HEAVY protected spans", () => {
-  // The semantic-block pass merges protected spans into plain text blocks so surrounding prose
-  // stays in one message. The HEAVY branch used to re-split that block at every newline and
-  // sentence period, which cut spans in half and left each message with one half of the pair as
-  // literal syntax.
+  // Protected spans merge into plain text blocks so surrounding prose stays together, meaning HEAVY mode must not
+  // re-split inside them.
   it("keeps a span with an internal newline in one message", () => {
     const text = "*...but if you're asking the answer's more than zero\ndon't make me say a number.*";
 
@@ -218,11 +276,6 @@ describe("chunkMessage HEAVY protected spans", () => {
     expect(chunkMessage("*a. b\nc. d*", "lines")).toEqual(["*a. b\nc. d*"]);
   });
 
-  /**
-   * The span finders pair any two markers, so every one of these arrives as an emphasis candidate.
-   * Protecting them would suppress the paragraph and sentence splits the degree exists to make,
-   * which is why a candidate has to clear the flanking rules before it is held whole.
-   */
   it("ignores markers that are not emphasis delimiters", () => {
     expect(chunkMessage("* first item\n* second item\n* third item\n* fourth item", "sentences")).toEqual([
       "* first item",
@@ -284,7 +337,6 @@ describe("chunkMessage HEAVY protected spans", () => {
     // The rejected face opener is skipped, so the real aside after it is still protected: without
     // that protection the "sure." period would split this into two messages.
     expect(chunkMessage("hmm :( (really. sure.) ok", "sentences")).toEqual(["hmm :( (really. sure.) ok"]);
-    // A real aside keeps its protection, including the one whose closer follows a colon.
     expect(chunkMessage("sure (ok. fine) whatever", "sentences")).toEqual(["sure (ok. fine) whatever"]);
     expect(chunkMessage("(see note: it. is fine) ok", "sentences")).toEqual(["(see note: it. is fine) ok"]);
   });

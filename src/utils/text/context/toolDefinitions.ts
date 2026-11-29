@@ -6,35 +6,23 @@ import { log } from "@/utils/misc/logger";
 import { shouldInjectVerbatimToolCallingNudge } from "@/utils/tools/verbatimToolCalling";
 import { ContextItemTag, type StructuredContextItem } from "@/types/misc/context";
 import type { TomoriState } from "@/types/db/schema";
+import { getMcpToolSchemaFraction } from "@/utils/text/tokenEstimate";
+import { applyDeliberateToolAllowlist } from "@/utils/tools/deliberateToolMode";
+import type { StreamingContext } from "@/types/tool/interfaces";
 
-/**
- * Header text placed above the serialized tool schemas. Kept terse because the
- * accompanying verbatim nudge (injected near the dialogue tail) already carries
- * the full calling-format instructions; this block only supplies the schemas.
- */
+// Kept terse without full calling-format instructions because the accompanying verbatim nudge near the dialogue tail
+// already provides them.
 const VERBATIM_TOOL_DEFINITIONS_HEADER =
   'The following tools are available to you in verbatim tool-calling mode. These are the only callable tools, shown with their exact JSON parameter schemas. To use one, output a single verbatim tool call as described in your tool-calling instructions, for example: `tool_name({"arg":"value"})`.';
 
-/**
- * Builds the OpenAI-compatible tool-schema JSON for the active state, mirroring
- * how `CustomProvider.getTools` assembles `config.tools` at request time.
- *
- * Mirrors the recipe used by `/tool prompt snapshot` (`fetchProviderTools`):
- *   1. Assemble the minimal {@link ToolStateForContext} from the live persona state.
- *   2. Ask the registry which built-in tools + MCP functions pass feature-flag gates.
- *   3. Route both through the OpenAI-compatible adapter to get full native schemas
- *      (built-in + global MCP + guild MCP), exactly matching what the model is sent.
- *
- * @param tomoriState - Active persona/server state used for tool availability gating.
- * @returns Provider-native tool JSON array, or an empty array when none apply.
- */
 async function buildVerbatimToolDefinitionsJson(
   tomoriState: TomoriState,
   contextItems: StructuredContextItem[],
   isUserImpersonation: boolean,
-  userId?: number,
-): Promise<Array<Record<string, unknown>>> {
-  // Build the minimal availability state (mirrors every <Provider>.getTools block).
+  userId: number | undefined,
+  streamContext: StreamingContext | undefined,
+  deliberateToolAllowedNames: string[] | null | undefined,
+): Promise<{ tools: Record<string, unknown>[]; mcpFunctionNames: string[] }> {
   const provider = tomoriState.llm.llm_provider;
   const toolStateForContext: ToolStateForContext = {
     server_id: tomoriState.server_id.toString(),
@@ -78,44 +66,49 @@ async function buildVerbatimToolDefinitionsJson(
     },
   };
 
-  // Feature-flag-gated built-in tools + allowed MCP function names.
-  const { builtInTools, mcpFunctionNames } = await getAvailableToolsWithMCP(provider, toolStateForContext);
-
-  // Serialize to full native schemas (built-in + global/guild MCP) via the
-  //    OpenAI-compatible adapter: the same shape that lands in `config.tools`.
-  const adapter = new OpenAICompatibleToolAdapter(provider);
-  return adapter.getAllToolsInProviderFormat(
-    applyStreamContextAvailability({
+  const { builtInTools, mcpFunctionNames, mcpToolFamilies } = await getAvailableToolsWithMCP(
+    provider,
+    toolStateForContext,
+  );
+  const allowed = applyDeliberateToolAllowlist({
+    providerLabel: provider,
+    builtInTools: applyStreamContextAvailability({
       providerLabel: provider,
       provider,
       builtInTools,
       tomoriState,
       streamContext: {
         disableYouTubeProcessing: false,
+        ...streamContext,
+        deliberateToolAllowedNames: deliberateToolAllowedNames ?? undefined,
         personaSprites: getToolSpriteRoster(contextItems, tomoriState.persona_id),
         deliveryMode: isUserImpersonation ? "user_impersonation" : "persona",
       },
     }),
-    tomoriState.server_id,
     mcpFunctionNames,
+    mcpToolFamilies,
+    allowedToolNames: deliberateToolAllowedNames,
+  });
+
+  // Uses OpenAI-compatible schemas for all providers because verbatim mode expects uniform JSON parameter definitions.
+  const adapter = new OpenAICompatibleToolAdapter(provider);
+  const tools = await adapter.getAllToolsInProviderFormat(
+    allowed.builtInTools,
+    tomoriState.server_id,
+    allowed.mcpFunctionNames,
   );
+  return { tools, mcpFunctionNames: allowed.mcpFunctionNames };
 }
 
-/**
- * Only emitted when the active model opted into verbatim tool calling and is
- * tool-capable (gated identically to the verbatim nudge so the schema dump and
- * the behavioral nudge are always switched on together). When enabled, the
- * resolved tool set is serialized to JSON and embedded in-band so endpoints that
- * ignore the native `tools` field still expose the schemas to the model.
- *
- * @param params.tomoriState - Active persona/server state, or null when unavailable.
- * @returns A structured context item, or null when the flag is off / no tools apply.
- */
+// Tool schemas are serialized in-band under the verbatim-nudge gate so endpoints that ignore the native tools field
+// still receive them with the nudge.
 export async function buildVerbatimToolDefinitionsContextItem(params: {
   tomoriState: TomoriState | null | undefined;
   userId?: number;
   contextItems: StructuredContextItem[];
   isUserImpersonation: boolean;
+  streamContext?: StreamingContext;
+  deliberateToolAllowedNames?: readonly string[] | null;
 }): Promise<StructuredContextItem | null> {
   try {
     const { tomoriState } = params;
@@ -123,11 +116,13 @@ export async function buildVerbatimToolDefinitionsContextItem(params: {
       return null;
     }
 
-    const tools = await buildVerbatimToolDefinitionsJson(
+    const { tools, mcpFunctionNames } = await buildVerbatimToolDefinitionsJson(
       tomoriState,
       params.contextItems,
       params.isUserImpersonation,
       params.userId,
+      params.streamContext,
+      params.deliberateToolAllowedNames ? [...params.deliberateToolAllowedNames] : params.deliberateToolAllowedNames,
     );
     if (tools.length === 0) {
       return null;
@@ -140,6 +135,7 @@ export async function buildVerbatimToolDefinitionsContextItem(params: {
       role: "user",
       parts: [{ type: "text", text }],
       metadataTag: ContextItemTag.KNOWLEDGE_VERBATIM_TOOL_DEFINITIONS,
+      mcpToolSchemaFraction: getMcpToolSchemaFraction(tools, mcpFunctionNames, 2),
     };
   } catch (error) {
     log.warn("Failed to add verbatim tool definitions context", error);

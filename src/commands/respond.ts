@@ -14,6 +14,7 @@ import { tomoriChat } from "@/events/messageCreate/tomoriChat";
 import { llmModelRepo, personaRepository } from "@/utils/db/repositories";
 import { getCachedWhitelistStatus } from "@/utils/cache/channelWhitelistCache";
 import { getCachedPersonalSpotlightStatus } from "@/utils/cache/personalSpotlightCache";
+import { getCachedActiveBlocksForUser } from "@/utils/cache/personaUserBlockCache";
 import { normalizeMessageFetchLimit } from "@/utils/discord/messageFetchLimit";
 import { resolveFallbackPersona } from "@/utils/discord/personaTurnDetectionResolver";
 import { filterPersonasForTrigger } from "@/utils/persona/personaAccess";
@@ -21,6 +22,7 @@ import { resolveSelectedPersona } from "@/utils/persona/personaOptionValue";
 import { CooldownType } from "@/types/db/schema";
 import { cooldownRepository } from "@/utils/db/repositories/CooldownRepository";
 import { isNoticeEmbedVisible } from "@/utils/discord/toolProgressNotice";
+import { botSendBlockNotice, resolveBotSendBlock } from "@/utils/discord/botSendBlock";
 
 const RESPOND_PROMPT_MAX_LENGTH = 2000;
 
@@ -64,7 +66,6 @@ export async function execute(
   userData: UserRow,
   locale: string,
 ): Promise<void> {
-  // Ensure command is run in a guild text channel - let helper functions manage interaction state
   if (!interaction.channel || !("messages" in interaction.channel)) {
     await replyInfoEmbed(interaction, locale, {
       titleKey: "general.errors.guild_only_title",
@@ -88,7 +89,6 @@ export async function execute(
       return;
     }
 
-    // Get the guild channel (we know it exists from check above, but need type narrowing)
     const guildChannel = interaction.guild.channels.cache.get(interaction.channel.id) ?? interaction.channel;
 
     if (!("permissionsFor" in guildChannel)) {
@@ -115,6 +115,16 @@ export async function execute(
       });
       return;
     }
+
+    const sendBlock = resolveBotSendBlock(guildChannel, botMember);
+    if (sendBlock) {
+      await replyInfoEmbed(interaction, locale, {
+        ...botSendBlockNotice(sendBlock),
+        color: ColorCode.WARN,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral | MessageFlags.SuppressNotifications });
@@ -131,11 +141,9 @@ export async function execute(
 
   const invokingMember = interaction.member as import("discord.js").GuildMember | null;
 
-  // Check cooldown (shares cooldown pool with message triggers)
   const cooldownType = tomoriState.config.cooldown_type ?? CooldownType.OFF;
   const cooldownLength = tomoriState.config.cooldown_length ?? 5;
 
-  // Uses whitelist-aware version to respect per-channel cooldown overrides
   const cooldownResult = await cooldownRepository.checkMessageTriggerCooldownWithWhitelist(
     serverDiscId,
     interaction.user.id,
@@ -265,6 +273,23 @@ export async function execute(
     return;
   }
 
+  // Persona blocks only gate guild triggers, and chat admission drops a blocked turn without telling the invoker.
+  if (!isDMChannel) {
+    const activeBlocks = await getCachedActiveBlocksForUser(tomoriState.server_id, interaction.user.id);
+    const personaBlock = activeBlocks.find((block) => block.persona_id === selectedPersona.persona_id);
+    if (personaBlock) {
+      const blockVars = { bot: selectedPersona.persona_nickname };
+      await replyInfoEmbed(interaction, locale, {
+        titleKey: "commands.respond.persona_blocked_title",
+        titleVars: blockVars,
+        descriptionKey: "commands.respond.persona_blocked_description",
+        descriptionVars: { ...blockVars, time: `<t:${Math.floor(personaBlock.expires_at.getTime() / 1000)}:R>` },
+        color: ColorCode.WARN,
+      });
+      return;
+    }
+  }
+
   const hideEmbed = !isNoticeEmbedVisible(tomoriState.config, "respond_embed");
   const manualPrompt = interaction.options.getString("prompt")?.trim() || undefined;
   const manualPrefill = interaction.options.getString("prefill")?.trim() || undefined;
@@ -321,9 +346,8 @@ export async function execute(
       });
     }
 
-    // tomoriChat injects its "[Continue your last message]" prompt when a manual
-    // trigger's tail message is the bot's own, so replaying the latest message keeps
-    // /respond on that path instead of a plain chat turn.
+    // Replays the latest message rather than synthesizing one so tomoriChat treats a bot-authored tail as a
+    // continuation trigger.
     const passportMessage = latestMessage;
 
     log.info(
@@ -352,8 +376,6 @@ export async function execute(
       },
     });
 
-    // Set cooldown after successful response (shares cooldown pool with message triggers)
-    // Uses whitelist-aware version to respect per-channel cooldown overrides
     await cooldownRepository.setMessageTriggerCooldownWithWhitelist(
       serverDiscId,
       interaction.user.id,

@@ -2,18 +2,13 @@ import type { TomoriState } from "@/types/db/schema";
 import type { ToolContext } from "@/types/tool/interfaces";
 import type { SendableChannel } from "@/utils/discord/resolveSendableChannel";
 import {
+  type PersonaPostAppearance,
   type PersonaPostContext,
   type PersonaPostOutcome,
   type PersonaPostPayload,
   sendPersonaPost,
 } from "@/utils/discord/webhook/personaPost";
 
-/**
- * Builds the shared delivery context for a tool post.
- *
- * @param destination - Channel to post into when it differs from the tool's context channel, such
- *   as the thread a tool has just created.
- */
 export function buildToolPersonaPostContext(
   context: ToolContext,
   persona: TomoriState,
@@ -42,12 +37,14 @@ export function buildToolPersonaPostContext(
   };
 }
 
-/** Delivers a tool payload through the shared persona author, appearance, and receipt path. */
 export function sendToolPersonaPost(
   context: ToolContext,
   persona: TomoriState,
   payload: PersonaPostPayload,
-  destination?: SendableChannel,
+  options?: { destination?: SendableChannel; appearance?: PersonaPostAppearance },
 ): Promise<PersonaPostOutcome> {
-  return sendPersonaPost(buildToolPersonaPostContext(context, persona, destination), payload);
+  return sendPersonaPost(
+    { ...buildToolPersonaPostContext(context, persona, options?.destination), appearance: options?.appearance },
+    payload,
+  );
 }

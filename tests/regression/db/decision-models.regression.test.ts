@@ -37,6 +37,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Decision model persistence", () => {
   afterAll(async () => {
     await executeTestSqlFile("src/db/migrations/102_hosted_speech_models.sql");
     await executeTestSqlFile("src/db/migrations/133_hosted_transcription_models.sql");
+    await executeTestSqlFile("src/db/migrations/139_api_key_activity.sql");
   });
 
   async function runDecisionRollback(): Promise<void> {
@@ -168,7 +169,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Decision model persistence", () => {
       model_name: "sample-second",
     });
     const models = await llmProviderRepo.loadCustomEndpointsByConnectionId(connectionId);
-    expect(models.map((model) => model.model_name)).toEqual(["sample-first", "sample-second"]);
+    expect(models.map((model) => model.model_name).sort()).toEqual(["sample-first", "sample-second"]);
   });
 
   it("offers Google's seeded Decision model only to saved-key owners and executes with each scope's key", async () => {

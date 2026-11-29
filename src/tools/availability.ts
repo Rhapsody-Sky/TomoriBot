@@ -18,11 +18,8 @@ import { resolveSpeechTargets, speechTargetSource } from "@/utils/provider/speec
 import { hasOptApiKey } from "@/utils/security/crypto";
 import { getCachedTomoriState } from "@/utils/cache/tomoriStateCache";
 import { configToFeatureFlags } from "@/utils/tools/featureFlagMapper";
+import { applyToolActionAvailability } from "@/utils/tools/toolActions";
 
-/**
- * Minimal state interface for context building operations.
- * Contains only what's needed for feature flag checking without full Discord context.
- */
 export type ToolStateForContext = ToolAssemblyState;
 
 export interface AvailableToolsWithMCP {
@@ -67,7 +64,7 @@ export async function refreshToolExecutionContext(context: ToolContext): Promise
   return context;
 }
 
-/** Dispatch uses the same policy as declarations; bot permissions do not authorize the invoking user. */
+// Shared policy for declaration and dispatch because bot permissions do not authorize the invoking user.
 export function isBuiltInToolAvailable(tool: Tool, provider: string, context: ToolContext): boolean {
   return (
     tool.isAvailableFor(provider) &&
@@ -87,7 +84,8 @@ export function getAvailableToolsForProvider(tools: Iterable<Tool>, provider: st
         continue;
       }
 
-      availableTools.push(tool);
+      const variant = applyToolActionAvailability(tool, context.tomoriState.config, context.streamContext);
+      if (variant) availableTools.push(variant);
     } catch (error) {
       log.warn(`Error checking availability for tool ${tool.name}: ${(error as Error).message}`);
     }
@@ -100,16 +98,8 @@ export function getAvailableToolsForProvider(tools: Iterable<Tool>, provider: st
   return availableTools;
 }
 
-/**
- * Drops tools whose live-turn availability has lapsed (per-turn dedup flags,
- * active model capabilities) from the set a provider is about to declare to the
- * LLM, so a withdrawn tool is never advertised and then rejected at dispatch.
- *
- * Runs at declaration time, before any Discord interaction exists, so the
- * synthesized context carries placeholder `channel`/`client` values: an
- * `isAvailableForContext` implementation may read only `streamContext` and
- * `tomoriState`.
- */
+// Placeholder channel/client are passed at declaration time, so isAvailableForContext hooks may read only
+// streamContext and tomoriState.
 export function applyStreamContextAvailability(params: {
   providerLabel: string;
   provider: string;
@@ -131,9 +121,11 @@ export function applyStreamContextAvailability(params: {
     locale: "en-US",
   };
 
-  const filteredTools = builtInTools.filter(
-    (tool) => tool.isAvailableForContext?.(provider, declarationContext) !== false,
-  );
+  const filteredTools = builtInTools.flatMap((tool) => {
+    if (tool.isAvailableForContext?.(provider, declarationContext) === false) return [];
+    const variant = applyToolActionAvailability(tool, tomoriState.config, streamContext);
+    return variant ? [variant] : [];
+  });
 
   if (filteredTools.length !== builtInTools.length) {
     log.info(
@@ -157,7 +149,7 @@ export function applyStreamContextAvailability(params: {
           sprite: {
             type: "string",
             description:
-              "Optional appearance for this message. Use an exact sprite label from your available sprites. Use an empty string to return to your base appearance; omit to keep your current appearance.",
+              "Exact available sprite label. Empty string selects the base appearance. Omit to keep the current appearance.",
           },
         },
       },
@@ -186,7 +178,8 @@ export function getAvailableToolsForContext(
         continue;
       }
 
-      availableTools.push(tool);
+      const variant = applyToolActionAvailability(tool, stateForContext.config);
+      if (variant) availableTools.push(variant);
     } catch (error) {
       log.warn(`Error checking availability for tool ${tool.name}: ${(error as Error).message}`);
     }
@@ -248,8 +241,6 @@ export async function getAvailableToolsWithMCP(
             voice_source_priority: stateForContext.activePersonaVoiceSourcePriority,
           },
         }).length > 0;
-      // Read split-table model slots: diffusion_model_id/video_model_id live in
-      //    server_model_configs; nai_diffusion_model_id lives in server_novelai_imagegen_configs.
       const [toolConfigRow] = await withTransientDbRetry(
         () => sql<
           [{ diffusion_model_id: number | null; nai_diffusion_model_id: number | null; video_model_id: number | null }]
@@ -319,7 +310,6 @@ export async function getAvailableToolsWithMCP(
     builtInTools = await assembleToolsForContext(builtInTools, {
       provider,
       state: stateForContext,
-      availableToolNames: new Set([...builtInTools.map((tool) => tool.name), ...mcpFunctionNames]),
     });
 
     const totalCount = builtInTools.length + mcpFunctionNames.length;

@@ -1,5 +1,5 @@
 import { verifyMessageWebhook } from "@/utils/chat/webhookIdentity";
-import type { AnyThreadChannel, ChatInputCommandInteraction, Client, Message } from "discord.js";
+import type { ChatInputCommandInteraction, Client, Message } from "discord.js";
 import { BaseGuildTextChannel, MessageFlags, type SlashCommandSubcommandBuilder } from "discord.js";
 import { tomoriChat } from "@/events/messageCreate/tomoriChat";
 import type { TomoriState, UserRow } from "@/types/db/schema";
@@ -13,18 +13,9 @@ import {
 } from "@/utils/discord/ui/personaWorkflow";
 import { normalizeMessageFetchLimit } from "@/utils/discord/messageFetchLimit";
 import { findLastPersonaTurnBlock } from "@/utils/discord/personaTurnDetection";
-import { resolveManagedWebhookForChannel } from "@/utils/discord/webhook/fallback";
+import { deletePersonaTurnMessages, tryAcquirePersonaTurnDeletion } from "@/utils/discord/personaTurnDeletion";
 import { ColorCode, log } from "@/utils/misc/logger";
 import { localizer } from "@/utils/text/localizer";
-
-/** Module-level lock set keyed by channelId, so prevents double-invocation. */
-const activeDeleteLocks = new Set<string>();
-
-/**
- * Max message age (in ms) below which Discord allows bulk deletion.
- * Messages older than 14 days must be deleted individually.
- */
-const BULK_DELETE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
 interface DeleteTurnStatus {
   titleKey: string;
@@ -33,33 +24,6 @@ interface DeleteTurnStatus {
   color: ColorCode;
 }
 
-/**
- * Resolves the parent text channel that owns the webhook for the given channel.
- * Threads cannot own webhooks, so the parent channel is used instead.
- * @returns The BaseGuildTextChannel that owns webhooks, or null if unavailable
- */
-function resolveWebhookHostChannel(channel: Message["channel"]): BaseGuildTextChannel | null {
-  const isThread = "isThread" in channel && typeof channel.isThread === "function" && channel.isThread();
-  if (isThread) {
-    const parent = (channel as AnyThreadChannel).parent;
-    return parent && "fetchWebhooks" in parent ? (parent as BaseGuildTextChannel) : null;
-  }
-  return "fetchWebhooks" in channel && "createWebhook" in channel ? (channel as BaseGuildTextChannel) : null;
-}
-
-/**
- * Resolves the thread ID for webhook message deletion.
- * When deleting webhook messages inside a thread, the thread ID must be passed
- * as the second argument to `webhook.deleteMessage()`.
- * @returns The thread ID if in a thread, otherwise undefined
- */
-function resolveWebhookThreadId(channel: Message["channel"]): string | undefined {
-  return "isThread" in channel && typeof channel.isThread === "function" && channel.isThread() ? channel.id : undefined;
-}
-
-/**
- * Configures the 'turn' subcommand under the 'delete' group.
- */
 export const configureSubcommand = (subcommand: SlashCommandSubcommandBuilder) =>
   subcommand
     .setName("turn")
@@ -77,21 +41,6 @@ export const configureSubcommand = (subcommand: SlashCommandSubcommandBuilder) =
         .setRequired(false),
     );
 
-/**
- * Executes the `/tool delete turn` command.
- *
- * Walks the recent channel history, finds the last contiguous block of
- * messages sent by a single known persona (via webhook username or bot
- * non-webhook messages), deletes those messages, and optionally re-triggers
- * that persona with `tomoriChat`. Matrix bridge relay webhooks are treated
- * as user messages and stop block detection without being deleted.
- *
- * Interaction patterns used:
- * - The slash interaction is deferred before state/persona loads.
- * - With `select_persona`, the persona workflow edits that reply, then
- *   update-defers the selected button and keeps the anchor message in place.
- *
- */
 export async function execute(
   client: Client,
   interaction: ChatInputCommandInteraction,
@@ -113,8 +62,7 @@ export async function execute(
   const regenerate = interaction.options.getBoolean("regenerate") ?? false;
   const selectPersona = interaction.options.getBoolean("select_persona") ?? false;
 
-  // Both execution branches perform asynchronous state/persona loads. Acknowledge
-  // before those reads so the optional persona picker can safely edit this reply.
+  // Deferred before state and persona DB loads so both branches and the optional picker stay within Discord's 3s window.
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const tomoriState = await getCachedMainPersona(guildId);
@@ -127,9 +75,7 @@ export async function execute(
     return;
   }
 
-  // Permission check: requires ManageGuild OR use in a designated RP channel.
-  //    When the command is run inside a thread, channelId is the thread's own ID:
-  //    not the parent channel's ID. Check both so threads inherit their parent's RP status.
+  // Both channelId and parentChannelId are checked so threads inherit their parent channel's RP designation.
   const hasManageGuild = interaction.memberPermissions?.has("ManageGuild") ?? false;
   const parentChannelId = channel.isThread() ? channel.parentId : null;
   const isRpChannel =
@@ -144,17 +90,15 @@ export async function execute(
     return;
   }
 
-  // Check bot's MANAGE_MESSAGES permission: determines whether direct
-  //      deletion methods (bulkDelete, msg.delete) will work. The command
-  //      proceeds regardless, but uses webhook-based deletion as fallback.
+  // Missing ManageMessages is non-fatal because webhook messages can still be deleted via the webhook API.
   const botMember = interaction.guild.members.me;
   let botHasManageMessages = false;
   if (botMember && "permissionsFor" in channel) {
     botHasManageMessages = Boolean(channel.permissionsFor(botMember)?.has("ManageMessages"));
   }
 
-  // Race-condition lock check, so prevents double-invocation for the same channel
-  if (activeDeleteLocks.has(channelId)) {
+  const releaseDeletion = tryAcquirePersonaTurnDeletion(channelId);
+  if (!releaseDeletion) {
     await replyInfoEmbed(interaction, locale, {
       titleKey: "commands.tool.delete.turn.already_running_title",
       descriptionKey: "commands.tool.delete.turn.already_running_description",
@@ -162,9 +106,6 @@ export async function execute(
     });
     return;
   }
-
-  // Acquire lock before any async work
-  activeDeleteLocks.add(channelId);
 
   let personaWorkflowStarted = false;
 
@@ -175,14 +116,12 @@ export async function execute(
       initialPersona: TomoriState | null,
       updateStatus: (status: DeleteTurnStatus) => Promise<void>,
     ): Promise<void> => {
-      // Target persona tracking: null means auto-detect from message history
       let resolvedPersona = initialPersona;
 
       const fetchLimit = normalizeMessageFetchLimit(tomoriState.config.message_fetch_limit);
       const fetched = await channel.messages.fetch({ limit: fetchLimit });
 
-      // Discord returns messages newest-first; reverse to chronological order
-      // so index 0 = oldest and the last index = newest
+      // Discord returns fetched messages newest-first, so reverse them for chronological turn detection.
       const messages: Message[] = [...fetched.values()].reverse();
 
       await Promise.all(messages.map(verifyMessageWebhook));
@@ -217,144 +156,11 @@ export async function execute(
         color: ColorCode.INFO,
       });
 
-      const now = Date.now();
-      const webhookMessages: Message[] = [];
-      const directBotMessages: Message[] = [];
-
-      for (const msg of blockMessages) {
-        if (msg.webhookId) {
-          webhookMessages.push(msg);
-        } else {
-          directBotMessages.push(msg);
-        }
-      }
-
-      let deletedCount = 0;
-      let failedCount = 0;
-
-      // Delete webhook messages via webhook API (no MANAGE_MESSAGES needed)
-      if (webhookMessages.length > 0) {
-        const hostChannel = resolveWebhookHostChannel(channel);
-        const threadId = resolveWebhookThreadId(channel);
-
-        // Group messages by webhookId to minimize resolution calls.
-        // The filter narrows the type from (string | null) to string.
-        const webhooksOnly = webhookMessages.filter((m): m is Message & { webhookId: string } => !!m.webhookId);
-
-        const messagesByWebhook = new Map<string, Message[]>();
-        for (const msg of webhooksOnly) {
-          const group = messagesByWebhook.get(msg.webhookId) ?? [];
-          group.push(msg);
-          messagesByWebhook.set(msg.webhookId, group);
-        }
-
-        for (const [webhookId, messages] of messagesByWebhook) {
-          const webhook = hostChannel ? await resolveManagedWebhookForChannel(hostChannel, webhookId) : null;
-
-          for (const msg of messages) {
-            try {
-              if (webhook) {
-                // Webhook API deletion: no channel permission required
-                await webhook.deleteMessage(msg.id, threadId);
-                deletedCount++;
-              } else if (botHasManageMessages) {
-                await msg.delete();
-                deletedCount++;
-              } else {
-                log.warn(
-                  `[deleteTurn] Cannot delete webhook messageId=${msg.id}: webhook not resolvable and bot lacks MANAGE_MESSAGES`,
-                );
-                failedCount++;
-              }
-            } catch (delError) {
-              log.warn(`[deleteTurn] Webhook deletion failed for messageId=${msg.id}`, delError);
-              if (botHasManageMessages) {
-                try {
-                  await msg.delete();
-                  deletedCount++;
-                } catch (fallbackError) {
-                  log.warn(`[deleteTurn] Fallback delete also failed for messageId=${msg.id}`, fallbackError);
-                  failedCount++;
-                }
-              } else {
-                failedCount++;
-              }
-            }
-          }
-        }
-      }
-
-      // Delete direct bot messages (requires MANAGE_MESSAGES)
-      if (directBotMessages.length > 0) {
-        if (botHasManageMessages) {
-          // Partition by age for bulk delete optimization
-          const recentIds: string[] = [];
-          const oldDirectMessages: Message[] = [];
-
-          for (const msg of directBotMessages) {
-            if (now - msg.createdTimestamp < BULK_DELETE_MAX_AGE_MS) {
-              recentIds.push(msg.id);
-            } else {
-              oldDirectMessages.push(msg);
-            }
-          }
-
-          // Bulk-delete recent direct messages (≥ 2 IDs, text channel only)
-          if (recentIds.length >= 2 && channel instanceof BaseGuildTextChannel) {
-            try {
-              await channel.bulkDelete(recentIds);
-              deletedCount += recentIds.length;
-            } catch (bulkError) {
-              log.warn(
-                `[deleteTurn] bulkDelete failed for channelId=${channelId} — falling back to individual deletion`,
-                bulkError,
-              );
-              for (const id of recentIds) {
-                try {
-                  const msg = fetched.get(id);
-                  if (msg) {
-                    await msg.delete();
-                    deletedCount++;
-                  }
-                } catch (indivError) {
-                  log.warn(`[deleteTurn] Failed to individually delete messageId=${id}`, indivError);
-                  failedCount++;
-                }
-              }
-            }
-          } else {
-            for (const id of recentIds) {
-              try {
-                const msg = fetched.get(id);
-                if (msg) {
-                  await msg.delete();
-                  deletedCount++;
-                }
-              } catch (singleError) {
-                log.warn(`[deleteTurn] Failed to delete messageId=${id}`, singleError);
-                failedCount++;
-              }
-            }
-          }
-
-          // Delete old direct messages individually (bulk-delete not allowed > 14 days)
-          for (const msg of oldDirectMessages) {
-            try {
-              await msg.delete();
-              deletedCount++;
-            } catch (oldError) {
-              log.warn(`[deleteTurn] Failed to delete old messageId=${msg.id}`, oldError);
-              failedCount++;
-            }
-          }
-        } else {
-          // Bot lacks MANAGE_MESSAGES, so cannot delete direct bot messages at all
-          failedCount += directBotMessages.length;
-          log.warn(
-            `[deleteTurn] Bot lacks MANAGE_MESSAGES in channelId=${channelId}; skipping ${directBotMessages.length} direct bot messages`,
-          );
-        }
-      }
+      const { deletedCount, failedCount } = await deletePersonaTurnMessages(
+        channel,
+        blockMessages,
+        botHasManageMessages,
+      );
 
       const embedValues: Record<string, string> = {
         persona_name: displayName,
@@ -405,14 +211,14 @@ export async function execute(
           const remaining = await channel.messages.fetch({ limit: 1 });
           let lastMessage: Message | undefined = remaining.first();
 
-          // If the channel has no messages left after deletion, seed a braille
-          // blank placeholder so tomoriChat has a valid Message to operate on
+          // Seeds a braille blank placeholder when deletion empties the channel because tomoriChat requires a trigger
+          // Message.
           if (!lastMessage && channel instanceof BaseGuildTextChannel) {
             lastMessage = await channel.send("\u2800");
           }
 
           if (lastMessage) {
-            // Fire-and-forget, so do not await so the command interaction resolves
+            // Intentionally unawaited so the delete command completes without blocking on generation.
             void tomoriChat({
               client,
               message: lastMessage,
@@ -525,7 +331,6 @@ export async function execute(
       // Interaction may have already expired, so nothing we can do
     }
   } finally {
-    // Always release the channel lock regardless of outcome
-    activeDeleteLocks.delete(channelId);
+    releaseDeletion();
   }
 }

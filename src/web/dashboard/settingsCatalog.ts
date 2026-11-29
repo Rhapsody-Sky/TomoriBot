@@ -199,10 +199,8 @@ const stmSchema = z
     refresh_cadence: z.number().int().min(1).max(100).optional(),
     render_mode: z.enum(["supersede", "crude_summary"]).optional(),
     crude_message_count: z.number().int().min(1).max(MAX_MESSAGES_PER_CHANNEL).optional(),
-    nudge_injection_depth: z.number().int().min(0).max(20).optional(),
     content_injection_depth: z.number().int().min(-1).max(20).optional(),
-    tool_description_override: nullableText(4000),
-    update_nudge_override: nullableText(4000),
+    summarizer_instructions_override: nullableText(4000),
   })
   .strict();
 
@@ -295,10 +293,8 @@ const getSettingsFieldHints = (): Record<string, string> => ({
   refresh_cadence: localizer("en-US", "general.dashboard.stm_cadence_hint"),
   render_mode: localizer("en-US", "general.dashboard.stm_render_hint"),
   crude_message_count: localizer("en-US", "general.dashboard.stm_messages_hint"),
-  nudge_injection_depth: localizer("en-US", "general.dashboard.stm_nudge_hint"),
   content_injection_depth: localizer("en-US", "general.dashboard.stm_depth_hint"),
-  tool_description_override: localizer("en-US", "general.dashboard.stm_tool_hint"),
-  update_nudge_override: localizer("en-US", "general.dashboard.stm_update_hint"),
+  summarizer_instructions_override: localizer("en-US", "general.dashboard.stm_summarizer_hint"),
   llm_temperature: "Controls response variety. Lower values are steadier; higher values are more creative.",
   thinking_level: "Sets the reasoning effort used by models that support adjustable thinking.",
   message_fetch_limit: "Number of recent Discord messages loaded as conversation context for each response.",
@@ -416,17 +412,10 @@ const getSettingsCatalogSource = (): SettingsSectionDefinition[] => [
         ],
       },
       number("crude_message_count", localizer("en-US", "general.dashboard.stm_messages"), 1, MAX_MESSAGES_PER_CHANNEL),
-      number("nudge_injection_depth", localizer("en-US", "general.dashboard.stm_nudge"), 0, 20),
       number("content_injection_depth", localizer("en-US", "general.dashboard.stm_depth"), -1, 20),
       {
-        key: "tool_description_override",
-        label: localizer("en-US", "general.dashboard.stm_tool"),
-        type: "textarea",
-        nullable: true,
-      },
-      {
-        key: "update_nudge_override",
-        label: localizer("en-US", "general.dashboard.stm_update"),
+        key: "summarizer_instructions_override",
+        label: localizer("en-US", "commands.config.panel.stm_summarizer_instructions_label"),
         type: "textarea",
         nullable: true,
       },

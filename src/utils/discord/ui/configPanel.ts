@@ -88,7 +88,7 @@ import {
   buildPanelReceiptContainer,
   withLinePrefix,
 } from "@/utils/discord/ui/panel";
-import { RANDOM_TRIGGER_ADD_PERSONA_PAGE_SIZE } from "@/utils/discord/ui/configBehaviorModals";
+import { DEFAULT_STM_RENDER_MODE, RANDOM_TRIGGER_ADD_PERSONA_PAGE_SIZE } from "@/utils/discord/ui/configBehaviorModals";
 import {
   SELECT_OPTION_LIMIT as AUTO_TRIGGER_PERSONA_PAGE_SIZE,
   selectablePersonas,
@@ -104,8 +104,7 @@ import {
 } from "@/utils/discord/ui/configModelsPanel";
 import { resolveSelectedVoiceSample } from "@/utils/discord/ui/configVoicesPanel";
 import { NOTICE_VERBOSITY_LEVELS, TOOL_NOTICE_DEFINITIONS, type NoticeVerbosity } from "@/constants/toolNotices";
-import { DEFAULT_STM_TOOL_DESCRIPTION } from "@/tools/functionCalls/updateShortTermMemoryTool";
-import { SEED_CATEGORY_UPDATE_HINT, SEED_SUMMARY_UPDATE_HINT } from "@/utils/text/context/memories";
+import { DEFAULT_STM_REFRESH_CADENCE, DEFAULT_STM_SUMMARIZER_INSTRUCTIONS } from "@/utils/memory/stmSummarizer";
 import { safeSelectOptionText } from "@/utils/discord/ui/modals";
 import { formatModelSelectionLabel } from "@/utils/discord/ui/modelRoutingControls";
 import { escapeDiscordMarkdown } from "@/utils/text/discordMarkdown";
@@ -141,6 +140,7 @@ import type { NaturalNudgesPanelState } from "@/modules/natural-nudges/discord/o
 import { buildNaturalNudgesSettingsBody, buildPersonaNudgesBody } from "@/modules/natural-nudges/discord/panel";
 
 const RANDOM_TRIGGER_PAGE_SIZE = CONFIG_RANDOM_TRIGGER_CHECKBOX_CAPACITY;
+const RANDOM_TRIGGER_SUMMARY_LIMIT = 25;
 
 const CHANNEL_PROMPT_MODE_KEYS: Record<ChannelPromptMode, string> = {
   append: "commands.config.panel.channels_overrides_prompt_mode_append",
@@ -186,11 +186,8 @@ export type ConfigPanelView =
 
 const ADDRESSING_STYLES: readonly AddressingStyle[] = ["masculine", "feminine", "neutral"];
 
-/**
- * Literal locale key per page. Page identifiers repeat across categories (`general` names both a
- * Persona and a Behavior page), and `check-locales` only sees dot-notation string literals, so a
- * composed key would resolve to raw text with every gate green.
- */
+// Literal keys are kept per page because page names repeat across categories and check-locales only scans
+// dot-notation string literals.
 export const PAGE_LOCALE_KEYS: Record<ConfigCategory, Record<string, string>> = {
   persona: {
     general: "commands.config.panel.page_persona_general",
@@ -395,12 +392,6 @@ function formatTriggerWords(triggerWords: readonly string[]): string {
   return triggerWords.map((word) => `\`${normalizeTriggerWord(word, { lowercase: false })}\``).join(", ");
 }
 
-/**
- * Renders one addressing style's stored prefix, suffix, and term.
- *
- * A naming habit is three independent optional values, and an empty one means the persona uses the
- * bare name, so an omitted entry is rendered explicitly rather than left as a blank row.
- */
 function describeNamingStyle(locale: string, persona: TomoriState | null, style: AddressingStyle): string {
   const none = localizer(locale, "commands.config.panel.naming_none");
   const prefix = persona?.naming_config.prefixes[style];
@@ -413,10 +404,6 @@ function describeNamingStyle(locale: string, persona: TomoriState | null, style:
   ].join("\n");
 }
 
-/**
- * Page offset holding the current selection. A pagination button overrides it with an explicit
- * start; every other repaint wants the page the selected persona is actually on.
- */
 function resolvePersonaSelectStart(personas: readonly TomoriState[], selectedPersonaId: number | null): number {
   const index = personas.findIndex((persona) => persona.persona_id === selectedPersonaId);
   if (index < 0) return 0;
@@ -1313,7 +1300,7 @@ ${localizer(locale, "commands.config.panel.advanced_description")}`,
   const baseAllowance = getBasePageTextAllowance(input, true);
   const promptHeader =
     promptState !== "omitted"
-      ? `**${localizer(locale, "commands.config.panel.persona_prompt_title")}**\n${localizer(locale, "commands.config.panel.persona_prompt_description")}\n`
+      ? `**${localizer(locale, "commands.config.panel.persona_prompt_title")}**\n${localizer(locale, "commands.config.panel.persona_prompt_description")}\n-# ${localizer(locale, "general.docs.prompt_macros_link")}\n`
       : "";
   const contextHeader =
     contextState !== "omitted"
@@ -1368,9 +1355,7 @@ ${localizer(locale, "commands.config.panel.advanced_description")}`,
     components.push(
       {
         type: ComponentType.TextDisplay,
-        content: `**${localizer(locale, "commands.config.panel.persona_prompt_title")}**
-${localizer(locale, "commands.config.panel.persona_prompt_description")}
-${renderedPrompt}`,
+        content: `${promptHeader}${renderedPrompt}`,
       },
       {
         type: ComponentType.ActionRow,
@@ -2065,7 +2050,6 @@ ${conditioningLines.join("\n")}`,
   return components;
 }
 
-/** Reward before punish, matching the order the two conditioning command families are listed in. */
 const CONDITIONING_TYPE_ORDER = ["reward", "punish"] as const;
 
 const CONDITIONING_SUMMARY_LOCALE_KEYS: Record<
@@ -2244,10 +2228,8 @@ function behaviorHeading(
   };
 }
 
-/**
- * Rides inside the page heading rather than its own TextDisplay, because one more component pushes a
- * fully paginated Channels Rules page past Discord's 40-component cap.
- */
+// Kept inside the page heading rather than its own TextDisplay because an extra component pushes a paginated Channels
+// Rules page past Discord's 40-component cap.
 function whitelistLocationHint(locale: string, actor: ConfigPanelRenderInput["actor"]): string {
   if (actor.workspaceKind !== "guild" || !actor.isManager) return "";
   const moderation = `${commandRegistry.getCommandMention("moderation", undefined, undefined, true)} > ${localizer(locale, "commands.moderation.category_whitelist")}`;
@@ -2302,7 +2284,7 @@ function buildBehaviorGeneralBody(input: ConfigPanelRenderInput): ComponentInCon
   const promptHeader = `**${localizer(locale, "commands.config.panel.system_prompt_title")}**\n${localizer(
     locale,
     "commands.config.panel.system_prompt_description",
-  )}\n`;
+  )}\n-# ${localizer(locale, "general.docs.prompt_macros_link")}\n`;
   const contextHeader = `**${localizer(locale, "commands.config.panel.context_note_title")}**\n${localizer(
     locale,
     "commands.config.panel.global_context_note_description",
@@ -2370,10 +2352,7 @@ function buildBehaviorGeneralBody(input: ConfigPanelRenderInput): ComponentInCon
   components.push(
     {
       type: ComponentType.TextDisplay,
-      content: `**${localizer(locale, "commands.config.panel.system_prompt_title")}**\n${localizer(
-        locale,
-        "commands.config.panel.system_prompt_description",
-      )}\n${renderedPrompt}`,
+      content: `${promptHeader}${renderedPrompt}`,
     },
     {
       type: ComponentType.TextDisplay,
@@ -2510,11 +2489,6 @@ function cooldownLabel(locale: string, value: number): string {
   return localizer(locale, key);
 }
 
-/**
- * The explicit removal-range state: only this state offers the range selector and its window
- * navigation, so an overflow server keeps the ordinary Trigger page free of removal chrome until
- * Remove is pressed. Cancel returns to the ordinary page at the position this state was reached.
- */
 function buildRandomTriggerRemoveRangeComponents(
   locale: string,
   view: ConfigBehaviorTriggerView,
@@ -2638,19 +2612,8 @@ function buildBehaviorTriggerBody(input: ConfigPanelRenderInput): ComponentInCon
       persona.persona_id === undefined ? [] : [[persona.persona_id, persona.persona_nickname] as const],
     ),
   );
-  const triggerPageCount = Math.ceil(view.randomTriggers.length / RANDOM_TRIGGER_PAGE_SIZE);
-  const selectedTriggerPage = Math.min(
-    Math.max(Math.floor((input.randomTriggerPageStart ?? 0) / RANDOM_TRIGGER_PAGE_SIZE), 0),
-    Math.max(triggerPageCount - 1, 0),
-  );
-  const visibleTriggers = view.randomTriggers.slice(
-    selectedTriggerPage * RANDOM_TRIGGER_PAGE_SIZE,
-    (selectedTriggerPage + 1) * RANDOM_TRIGGER_PAGE_SIZE,
-  );
-  const remainingTriggerCount = Math.max(
-    0,
-    view.randomTriggers.length - (selectedTriggerPage + 1) * RANDOM_TRIGGER_PAGE_SIZE,
-  );
+  const visibleTriggers = view.randomTriggers.slice(0, RANDOM_TRIGGER_SUMMARY_LIMIT);
+  const remainingTriggerCount = view.randomTriggers.length - visibleTriggers.length;
   const triggerSummary = visibleTriggers.length
     ? visibleTriggers
         .map((trigger) => {
@@ -2667,6 +2630,14 @@ function buildBehaviorTriggerBody(input: ConfigPanelRenderInput): ComponentInCon
           })}`
         : "")
     : `> ${localizer(locale, "commands.config.panel.none_label")}`;
+  const naturalNudgesTitle = localizer(locale, "commands.config.panel.page_plugins_natural_nudges");
+  const naturalNudgesHint =
+    input.actor.workspaceKind === "guild"
+      ? `**${naturalNudgesTitle}**\n${localizer(locale, "commands.config.panel.trigger_natural_nudges_hint", {
+          plugins: localizer(locale, "commands.config.panel.category_plugins"),
+          natural_nudges: naturalNudgesTitle,
+        })}\n\n`
+      : "";
   components.push(
     {
       type: ComponentType.TextDisplay,
@@ -2698,7 +2669,7 @@ function buildBehaviorTriggerBody(input: ConfigPanelRenderInput): ComponentInCon
     }),
     {
       type: ComponentType.TextDisplay,
-      content: `**${localizer(locale, "commands.config.panel.trigger_matching_title")}**\n${localizer(
+      content: `${naturalNudgesHint}**${localizer(locale, "commands.config.panel.trigger_matching_title")}**\n${localizer(
         locale,
         "commands.config.panel.trigger_matching_description",
       )}\n> ${localizer(locale, "commands.config.panel.cascade_limit_label")}: ${view.cascadeLimit}\n> ${localizer(
@@ -2798,6 +2769,64 @@ function buildBehaviorTriggerBody(input: ConfigPanelRenderInput): ComponentInCon
           disabled: writesDisabled,
         },
       ],
+    },
+  );
+  components.push(
+    {
+      type: ComponentType.TextDisplay,
+      content: `**${localizer(locale, "commands.config.panel.reply_controls_title")}**
+${localizer(locale, "commands.config.panel.reply_controls_description")}`,
+    },
+    {
+      type: ComponentType.ActionRow,
+      components: [
+        {
+          type: ComponentType.Button,
+          style: ButtonStyle.Secondary,
+          customId: buildConfigRouteId({
+            action: "behavior-retry-set",
+            locale,
+            enabled: !view.fastRegenerationRetryEnabled,
+          }),
+          label: localizer(
+            locale,
+            view.fastRegenerationRetryEnabled
+              ? "commands.config.panel.disable_retry_reply_button"
+              : "commands.config.panel.enable_retry_reply_button",
+          ),
+          disabled: writesDisabled,
+        },
+        {
+          type: ComponentType.Button,
+          style: ButtonStyle.Secondary,
+          customId: buildConfigRouteId({
+            action: "behavior-continue-set",
+            locale,
+            enabled: !view.fastRegenerationContinueEnabled,
+          }),
+          label: localizer(
+            locale,
+            view.fastRegenerationContinueEnabled
+              ? "commands.config.panel.disable_continue_reply_button"
+              : "commands.config.panel.enable_continue_reply_button",
+          ),
+          disabled: writesDisabled,
+        },
+      ],
+    },
+    {
+      type: ComponentType.TextDisplay,
+      content: `> - ${localizer(
+        locale,
+        view.fastRegenerationRetryEnabled
+          ? "commands.config.panel.retry_reply_on"
+          : "commands.config.panel.retry_reply_off",
+      )}\n> - ${localizer(
+        locale,
+        view.fastRegenerationContinueEnabled
+          ? "commands.config.panel.continue_reply_on"
+          : "commands.config.panel.continue_reply_off",
+      )}`,
     },
   );
   return components;
@@ -3053,12 +3082,7 @@ function buildBehaviorMemoryBody(input: ConfigPanelRenderInput): ComponentInCont
     return components;
   }
   if (!view) return components;
-  const categoryMode =
-    view.stmCategories.length > 1 ||
-    (view.stmCategories.length === 1 && view.stmCategories[0]?.label.toLowerCase() !== "summary");
-  const categoryLines = view.stmCategories.length
-    ? view.stmCategories.map((category) => `> ${category.label}: ${category.description}`).join("\n")
-    : `> ${localizer(locale, "commands.choices.none")}`;
+  const autoSummarizationOffNote = (key: string) => (view.stmEnabled ? "" : `\n-# ${localizer(locale, key)}`);
   components.push(
     {
       type: ComponentType.TextDisplay,
@@ -3108,16 +3132,12 @@ function buildBehaviorMemoryBody(input: ConfigPanelRenderInput): ComponentInCont
       type: ComponentType.TextDisplay,
       content: `> ${localizer(
         locale,
-        !view.stmEnabled
-          ? "commands.config.panel.stm_enabled_off"
-          : view.toolUseEnabled
-            ? "commands.config.panel.stm_enabled_on"
-            : "commands.config.panel.stm_enabled_tool_use_off",
+        view.stmEnabled ? "commands.config.panel.stm_enabled_on" : "commands.config.panel.stm_enabled_off",
       )}`,
     },
     {
       type: ComponentType.TextDisplay,
-      content: `**[${localizer(locale, "commands.config.panel.stm_parameters_title")}](https://docs.tomoribot.app/en/features/knowledge/memory/short-term-memory/#managing-short-term-memory)**\n${localizer(locale, "commands.config.panel.stm_parameters_description")}\n> ${localizer(locale, "commands.config.panel.stm_refresh_cadence_value", { count: view.stmConfig?.refresh_cadence ?? 5 })}\n> ${localizer(locale, "commands.config.panel.stm_render_mode_value", { mode: view.stmConfig?.render_mode ?? "supersede" })}\n> ${localizer(locale, "commands.config.panel.stm_crude_messages_value", { count: view.stmConfig?.crude_message_count ?? 6 })}\n> ${localizer(locale, "commands.config.panel.stm_nudge_depth_value", { count: view.stmConfig?.nudge_injection_depth ?? 2 })}\n> ${localizer(locale, "commands.config.panel.stm_content_depth_value", { count: view.stmConfig?.content_injection_depth ?? -1 })}`,
+      content: `**[${localizer(locale, "commands.config.panel.stm_parameters_title")}](https://docs.tomoribot.app/en/features/knowledge/memory/short-term-memory/#managing-short-term-memory)**\n${localizer(locale, "commands.config.panel.stm_parameters_description")}\n> ${localizer(locale, "commands.config.panel.stm_refresh_cadence_value", { count: view.stmConfig?.refresh_cadence ?? DEFAULT_STM_REFRESH_CADENCE })}\n> ${localizer(locale, "commands.config.panel.stm_render_mode_value", { mode: view.stmConfig?.render_mode ?? DEFAULT_STM_RENDER_MODE })}\n> ${localizer(locale, "commands.config.panel.stm_crude_messages_value", { count: view.stmConfig?.crude_message_count ?? 6 })}\n> ${localizer(locale, "commands.config.panel.stm_content_depth_value", { count: view.stmConfig?.content_injection_depth ?? -1 })}${autoSummarizationOffNote("commands.config.panel.stm_parameters_auto_off_note")}`,
     },
     {
       type: ComponentType.ActionRow,
@@ -3131,9 +3151,40 @@ function buildBehaviorMemoryBody(input: ConfigPanelRenderInput): ComponentInCont
         },
       ],
     },
+  );
+  const categoryText = view.stmCategories.map((category) => `${category.label}: ${category.description}`).join("\n");
+  const categoryEmptyState = categoryText ? "" : `\n> ${localizer(locale, "commands.choices.none")}`;
+  const stmCategoriesHeader = `**${localizer(locale, "commands.config.panel.stm_categories_title")}**\n${localizer(
+    locale,
+    "commands.config.panel.stm_categories_description",
+  )}${categoryEmptyState}${autoSummarizationOffNote("commands.config.panel.stm_categories_auto_off_note")}`;
+  const stmPromptHeader = `**${localizer(locale, "commands.config.panel.stm_prompt_title")}**\n${localizer(
+    locale,
+    "commands.config.panel.stm_prompt_description",
+  )}${autoSummarizationOffNote("commands.config.panel.stm_prompt_auto_off_note")}`;
+  const baseAllowance = getBasePageTextAllowance(input, false);
+  const fixedTextLength =
+    measureFormattedPanelTextLength(components) +
+    measurePanelTextLength(`${stmCategoriesHeader}\n`) +
+    measurePanelTextLength(`${stmPromptHeader}\n`);
+  const memoryDynamicAllowance = Math.max(0, baseAllowance - fixedTextLength);
+  const memoryPerValueBudget = Math.floor(memoryDynamicAllowance / 2);
+
+  const editCategoriesLabel = localizer(locale, "commands.config.panel.edit_stm_categories_button");
+  const editPromptLabel = localizer(locale, "commands.config.panel.edit_stm_prompt_button");
+  const renderedCategories = categoryText
+    ? renderFencedPreview(locale, categoryText, { budget: memoryPerValueBudget, actionLabel: editCategoriesLabel })
+    : "";
+  const instructions = view.stmConfig?.summarizer_instructions_override ?? DEFAULT_STM_SUMMARIZER_INSTRUCTIONS;
+  const renderedInstructions = renderFencedPreview(locale, instructions, {
+    budget: memoryPerValueBudget,
+    actionLabel: editPromptLabel,
+  });
+
+  components.push(
     {
       type: ComponentType.TextDisplay,
-      content: `**${localizer(locale, "commands.config.panel.stm_categories_title")}**\n${localizer(locale, "commands.config.panel.stm_categories_description")}\n${categoryLines}`,
+      content: renderedCategories ? `${stmCategoriesHeader}\n${renderedCategories}` : stmCategoriesHeader,
     },
     {
       type: ComponentType.ActionRow,
@@ -3142,37 +3193,14 @@ function buildBehaviorMemoryBody(input: ConfigPanelRenderInput): ComponentInCont
           type: ComponentType.Button,
           style: ButtonStyle.Secondary,
           customId: buildConfigRouteId({ action: "behavior-stm-categories-open", locale }),
-          label: localizer(locale, "commands.config.panel.edit_stm_categories_button"),
+          label: editCategoriesLabel,
           disabled: writesDisabled,
         },
       ],
     },
-  );
-  const toolDescription = view.stmConfig?.tool_description_override ?? DEFAULT_STM_TOOL_DESCRIPTION;
-  const updateNudge =
-    view.stmConfig?.update_nudge_override ?? (categoryMode ? SEED_CATEGORY_UPDATE_HINT : SEED_SUMMARY_UPDATE_HINT);
-  const stmPromptHeader = `**${localizer(locale, "commands.config.panel.stm_prompt_title")}**\n${localizer(
-    locale,
-    "commands.config.panel.stm_prompt_description",
-  )}\n`;
-  const baseAllowance = getBasePageTextAllowance(input, false);
-  const fixedTextLength = measureFormattedPanelTextLength(components) + measurePanelTextLength(stmPromptHeader) + 1;
-  const memoryDynamicAllowance = Math.max(0, baseAllowance - fixedTextLength);
-  const memoryPerValueBudget = Math.floor(memoryDynamicAllowance / 2);
-
-  const renderedToolDescription = renderFencedPreview(locale, toolDescription, {
-    budget: memoryPerValueBudget,
-    actionLabel: localizer(locale, "commands.config.panel.edit_stm_prompt_button"),
-  });
-  const renderedUpdateNudge = renderFencedPreview(locale, updateNudge, {
-    budget: memoryPerValueBudget,
-    actionLabel: localizer(locale, "commands.config.panel.edit_stm_prompt_button"),
-  });
-
-  components.push(
     {
       type: ComponentType.TextDisplay,
-      content: `${stmPromptHeader}${renderedToolDescription}\n${renderedUpdateNudge}`,
+      content: renderedInstructions ? `${stmPromptHeader}\n${renderedInstructions}` : stmPromptHeader,
     },
     {
       type: ComponentType.ActionRow,
@@ -3181,7 +3209,7 @@ function buildBehaviorMemoryBody(input: ConfigPanelRenderInput): ComponentInCont
           type: ComponentType.Button,
           style: ButtonStyle.Secondary,
           customId: buildConfigRouteId({ action: "behavior-stm-prompt-open", locale }),
-          label: localizer(locale, "commands.config.panel.edit_stm_prompt_button"),
+          label: editPromptLabel,
           disabled: writesDisabled,
         },
       ],
@@ -3380,19 +3408,10 @@ interface PersonaRangeEntryInput {
   buttonLabelKey: string;
   selectCustomId: string;
   selectPlaceholderKey: string;
-  /** Buttons sharing the entry point's row while it is a button, and their own row once it is not. */
   siblingButtons?: ButtonComponentData[];
-  /** Places the siblings ahead of the entry point rather than after it, in both layouts. */
   siblingsFirst?: boolean;
 }
 
-/**
- * Renders the entry point for a modal whose persona select cannot hold the whole roster.
- *
- * Within one page the plain button is kept, because a select carrying a single range would be the
- * inert one-option selector the shell already avoids. Past that the button becomes a range select,
- * so every persona is reachable through the page that holds it.
- */
 function buildPersonaRangeEntry(input: PersonaRangeEntryInput): ComponentInContainerData[] {
   const roster = selectablePersonas(input.personas);
   const siblings = input.siblingButtons ?? [];
@@ -4013,7 +4032,8 @@ ${localizer(locale, "commands.config.panel.channels_overrides_description")}${wh
   const hasContextContent = Boolean(contextNote?.note);
 
   const promptTitleDesc = `**${localizer(locale, "commands.config.panel.channels_overrides_prompt_title")}**
-${localizer(locale, "commands.config.panel.channels_overrides_prompt_description")}`;
+${localizer(locale, "commands.config.panel.channels_overrides_prompt_description")}
+-# ${localizer(locale, "general.docs.prompt_macros_link")}`;
   const contextTitleDesc = `**${localizer(locale, "commands.config.panel.channels_overrides_context_note_title")}**
 ${localizer(locale, "commands.config.panel.channels_overrides_context_note_description")}`;
   const textModelTitleDesc = `**${localizer(locale, "commands.config.panel.channels_overrides_text_model_title")}**
@@ -4297,9 +4317,7 @@ export function buildConfigPanelPayload(input: ConfigPanelRenderInput): ConfigPa
     readStatus === "unavailable",
   );
 
-  // The shared helper takes one row-wide disabled flag, which no earlier panel needed to vary. A
-  // category inert for permission reasons is per-button, so it is re-applied over the row here;
-  // the helper preserves input order, which is what makes the index alignment safe.
+  // Re-apply per-button disabled flags here because the shared helper only supports one row-wide flag.
   categoryEntries.forEach((entry, index) => {
     if (entry.disabled) categoryRow.components[index].disabled = true;
   });
@@ -4617,8 +4635,6 @@ export function buildConfigPanelPayload(input: ConfigPanelRenderInput): ConfigPa
     return buildPayload(components, receipt);
   }
 
-  // Every other destination lands in a later Phase D slice. `/config` registers no slash command
-  // until that cutover, so this placeholder is unreachable rather than shipped.
   const fallbackPageKey = PAGE_LOCALE_KEYS[category]?.[page];
   if (!fallbackPageKey) {
     components.push({

@@ -71,6 +71,7 @@ import { isFailureStopped } from "@/modules/natural-nudges/runtime/failureStop";
 import { NudgeRequestBudget } from "@/modules/natural-nudges/runtime/requestBudget";
 import { readNaturalNudgeGate } from "@/modules/natural-nudges/runtime/configCache";
 import { claimNudgeServer, isNudgeServerBusy, releaseNudgeServer } from "@/modules/natural-nudges/runtime/inFlight";
+import { hasScheduledWorkLane } from "@/timers/scheduledWorkLanes";
 import { type NudgeModelRef, resolvePlannerModel } from "@/modules/natural-nudges/runtime/model";
 import { runIdleNudgeAttempt, type IdleNudgeAttempt } from "@/modules/natural-nudges/runtime/runner";
 import type { PlannerCandidate, ScenePartner } from "@/modules/natural-nudges/runtime/planner";
@@ -83,9 +84,9 @@ import { log } from "@/utils/misc/logger";
 import { runWithErrorContext } from "@/utils/misc/errorContextStore";
 import type { WhitelistCheckResult } from "@/types/misc/channelWhitelist";
 
-/** Waking hours move over days, so re-reading the histogram every minute would only cost queries. */
+// Waking hours shift over days, so re-reading the histogram every minute would only waste queries.
 const METER_CACHE_TTL_MS = 15 * 60 * 1000;
-/** A pending verdict needs a Discord read, so it is checked at most this often per server. */
+// Pending verdicts require a Discord read, so each server is checked at most once per interval.
 const VERDICT_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const PRUNE_INTERVAL_MS = HOUR_MS;
 
@@ -124,6 +125,7 @@ export class NaturalNudgeProcessor {
   private readonly lullHours = new Map<number, number>();
   private readonly verdictCheckedAt = new Map<number, number>();
   private readonly meters = new Map<number, ServerMeters>();
+  private readonly answeredOpenerByChannel = new Map<string, string>();
   private readonly plannerBudget = new NudgeRequestBudget();
   private lastPruneAt = 0;
 
@@ -146,7 +148,7 @@ export class NaturalNudgeProcessor {
     }
     for (const server of servers) {
       if (!canRunScheduledWork(work)) return;
-      if (isNudgeServerBusy(server.server_id)) continue;
+      if (isNudgeServerBusy(server.server_id) || hasScheduledWorkLane(server.server_id)) continue;
       try {
         await runWithErrorContext({ source: "natural_nudge", serverId: server.server_id }, () =>
           this.evaluateServer(server, work),
@@ -188,11 +190,33 @@ export class NaturalNudgeProcessor {
     return meters;
   }
 
-  /** An abort leaves the idle nudge due; the next try waits a fresh lull roll from now. */
   private deferRetry(serverId: number, now: Date): void {
     const hours = rollLullHours();
     this.lullHours.set(serverId, hours);
     this.notBefore.set(serverId, now.getTime() + hours * HOUR_MS);
+  }
+
+  private async channelsWithAnsweredOpeners(serverId: number, channels: NudgeChannel[]): Promise<NudgeChannel[]> {
+    const openers = await naturalNudgeRepository.loadLatestIdleOpeners(
+      serverId,
+      channels.map((channel) => channel.channel.id),
+    );
+    const replied: NudgeChannel[] = [];
+    for (const channel of channels) {
+      const channelId = channel.channel.id;
+      const opener = openers.get(channelId);
+      if (
+        !opener ||
+        opener.answered === true ||
+        this.answeredOpenerByChannel.get(channelId) === opener.openerMessageDiscId
+      ) {
+        replied.push(channel);
+      } else if (await hasHumanReplyAfter(channel.channel, opener.openerMessageDiscId)) {
+        this.answeredOpenerByChannel.set(channelId, opener.openerMessageDiscId);
+        replied.push(channel);
+      }
+    }
+    return replied;
   }
 
   private abortInPhaseA(server: EnabledIdleNudgeServer, now: Date, reason: string, heat: number): void {
@@ -280,6 +304,11 @@ export class NaturalNudgeProcessor {
       (channel) => channel.quietSinceMs === null || now.getTime() - channel.quietSinceMs >= lullMs,
     );
     if (quiet.length === 0) return;
+    const replied = await this.channelsWithAnsweredOpeners(serverId, quiet);
+    if (replied.length === 0) {
+      this.abortInPhaseA(server, now, "awaiting_reply", meters.heat);
+      return;
+    }
     // Resolving decrypts the server key in Postgres, so it waits for a quiet channel and backs off on failure.
     const plannerModel = await resolvePlannerModel(personas[0], config.llm_id);
     if (plannerModel.kind !== "ready") {
@@ -291,7 +320,7 @@ export class NaturalNudgeProcessor {
       server,
       config,
       personas,
-      quiet,
+      replied,
       history.recent,
       history.latestIdleNudges,
       meters,
@@ -322,7 +351,8 @@ export class NaturalNudgeProcessor {
       .finally(() => releaseNudgeServer(serverId));
   }
 
-  /** The persona raffle runs before the shortlist, so identity never depends on the planner's preferred activity. */
+  // Persona selection runs before building the shortlist, so persona identity never depends on the planner's
+  // preferred activity.
   private async drawAttempt(
     server: EnabledIdleNudgeServer,
     config: ServerNaturalNudgeConfig,
@@ -555,10 +585,8 @@ export class NaturalNudgeProcessor {
     };
   }
 
-  /**
-   * Up to three channels for the planner to choose from. A private channel is offered alone, because
-   * its content may only feed a nudge in that same channel.
-   */
+  // Private channels are offered alone to the planner, because their history may only inform a nudge in that same
+  // channel.
   private async choosePlannerChannels(
     pool: readonly NudgeChannel[],
     persona: TomoriState,

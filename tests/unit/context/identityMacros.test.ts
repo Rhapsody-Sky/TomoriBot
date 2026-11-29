@@ -8,9 +8,7 @@ import { buildSampleDialogueContextItems } from "@/utils/text/context/templates"
 import type { SimplifiedMessageForContext } from "@/utils/text/context/types";
 import { createLlmRow, createPersona } from "../../helpers/fixtures";
 
-// These fixtures contain no Discord mentions and always pass an explicit bot nickname, so
-// convertMentions never touches the client or the persona repository. That keeps the suite free of
-// module mocks (which are process-wide in Bun and leak into later test files).
+// Explicit bot nicknames and mention-free fixtures keep convertMentions off client/DB lookups, so no mocks are needed.
 const CLIENT = {} as Client;
 
 describe("convertMentions — identityMacroMode", () => {
@@ -120,12 +118,18 @@ function makeTomoriState(): TomoriState {
   });
 }
 
-/** Runs the real convertMentions through the dialogue-history builder for a single message. */
 async function buildHistoryText(
   msg: SimplifiedMessageForContext,
-  naming?: Pick<
-    Parameters<typeof appendDialogueHistoryContext>[0],
-    "historyUserLabels" | "historyPersonaMentionLabels"
+  overrides?: Partial<
+    Pick<
+      Parameters<typeof appendDialogueHistoryContext>[0],
+      | "historyUserLabels"
+      | "historyPersonaMentionLabels"
+      | "client"
+      | "tomoriState"
+      | "tomoriConfig"
+      | "channelContextNote"
+    >
   >,
 ): Promise<string> {
   const contextItems: Parameters<typeof appendDialogueHistoryContext>[0]["contextItems"] = [];
@@ -141,7 +145,7 @@ async function buildHistoryText(
     includeTimestamps: false,
     isUserImpersonation: false,
     triggererFormattedName: "Alice",
-    ...naming,
+    ...overrides,
     uncensorInputOptions: { unicodeSpacesEnabled: false, sanitizeEnabled: false },
     convertMentions,
   });
@@ -188,8 +192,27 @@ describe("appendDialogueHistoryContext — identity macros in message bodies", (
   });
 
   it("keeps macros literal in a human-typed message", async () => {
-    const text = await buildHistoryText(userMessage("what does {bot} mean in a memory?"));
-    expect(text).toBe("Alice: what does {bot} mean in a memory?");
+    const message = "what do {bot} and {@400000000000000001} mean in a prompt?";
+    const text = await buildHistoryText(userMessage(message));
+    expect(text).toBe(`Alice: ${message}`);
+  });
+
+  it.each(["global", "persona", "channel"])("resolves user references in the saved %s context note", async (scope) => {
+    const userId = "400000000000000001";
+    const macro = `{@${userId}}`;
+    const note = `Tell ${macro} that {bot} is ready.`;
+    const text = await buildHistoryText(userMessage(macro), {
+      client: { users: { cache: new Map([[userId, { username: "navigator" }]]) } } as unknown as Client,
+      tomoriState: createPersona({ ...makeTomoriState(), context_note: scope === "persona" ? note : null }),
+      tomoriConfig: {
+        ...makeConfig(),
+        personal_memories_enabled: false,
+        context_note: scope === "global" ? note : null,
+      },
+      channelContextNote: scope === "channel" ? { note, depth: 0 } : null,
+    });
+    expect(text).toContain("Tell navigator that {bot} is ready.");
+    expect(text).toContain(`Alice: ${macro}`);
   });
 
   it("still prefixes the resolved author label", async () => {
@@ -213,11 +236,7 @@ describe("appendDialogueHistoryContext — identity macros in message bodies", (
   });
 });
 
-// Sample dialogues are authored content stored once and rendered per turn, so they keep the
-// default "resolve" mode. They sit next to dialogue history in the assembled prompt but take a
-// different code path, and crucially pass the *real* triggerer as `triggererName` which is why
-// they never suffered the persona-name collapse. Pinned here so widening "preserve" cannot
-// silently turn stored macros into literal braces in the prompt.
+// Sample dialogues pass the real triggererName and keep "resolve" mode, so widening "preserve" must not break them.
 describe("buildSampleDialogueContextItems — identity macros still resolve", () => {
   async function buildSamples(inputs: string[], outputs: string[]): Promise<string[]> {
     const items = await buildSampleDialogueContextItems({

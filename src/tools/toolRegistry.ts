@@ -1,8 +1,3 @@
-/**
- * Central tool registry for managing all available tools
- * Provides registration, discovery, and execution of tools
- */
-
 import { log } from "../utils/misc/logger";
 import type {
   Tool,
@@ -25,13 +20,30 @@ import {
 import { localizer } from "@/utils/text/localizer";
 import { refreshToolExecutionContext } from "@/tools/availability";
 import { configToFeatureFlags } from "@/utils/tools/featureFlagMapper";
+import { getActionSelectorNames, unavailableToolAction } from "@/utils/tools/toolActions";
 
 const BUILTIN_TOOL_ALIASES: Record<string, string> = {
-  remember_this_fact: "create_long_term_memory",
+  remember_this_fact: "manage_long_term_memory",
 };
 
 function resolveBuiltInToolAlias(toolName: string): string {
   return BUILTIN_TOOL_ALIASES[toolName] ?? toolName;
+}
+
+function resolveToolArgs(
+  toolName: string,
+  args: Record<string, unknown>,
+  messageIdMap?: MessageIdMap,
+): Record<string, unknown> {
+  const resolved = resolveOpaqueIds(args, messageIdMap);
+  if (toolName !== "remember_this_fact") return resolved;
+  const { target_user_discord_id, target_user_nickname, ...memoryArgs } = resolved;
+  const target = memoryArgs.target_user ?? target_user_nickname ?? target_user_discord_id;
+  return {
+    ...memoryArgs,
+    ...(target !== undefined ? { target_user: target } : {}),
+    action: resolved.action === undefined || resolved.action === "create" ? "create" : undefined,
+  };
 }
 
 function toolNameDistance(left: string, right: string): number {
@@ -87,18 +99,11 @@ function resolveOpaqueIds(args: Record<string, unknown>, messageIdMap?: MessageI
 export type { ToolContext } from "../types/tool/interfaces";
 export type { ToolStateForContext } from "@/tools/availability";
 
-/**
- * Central registry for all tools
- * Implements singleton pattern to ensure single source of truth
- */
 class ToolRegistryImpl implements ToolRegistryInterface {
   private tools = new Map<string, Tool>();
   private executionHistory: ToolExecutionEvent[] = [];
   private readonly maxHistorySize = 1000;
 
-  /**
-   * @throws Error if tool with same name already exists
-   */
   registerTool(tool: Tool): void {
     if (this.tools.has(tool.name)) {
       throw new Error(`Tool with name '${tool.name}' is already registered`);
@@ -110,37 +115,19 @@ class ToolRegistryImpl implements ToolRegistryInterface {
     log.info(`Registered tool: ${tool.name} (category: ${tool.category})`);
   }
 
-  /**
-   * @param name - Tool name to lookup
-   * @returns Tool instance or undefined if not found
-   */
   getTool(name: string): Tool | undefined {
     const resolvedName = resolveBuiltInToolAlias(name);
     return this.tools.get(resolvedName);
   }
 
-  /**
-   * @param provider - Provider name (e.g., "google", "openai")
-   * @param context - Tool context for checking feature flags and permissions
-   */
   getAvailableTools(provider: string, context: ToolContext): Tool[] {
     return getAvailableToolsForProvider(this.tools.values(), provider, context);
   }
 
-  /**
-   * Get tools available for context building (only checks feature flags, no Discord permissions)
-   * Used when building context instructions where we don't have full Discord context
-   * @param provider - Provider name (e.g., "google", "openai")
-   */
   getAvailableToolsForContext(provider: string, stateForContext: ToolStateForContext): Tool[] {
     return getAvailableToolsForContextFromRegistry(this.tools.values(), provider, stateForContext);
   }
 
-  /**
-   * Get all available tools (built-in + MCP) with feature flag filtering
-   * This is the new centralized method that replaces provider-specific filtering
-   * @param provider - Provider name (e.g., "google", "openai")
-   */
   async getAvailableToolsWithMCP(
     provider: string,
     stateForContext: ToolStateForContext,
@@ -148,24 +135,15 @@ class ToolRegistryImpl implements ToolRegistryInterface {
     return getAvailableToolsWithMCPFromRegistry(this.tools.values(), provider, stateForContext);
   }
 
-  /**
-   * Get all registered tools
-   */
   getAllTools(): Tool[] {
     return Array.from(this.tools.values());
   }
 
   getReservedToolNames(): Set<string> {
-    return new Set([...this.tools.keys(), ...Object.keys(BUILTIN_TOOL_ALIASES)]);
+    return new Set([...this.tools.keys(), ...Object.keys(BUILTIN_TOOL_ALIASES), ...getActionSelectorNames()]);
   }
 
-  /**
-   * Check if a tool requires a follow-up generation after execution
-   * Built-in tools check the `requiresFollowUp` property; guild MCP tools always return true
-   * because the model has to present a remote tool's result
-   * @param serverId - Optional internal server_id for guild MCP check
-   * @returns Promise<boolean> - True if the tool needs a follow-up generation
-   */
+  // Guild MCP tools always require follow-up generation because the model must present the remote tool's result.
   async requiresFollowUp(functionName: string, serverId?: number): Promise<boolean> {
     const resolvedFunctionName = resolveBuiltInToolAlias(functionName);
 
@@ -180,10 +158,6 @@ class ToolRegistryImpl implements ToolRegistryInterface {
     return tool?.requiresFollowUp ?? false;
   }
 
-  /**
-   * Execute a tool by name with given arguments and context
-   * Supports built-in tools and guild MCP functions
-   */
   async executeTool(toolName: string, args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
     const startTime = Date.now();
     const resolvedToolName = resolveBuiltInToolAlias(toolName);
@@ -197,7 +171,7 @@ class ToolRegistryImpl implements ToolRegistryInterface {
     const resolvedArgs =
       context.preparedToolRequest?.name === resolvedToolName && context.preparedToolRequest.args === args
         ? args
-        : resolveOpaqueIds(args, context.messageIdMap);
+        : resolveToolArgs(toolName, args, context.messageIdMap);
 
     const serverId = context.tomoriState?.server_id;
     if (serverId) {
@@ -269,18 +243,15 @@ class ToolRegistryImpl implements ToolRegistryInterface {
     return this.executeBuiltInTool(resolvedToolName, resolvedArgs, context, startTime);
   }
 
-  /** Alias and opaque targets must be fixed before reviewing effects. */
+  // Aliases and opaque targets must be resolved before reviewing effects, so effect checks see the canonical tool
+  // name and real IDs.
   async prepareToolRequest(toolName: string, args: Record<string, unknown>, context: ToolContext) {
     return {
       name: resolveBuiltInToolAlias(toolName),
-      args: resolveOpaqueIds(structuredClone(args), context.messageIdMap),
+      args: resolveToolArgs(toolName, structuredClone(args), context.messageIdMap),
     };
   }
 
-  /**
-   * @param args - Tool arguments
-   * @param startTime - Execution start time for metrics
-   */
   private async executeBuiltInTool(
     toolName: string,
     args: Record<string, unknown>,
@@ -309,6 +280,15 @@ class ToolRegistryImpl implements ToolRegistryInterface {
 
     if (!isBuiltInToolAvailable(tool, context.provider, context)) {
       return { success: false, error: localizer(context.locale, "tools.execution.unavailable", { tool: toolName }) };
+    }
+
+    if (
+      tool.withActions &&
+      typeof args.action === "string" &&
+      tool.parameters.properties.action?.enum?.includes(args.action)
+    ) {
+      const actionFailure = unavailableToolAction(tool, args.action, context);
+      if (actionFailure) return actionFailure;
     }
 
     try {
@@ -368,21 +348,15 @@ class ToolRegistryImpl implements ToolRegistryInterface {
   }
 
   getExecutionHistory(limit = 100): ToolExecutionEvent[] {
-    return this.executionHistory.slice(-limit).reverse(); // Most recent first
+    return this.executionHistory.slice(-limit).reverse();
   }
 
-  /**
-   * Clear the tool registry (useful for testing)
-   */
   clearRegistry(): void {
     this.tools.clear();
     this.executionHistory = [];
     log.info("Tool registry cleared");
   }
 
-  /**
-   * Get registry statistics
-   */
   getStats(): {
     totalTools: number;
     toolsByCategory: Record<string, number>;
@@ -396,7 +370,7 @@ class ToolRegistryImpl implements ToolRegistryInterface {
     }
 
     const recentExecutions = this.executionHistory.filter(
-      (event) => Date.now() - event.timestamp.getTime() < 24 * 60 * 60 * 1000, // Last 24 hours
+      (event) => Date.now() - event.timestamp.getTime() < 24 * 60 * 60 * 1000,
     ).length;
 
     return {
@@ -407,11 +381,6 @@ class ToolRegistryImpl implements ToolRegistryInterface {
     };
   }
 
-  /**
-   * Validate tool structure and required properties
-   * @param tool - Tool to validate
-   * @throws Error if tool is invalid
-   */
   private validateTool(tool: Tool): void {
     if (!tool.name || tool.name.trim().length === 0) {
       throw new Error("Tool must have a non-empty name");
@@ -438,10 +407,6 @@ class ToolRegistryImpl implements ToolRegistryInterface {
     }
   }
 
-  /**
-   * Record a tool execution event in history
-   * @param event - Execution event to record
-   */
   private recordExecution(event: ToolExecutionEvent): void {
     this.executionHistory.push(event);
 
@@ -455,10 +420,6 @@ export const ToolRegistry = new ToolRegistryImpl();
 
 export function registerTool(tool: Tool): void {
   ToolRegistry.registerTool(tool);
-}
-
-export function getTool(name: string): Tool | undefined {
-  return ToolRegistry.getTool(name);
 }
 
 export function getAvailableTools(provider: string, context: ToolContext): Tool[] {

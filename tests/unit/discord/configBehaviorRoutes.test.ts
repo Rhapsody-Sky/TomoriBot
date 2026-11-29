@@ -1,15 +1,13 @@
-/**
- * Route coverage for Behavior > General and Trigger.
- *
- * These cases dispatch through the real registry, policy, and route handler. Repository spies
- * only observe the canonical methods the handler should call, which keeps the authorization and
- * acknowledgement assertions on the actual wiring.
- */
 import { humanizerSettingsFromDegree, pickHumanizerSettings } from "@/constants/humanizer";
 import { type HumanizerCheckboxGroup, humanizerCheckboxFieldName } from "@/utils/discord/humanizerOptions";
 import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { ChannelType, ComponentType, type Client } from "discord.js";
-import type { RandomTriggerRow, TomoriState } from "@/types/db/schema";
+import {
+  serverStmConfigSchema,
+  type RandomTriggerRow,
+  type ServerStmConfigRow,
+  type TomoriState,
+} from "@/types/db/schema";
 import * as shortTermMemoryCache from "@/utils/cache/shortTermMemoryCache";
 import * as tomoriStateCache from "@/utils/cache/tomoriStateCache";
 import { configRepository, serverScheduleRepository } from "@/utils/db/repositories";
@@ -47,6 +45,11 @@ import {
   buildBehaviorNoticeVisibilityModal,
   buildBehaviorStmParametersModal,
   BEHAVIOR_STM_CATEGORY_PREFIX,
+  BEHAVIOR_STM_CONTENT_DEPTH_FIELD,
+  BEHAVIOR_STM_CRUDE_MESSAGES_FIELD,
+  BEHAVIOR_STM_REFRESH_CADENCE_FIELD,
+  BEHAVIOR_STM_RENDER_MODE_FIELD,
+  BEHAVIOR_STM_SUMMARIZER_INSTRUCTIONS_FIELD,
   buildBehaviorToolContextModal,
   buildBehaviorToolTriggerAddModal,
   buildBehaviorToolTriggerRemoveModal,
@@ -54,6 +57,7 @@ import {
   buildBehaviorRandomAddModal,
   buildBehaviorRandomRemoveModal,
 } from "@/utils/discord/ui/configBehaviorModals";
+import { DEFAULT_STM_REFRESH_CADENCE, DEFAULT_STM_SUMMARIZER_INSTRUCTIONS } from "@/utils/memory/stmSummarizer";
 import { initializeLocalizer, localizer } from "@/utils/text/localizer";
 import { TOOL_NOTICE_DEFINITIONS } from "@/constants/toolNotices";
 import { localizedCopy, localizedProse } from "../../helpers/localeCases";
@@ -94,6 +98,8 @@ function makeState(): TomoriState {
       always_reply_enabled: false,
       cooldown_type: 0,
       cooldown_length: 5,
+      fast_regeneration_retry_enabled: false,
+      fast_regeneration_continue_enabled: false,
     },
   } as unknown as TomoriState;
 }
@@ -119,18 +125,13 @@ function makeRandomTrigger(): RandomTriggerRow & { trigger_id: number } {
 interface Harness {
   dependencies: Partial<ConfigRouteDependencies>;
   scope: ConfigScope;
-  /** Payloads every interaction in this harness has edited, oldest first. */
   readonly edits: unknown[];
-  /** Payloads every interaction in this harness has replied or followed up with, oldest first. */
   readonly replies: unknown[];
   modals: unknown[];
   deferredAtWrite: boolean[];
   telemetry: string[];
-  /** Values the intercepted modal store holds, keyed by interaction id then field id. */
   selectValues: Map<string, Map<string, string>>;
-  /** Checkbox payloads by interaction id; an interaction with none set reads every group as empty. */
   checkboxValues: Map<string, Map<string, string[]>>;
-  /** Files the newest interaction's arrays behind the running `edits`/`replies` views. */
   record: (interaction: RouteInteraction) => void;
 }
 
@@ -197,6 +198,8 @@ function makeHarness(inGuild = true): Harness {
           alwaysReplyEnabled: current.config.always_reply_enabled ?? false,
           cooldownType: current.config.cooldown_type ?? 0,
           cooldownLength: current.config.cooldown_length ?? 5,
+          fastRegenerationRetryEnabled: current.config.fast_regeneration_retry_enabled,
+          fastRegenerationContinueEnabled: current.config.fast_regeneration_continue_enabled,
         },
       }),
       loadPermissionsView: async () => ({
@@ -215,11 +218,8 @@ function makeInteraction(
   options: {
     kind?: "button" | "modal" | "select";
     fields?: Record<string, string>;
-    /** Component type per field id, for modal fields that are not text inputs. */
     componentTypes?: Record<string, number>;
-    /** Values the reader should find in the intercepted store, keyed by field id. */
     selectValues?: Record<string, string>;
-    /** Checkbox payloads keyed by field id; a field left out reads as never submitted. */
     checkboxValues?: Record<string, string[]>;
     values?: string[];
     isManager?: boolean;
@@ -248,9 +248,8 @@ function makeInteraction(
   // repaint from has to be present there.
   interaction.guild?.channels.cache.set("channel-1", { type: ChannelType.GuildText, name: "lounge" });
 
-  // The route's text reader checks the submitted component's type before reading it, because
-  // discord.js keys every submitted component by custom id whatever its kind. The shared factory's
-  // presence map cannot carry a type, so the richer one is attached here.
+  // The route checks each submitted component's type by custom id because discord.js keys all
+  // components together, so this map adds the component type the shared factory omits.
   const submittedFields = options.fields ?? {};
   const fieldRows = new Map(
     Object.entries(submittedFields).map(([fieldId, value]) => [
@@ -289,12 +288,6 @@ function collectRawComponentTypes(value: unknown): number[] {
   ];
 }
 
-/**
- * Maps each modal field's custom id to the type of the component the reader will actually receive.
- *
- * The component carrying a custom id sits one level below the label that wraps it, so the type of
- * interest is the innermost one.
- */
 function collectModalFieldTypes(payload: unknown): Map<string, number> {
   const types = new Map<string, number>();
 
@@ -379,6 +372,8 @@ const D9_WIRE_CONTRACT: ReadonlyArray<readonly [string, Parameters<typeof buildC
   ],
   ["config:v2:beh-dtm-set:en-US:1", { action: "behavior-dtm-set", locale: "en-US", enabled: true }],
   ["config:v2:beh-always-set:en-US:0", { action: "behavior-always-set", locale: "en-US", enabled: false }],
+  ["config:v2:beh-retry-set:en-US:1", { action: "behavior-retry-set", locale: "en-US", enabled: true }],
+  ["config:v2:beh-continue-set:en-US:0", { action: "behavior-continue-set", locale: "en-US", enabled: false }],
   ["config:v2:beh-cooldown-open:en-US", { action: "behavior-cooldown-open", locale: "en-US" }],
   [
     "config:v2:beh-cooldown-sub:en-US:nonce1234567",
@@ -439,7 +434,7 @@ describe("config Behavior routes", () => {
     const events: string[] = [];
     const update = spyOn(configRepository, "updateCapabilitiesConfig").mockImplementation(async (_serverId, patch) => {
       events.push("write");
-      expect(patch).toEqual({ short_term_memory_enabled: false });
+      expect(patch).toEqual({ short_term_memory_enabled: true });
       return true;
     });
     const invalidate = spyOn(tomoriStateCache, "invalidateTomoriStateCache").mockImplementation(() => {
@@ -449,7 +444,7 @@ describe("config Behavior routes", () => {
       const harness = makeHarness();
       const interaction = makeInteraction(
         harness,
-        buildConfigRouteId({ action: "behavior-stm-enabled-set", locale: "en-US", enabled: false }),
+        buildConfigRouteId({ action: "behavior-stm-enabled-set", locale: "en-US", enabled: true }),
       );
 
       await dispatch(harness, interaction);
@@ -502,6 +497,8 @@ describe("config Behavior routes", () => {
       "behavior-limits-submit": { wireToken: "beh-limits-sub", fields: ["nonce"] },
       "behavior-dtm-set": { wireToken: "beh-dtm-set", fields: ["enabled"] },
       "behavior-always-set": { wireToken: "beh-always-set", fields: ["enabled"] },
+      "behavior-retry-set": { wireToken: "beh-retry-set", fields: ["enabled"] },
+      "behavior-continue-set": { wireToken: "beh-continue-set", fields: ["enabled"] },
       "behavior-cooldown-open": { wireToken: "beh-cooldown-open", fields: [] },
       "behavior-cooldown-submit": { wireToken: "beh-cooldown-sub", fields: ["nonce"] },
       "behavior-tool-mode-set": { wireToken: "beh-tool-mode-set", fields: ["enabled"] },
@@ -542,9 +539,8 @@ describe("config Behavior routes", () => {
   });
 
   it("never renders a field the write path reads as text as a radio group", () => {
-    // A radio group is keyed by custom id like any other component, so reading it with
-    // `getTextInputValue` finds the id, fails the type check, and throws out of the route. Pinning
-    // the types makes a builder change that breaks that pairing fail in CI rather than in a guild.
+    // Reading a radio group with getTextInputValue fails discord.js's type check at runtime,
+    // so pinning the raw component types catches builder-route mismatches in tests.
     const nonce = "nonce1234567";
     const humanizerFields = collectModalFieldTypes(
       buildBehaviorHumanizerModal("en-US", nonce, humanizerSettingsFromDegree(1)),
@@ -576,20 +572,20 @@ describe("config Behavior routes", () => {
     const memoryTypes = collectRawComponentTypes(buildBehaviorMemoryTaggingModal("en-US", "nonce1234567", false, true));
     const stmTypes = collectRawComponentTypes(buildBehaviorStmParametersModal("en-US", "nonce1234567", null));
 
-    expect(addTypes).toContain(18); // Label
-    expect(addTypes).toContain(8); // Channel Select
-    expect(addTypes).toContain(22); // Checkbox Group
-    expect(addTypes).toContain(4); // Text Input
-    expect(humanizerTypes).toContain(18); // Label
-    expect(humanizerTypes).toContain(22); // Checkbox Group
-    expect(removeTypes).toContain(18); // Label
-    expect(removeTypes).toContain(22); // Checkbox Group
-    expect(experimentalTypes).toContain(4); // Text Input
-    expect(triggerTypes).toContain(3); // String Select
-    expect(triggerRemoveTypes).toContain(22); // Checkbox Group
-    expect(noticeTypes).toContain(22); // Checkbox Group
-    expect(memoryTypes).toContain(21); // Radio Group
-    expect(stmTypes).toContain(21); // Radio Group
+    expect(addTypes).toContain(18);
+    expect(addTypes).toContain(8);
+    expect(addTypes).toContain(22);
+    expect(addTypes).toContain(4);
+    expect(humanizerTypes).toContain(18);
+    expect(humanizerTypes).toContain(22);
+    expect(removeTypes).toContain(18);
+    expect(removeTypes).toContain(22);
+    expect(experimentalTypes).toContain(4);
+    expect(triggerTypes).toContain(3);
+    expect(triggerRemoveTypes).toContain(22);
+    expect(noticeTypes).toContain(22);
+    expect(memoryTypes).toContain(21);
+    expect(stmTypes).toContain(21);
 
     const fiftyTriggerEntries = Object.fromEntries(
       ["image", "video", "voice", "reminder", "search"].map((target) => [
@@ -740,8 +736,8 @@ describe("config Behavior routes", () => {
   });
 
   it("reads the humanizer toggles from the checkbox store, not from the modal text fields", async () => {
-    // The toggles are rendered as a checkbox group, so they never arrive as text. Carrying a value
-    // as a text field must therefore leave the setting untouched rather than read as "all off".
+    // Humanizer toggles render as a checkbox group, so submitting a text field with the same
+    // prefix must leave the setting untouched rather than reading as all off.
     const harness = makeHarness(false);
     const update = spyOn(configRepository, "updateChatConfig").mockResolvedValue(true);
     const field = buildConfigModalFieldId(BEHAVIOR_HUMANIZER_FIELD, "nonce1234567");
@@ -909,6 +905,31 @@ describe("config Behavior routes", () => {
     );
     expect(update).not.toHaveBeenCalled();
     update.mockRestore();
+  });
+
+  it("writes each reply reaction setting independently after acknowledging", async () => {
+    const harness = makeHarness(true);
+    const invalidate = spyOn(tomoriStateCache, "invalidateTomoriStateCache").mockImplementation(() => {});
+    const update = spyOn(configRepository, "updateTriggerBehaviorConfig").mockResolvedValue(true);
+    try {
+      for (const [action, column] of [
+        ["behavior-retry-set", "fast_regeneration_retry_enabled"],
+        ["behavior-continue-set", "fast_regeneration_continue_enabled"],
+      ] as const) {
+        const interaction = makeInteraction(harness, buildConfigRouteId({ action, locale: "en-US", enabled: true }));
+        update.mockImplementation(async (_serverId, patch) => {
+          expect(interaction.deferred || interaction.replied).toBe(true);
+          expect(patch).toEqual({ [column]: true });
+          return true;
+        });
+        await dispatch(harness, interaction);
+        expect(update).toHaveBeenLastCalledWith(9, { [column]: true });
+        expect(invalidate).toHaveBeenLastCalledWith(harness.scope.serverDiscId);
+      }
+    } finally {
+      update.mockRestore();
+      invalidate.mockRestore();
+    }
   });
 
   it("acknowledges before writing Deliberate Tool Mode", async () => {
@@ -1095,6 +1116,136 @@ describe("config Behavior routes", () => {
     update.mockRestore();
   });
 
+  it("prefills STM instructions and saves only changes to the override", async () => {
+    const harness = makeHarness(true);
+    const locale = "en-US";
+    const nonce = "nonce1234567";
+    const fieldId = buildConfigModalFieldId(BEHAVIOR_STM_SUMMARIZER_INSTRUCTIONS_FIELD, nonce);
+    const openId = buildConfigRouteId({ action: "behavior-stm-prompt-open", locale });
+    const submitId = buildConfigRouteId({ action: "behavior-stm-prompt-submit", locale, nonce });
+    let config: ServerStmConfigRow | null = null;
+    const getConfig = spyOn(shortTermMemoryRepository, "getStmConfig").mockImplementation(async () => config);
+    const upsert = spyOn(shortTermMemoryRepository, "upsertStmConfig").mockImplementation(async (serverId, patch) => {
+      config = serverStmConfigSchema.parse({ ...config, server_id: serverId, ...patch });
+      return true;
+    });
+    const open = async (value: string) => {
+      const interaction = makeInteraction(harness, openId);
+      await dispatch(harness, interaction);
+      expect(interaction.deferred).toBe(false);
+      expect(harness.modals.at(-1)).toMatchObject({
+        custom_id: submitId,
+        components: [
+          expect.objectContaining({
+            label: localizedCopy(locale, "commands.config.panel.stm_summarizer_instructions_label"),
+            description: localizedCopy(locale, "commands.config.panel.stm_summarizer_instructions_description"),
+            component: expect.objectContaining({
+              custom_id: fieldId,
+              type: ComponentType.TextInput,
+              value,
+              required: false,
+            }),
+          }),
+        ],
+      });
+    };
+    const submit = (fields: Record<string, string>) =>
+      dispatch(harness, makeInteraction(harness, submitId, { kind: "modal", fields }));
+    const lastReceipt = () => collectTextDisplays(harness.edits.at(-1)).join("\n");
+    const unchanged = localizedProse(locale, "commands.config.panel.state_no_changes_heading");
+    const override = "Keep unresolved plans and decisions.";
+    try {
+      await open(DEFAULT_STM_SUMMARIZER_INSTRUCTIONS);
+      await submit({ [fieldId]: DEFAULT_STM_SUMMARIZER_INSTRUCTIONS });
+      expect(lastReceipt()).toMatch(unchanged);
+
+      await submit({ [fieldId]: `  ${override}  ` });
+      expect(lastReceipt()).toMatch(localizedProse(locale, "commands.config.panel.state_updated_heading"));
+      await open(override);
+      await submit({ [fieldId]: override });
+      expect(lastReceipt()).toMatch(unchanged);
+
+      await submit({});
+      expect(lastReceipt()).toMatch(localizedProse(locale, "commands.config.panel.stale_heading"));
+      await submit({ [fieldId]: "" });
+      expect(lastReceipt()).toMatch(localizedProse(locale, "commands.config.panel.state_updated_heading"));
+      await open(DEFAULT_STM_SUMMARIZER_INSTRUCTIONS);
+
+      expect(upsert.mock.calls).toEqual([
+        [9, { summarizer_instructions_override: override }],
+        [9, { summarizer_instructions_override: null }],
+      ]);
+    } finally {
+      upsert.mockRestore();
+      getConfig.mockRestore();
+    }
+  });
+
+  it("opens and saves the STM parameters without a nudge depth field", async () => {
+    const harness = makeHarness(true);
+    const locale = "en-US";
+    const nonce = "nonce1234567";
+    const cadenceId = buildConfigModalFieldId(BEHAVIOR_STM_REFRESH_CADENCE_FIELD, nonce);
+    const renderModeId = buildConfigModalFieldId(BEHAVIOR_STM_RENDER_MODE_FIELD, nonce);
+    const crudeId = buildConfigModalFieldId(BEHAVIOR_STM_CRUDE_MESSAGES_FIELD, nonce);
+    const contentDepthId = buildConfigModalFieldId(BEHAVIOR_STM_CONTENT_DEPTH_FIELD, nonce);
+    const getConfig = spyOn(shortTermMemoryRepository, "getStmConfig").mockResolvedValue(null);
+    const upsert = spyOn(shortTermMemoryRepository, "upsertStmConfig").mockResolvedValue(true);
+    try {
+      await dispatch(
+        harness,
+        makeInteraction(harness, buildConfigRouteId({ action: "behavior-stm-parameters-open", locale })),
+      );
+      const [modal] = harness.modals;
+      expect(collectModalFieldTypes(modal)).toEqual(
+        new Map([
+          [cadenceId, ComponentType.TextInput],
+          [renderModeId, ComponentType.RadioGroup],
+          [crudeId, ComponentType.TextInput],
+          [contentDepthId, ComponentType.TextInput],
+        ]),
+      );
+      expect(modal).toMatchObject({
+        components: expect.arrayContaining([
+          expect.objectContaining({
+            label: localizedCopy(locale, "commands.config.panel.stm_refresh_cadence_label"),
+            component: expect.objectContaining({ custom_id: cadenceId, value: String(DEFAULT_STM_REFRESH_CADENCE) }),
+          }),
+          expect.objectContaining({
+            component: expect.objectContaining({
+              custom_id: renderModeId,
+              options: expect.arrayContaining([
+                expect.objectContaining({ value: "supersede", default: false }),
+                expect.objectContaining({ value: "crude_summary", default: true }),
+              ]),
+            }),
+          }),
+        ]),
+      });
+
+      await dispatch(
+        harness,
+        makeInteraction(harness, buildConfigRouteId({ action: "behavior-stm-parameters-submit", locale, nonce }), {
+          kind: "modal",
+          fields: { [cadenceId]: "100", [crudeId]: "8", [contentDepthId]: "-1" },
+          selectValues: { [renderModeId]: "crude_summary" },
+        }),
+      );
+      expect(upsert).toHaveBeenCalledWith(9, {
+        refresh_cadence: 100,
+        render_mode: "crude_summary",
+        crude_message_count: 8,
+        content_injection_depth: -1,
+      });
+      expect(collectTextDisplays(harness.edits.at(-1)).join("\n")).toMatch(
+        localizedProse(locale, "commands.config.panel.state_updated_heading"),
+      );
+    } finally {
+      upsert.mockRestore();
+      getConfig.mockRestore();
+    }
+  });
+
   it("discloses active STM scopes before the category write and clears only those cache records", async () => {
     const harness = makeHarness(true);
     const nonce = "nonce1234567";
@@ -1206,7 +1357,6 @@ describe("config Behavior routes", () => {
       harness,
       makeInteraction(harness, buildConfigRouteId({ action: "behavior-random-add-submit", locale: "en-US", nonce }), {
         kind: "modal",
-        // No settings value is submitted; the prefill was removed in favour of a placeholder.
         fields: {},
       }),
     );
@@ -1244,6 +1394,8 @@ describe("config Behavior routes", () => {
         alwaysReplyEnabled: current.config.always_reply_enabled ?? false,
         cooldownType: current.config.cooldown_type ?? 0,
         cooldownLength: current.config.cooldown_length ?? 5,
+        fastRegenerationRetryEnabled: current.config.fast_regeneration_retry_enabled,
+        fastRegenerationContinueEnabled: current.config.fast_regeneration_continue_enabled,
       },
     });
     harness.dependencies.takeCheckboxValues = () => [];
@@ -1346,6 +1498,8 @@ describe("config Behavior routes", () => {
         alwaysReplyEnabled: current.config.always_reply_enabled ?? false,
         cooldownType: current.config.cooldown_type ?? 0,
         cooldownLength: current.config.cooldown_length ?? 5,
+        fastRegenerationRetryEnabled: current.config.fast_regeneration_retry_enabled,
+        fastRegenerationContinueEnabled: current.config.fast_regeneration_continue_enabled,
       },
     });
     await dispatch(
@@ -1385,6 +1539,8 @@ describe("config Behavior routes", () => {
           alwaysReplyEnabled: current.config.always_reply_enabled ?? false,
           cooldownType: current.config.cooldown_type ?? 0,
           cooldownLength: current.config.cooldown_length ?? 5,
+          fastRegenerationRetryEnabled: current.config.fast_regeneration_retry_enabled,
+          fastRegenerationContinueEnabled: current.config.fast_regeneration_continue_enabled,
         },
       });
       await dispatch(
@@ -1434,6 +1590,8 @@ describe("config Behavior routes", () => {
         alwaysReplyEnabled: current.config.always_reply_enabled ?? false,
         cooldownType: current.config.cooldown_type ?? 0,
         cooldownLength: current.config.cooldown_length ?? 5,
+        fastRegenerationRetryEnabled: current.config.fast_regeneration_retry_enabled,
+        fastRegenerationContinueEnabled: current.config.fast_regeneration_continue_enabled,
       },
     });
     await dispatch(
@@ -1473,6 +1631,8 @@ describe("config Behavior routes", () => {
         alwaysReplyEnabled: current.config.always_reply_enabled ?? false,
         cooldownType: current.config.cooldown_type ?? 0,
         cooldownLength: current.config.cooldown_length ?? 5,
+        fastRegenerationRetryEnabled: current.config.fast_regeneration_retry_enabled,
+        fastRegenerationContinueEnabled: current.config.fast_regeneration_continue_enabled,
       },
     });
     await dispatch(
@@ -1510,6 +1670,8 @@ describe("config Behavior routes", () => {
         alwaysReplyEnabled: current.config.always_reply_enabled ?? false,
         cooldownType: current.config.cooldown_type ?? 0,
         cooldownLength: current.config.cooldown_length ?? 5,
+        fastRegenerationRetryEnabled: current.config.fast_regeneration_retry_enabled,
+        fastRegenerationContinueEnabled: current.config.fast_regeneration_continue_enabled,
       },
     });
 
@@ -1529,7 +1691,6 @@ describe("config Behavior routes", () => {
     const edit = JSON.stringify(harness.edits[0]);
     expect(edit).toContain(buildConfigRouteId({ action: "behavior-random-remove-select", locale: "en-US" }));
     expect(edit).toContain(String(CONFIG_PERSONA_SELECT_PAGE_SIZE * CONFIG_RANDOM_TRIGGER_CHECKBOX_CAPACITY));
-    // Window paging keeps the page inside the removal-range state rather than the ordinary page.
     expect(edit).toContain(buildConfigRouteId({ action: "behavior-random-remove-cancel", locale: "en-US" }));
     expect(edit).not.toContain(buildConfigRouteId({ action: "behavior-random-add-open", locale: "en-US" }));
   });
@@ -1558,6 +1719,8 @@ describe("config Behavior routes", () => {
         alwaysReplyEnabled: current.config.always_reply_enabled ?? false,
         cooldownType: current.config.cooldown_type ?? 0,
         cooldownLength: current.config.cooldown_length ?? 5,
+        fastRegenerationRetryEnabled: current.config.fast_regeneration_retry_enabled,
+        fastRegenerationContinueEnabled: current.config.fast_regeneration_continue_enabled,
       },
     });
 
@@ -1581,7 +1744,6 @@ describe("config Behavior routes", () => {
     const ordinary = JSON.stringify(harness.edits[1]);
     expect(ordinary).toContain(buildConfigRouteId({ action: "behavior-random-add-open", locale: "en-US" }));
     expect(ordinary).not.toContain(buildConfigRouteId({ action: "behavior-random-remove-select", locale: "en-US" }));
-    // Cancel lands back on the first schedule page, where the summary still reports the overflow.
     expect(ordinary).toMatch(localizedProse("en-US", "commands.config.panel.random_trigger_more"));
   });
 });

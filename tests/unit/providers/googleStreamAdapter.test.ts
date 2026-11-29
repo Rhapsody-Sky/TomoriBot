@@ -77,10 +77,89 @@ it("records the final Google request shape on rejection without retaining its co
   }
 });
 
-/**
- * Builds a RawStreamChunk wrapping a Google-shaped data object.
- * chunk.data is typed as unknown so no type assertion is needed in the fixture.
- */
+it("retries without images once when Gemini cannot process an input image", async () => {
+  const info = spyOn(log, "info").mockImplementation(() => {});
+  const warn = spyOn(log, "warn").mockImplementation(() => {});
+  const section = spyOn(log, "section").mockImplementation(() => {});
+  const image =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jG5kAAAAASUVORK5CYII=";
+  try {
+    for (const retrySucceeds of [true, false]) {
+      const requests: Array<{ contents: Array<{ parts: Array<Record<string, unknown>> }> }> = [];
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).startsWith("data:")) return originalFetch(input, init);
+        requests.push(JSON.parse(String(init?.body)));
+        if (requests.length === 1) {
+          return new Response(
+            JSON.stringify({
+              error: { code: 400, message: "Unable to process input image. Please retry.", status: "INVALID_ARGUMENT" },
+            }),
+            { status: 400 },
+          );
+        }
+        if (!retrySucceeds) {
+          return new Response(
+            JSON.stringify({ error: { code: 429, message: "Quota exceeded", status: "RESOURCE_EXHAUSTED" } }),
+            { status: 429 },
+          );
+        }
+        const chunk = {
+          candidates: [{ content: { role: "model", parts: [{ text: "hello" }] }, finishReason: "STOP" }],
+        };
+        return new Response(`data: ${JSON.stringify(chunk)}\r\n\r\n`, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }) as typeof fetch;
+      const context = {
+        channel: { id: "channel-1" },
+        client: {},
+        tomoriState: createPersona({
+          llm: createLlmRow({ llm_provider: "google", llm_codename: "gemini-3.5-flash-lite", sees_images: true }),
+        }),
+        contextItems: [
+          {
+            role: "user",
+            parts: [
+              { type: "text", text: "look" },
+              { type: "image", uri: image, mimeType: "image/png" },
+            ],
+          },
+        ],
+        currentTurnModelParts: [],
+        provider: "google",
+        locale: "en-US",
+      } as unknown as StreamContext;
+      const adapter = new GoogleStreamAdapter();
+      const chunks: RawStreamChunk[] = [];
+      for await (const chunk of adapter.startStream(
+        { model: "gemini-3.5-flash-lite", apiKey: "key" } as StreamConfig,
+        context,
+      )) {
+        chunks.push(chunk);
+      }
+
+      const inlineParts = (request: (typeof requests)[number]) =>
+        request.contents.flatMap((content) => content.parts).filter((part) => "inlineData" in part);
+      expect(requests).toHaveLength(2);
+      expect(inlineParts(requests[0])).toHaveLength(1);
+      expect(inlineParts(requests[1])).toHaveLength(0);
+      expect(context.requestDiagnostics).toMatchObject({ imageFallbackRemoved: 1, lastTurn: { inlineDataParts: 0 } });
+      const processed = chunks.map((chunk) => adapter.processChunk(chunk));
+      if (retrySucceeds) {
+        expect(processed.map((chunk) => chunk.type)).not.toContain("error");
+        expect(processed.filter((chunk) => chunk.type === "text").map((chunk) => chunk.content)).toEqual(["hello"]);
+      } else {
+        expect(processed.at(-1)?.type).toBe("error");
+      }
+    }
+  } finally {
+    info.mockRestore();
+    warn.mockRestore();
+    section.mockRestore();
+  }
+});
+
 function makeGoogleChunk(data: Record<string, unknown>): RawStreamChunk {
   return { data, provider: "google", metadata: { timestamp: Date.now() } };
 }
@@ -97,11 +176,9 @@ describe("GoogleStreamAdapter.processChunk", () => {
 
   it("captures thought summary in thoughts and emits no visible text", () => {
     const adapter = new GoogleStreamAdapter();
-    // Chunk with only thoughtSummary, no text field
     const result = adapter.processChunk(makeGoogleChunk({ thoughtSummary: "internal reasoning step" }));
 
     expect(result.type).toBe("text");
-    // Reasoning must not surface as visible Discord text
     expect(result.content).toBe("");
     expect(result.thoughts).toBeDefined();
     expect(result.thoughts?.[0]).toMatchObject({ kind: "summary", content: "internal reasoning step" });
@@ -113,7 +190,6 @@ describe("GoogleStreamAdapter.processChunk", () => {
 
     expect(result.type).toBe("text");
     expect(result.content).toBe("Visible reply.");
-    // Reasoning must not be mixed into visible content
     expect(result.content).not.toContain("hidden thought");
     expect(result.thoughts?.[0]).toMatchObject({ kind: "summary", content: "hidden thought" });
   });
@@ -206,7 +282,6 @@ describe("GoogleStreamAdapter.processChunk", () => {
     expect(result.type).toBe("function_call");
     expect(result.functionCall?.name).toBe("search_web");
     expect(result.functionCall?.args).toEqual({ query: "TomoriBot changelog" });
-    // Visible content must not leak
     expect(result.content).toBeUndefined();
   });
 
@@ -223,7 +298,6 @@ describe("GoogleStreamAdapter.processChunk", () => {
     const result = adapter.processChunk(makeGoogleChunk(preNormalized));
 
     expect(result.type).toBe("error");
-    // Must carry the original error object through
     expect(result.error?.type).toBe("rate_limit");
   });
 });
@@ -250,9 +324,8 @@ describe("GoogleStreamAdapter.handleProviderError", () => {
 
   it("maps HTTP 401 JSON error to api_error, not retryable", () => {
     const adapter = new GoogleStreamAdapter();
-    // Google double-nests the real payload inside error.message, and its ErrorInfo metadata echoes
-    // the called method back. Both shapes matter here: the code must survive extraction, and the
-    // method name must not steer classification.
+    // Google double-nests the payload in error.message and echoes the called method in ErrorInfo, so extraction
+    // must handle both without misclassifying.
     const nested = JSON.stringify({
       error: {
         code: 401,
@@ -281,8 +354,8 @@ describe("GoogleStreamAdapter.handleProviderError", () => {
 
   it("does not treat the 'rate' inside GenerateContent method names as a rate limit", () => {
     const adapter = new GoogleStreamAdapter();
-    // No parseable status code, so classification falls through to the message-content heuristics.
-    // "StreamGenerateContent" contains "rate", which used to match the rate-limit branch outright.
+    // Without a status code, classification falls back to message heuristics where "StreamGenerateContent" contains
+    // "rate".
     const error = new Error(
       "Stream failed for google.ai.generativelanguage.v1beta.GenerativeService.StreamGenerateContent",
     );
@@ -320,8 +393,7 @@ describe("GoogleStreamAdapter.handleProviderError", () => {
 
   it("classifies RESOURCE_EXHAUSTED message as rate_limit when no JSON code present", () => {
     const adapter = new GoogleStreamAdapter();
-    // Plain error message without JSON structure, so triggers fallback message-content classification.
-    // Must not include "API key" since that branch fires first in the default case.
+    // Plain errors without JSON trigger content heuristics where an "API key" substring would match first.
     const error = new Error("RESOURCE_EXHAUSTED: quota exceeded for this project");
     const result = adapter.handleProviderError(error);
 

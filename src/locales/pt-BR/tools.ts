@@ -14,6 +14,8 @@ export default {
       delivery_failed: "Não foi possível postar o resultado dos dados. Nenhuma rolagem foi entregue.",
     },
     execution: {
+      action_unavailable: "A ação `{action}` de `{tool}` está indisponível neste turno.",
+      invalid_action_arguments: "Consulte o esquema de `{tool}` para ver quais campos essa ação exige e aceita.",
       channel_history_unavailable:
         "Tanto o usuário solicitante quanto eu precisamos de permissão para ler o histórico de mensagens do canal de destino.",
       private_channel_target:
@@ -28,6 +30,7 @@ export default {
     generate_voice_message: {
       persona_missing: `A persona não está mais disponível.`,
       stale: `O modelo de fala, as credenciais ou a voz da persona mudaram durante este turno. Inicie um novo turno antes de gerar uma mensagem de voz.`,
+      turn_limit: `Esta resposta já tem uma mensagem de voz. Continue por texto.`,
     },
     generate_image: {
       quota_exceeded_generic: `A cota de geração de imagens foi excedida.`,
@@ -215,8 +218,6 @@ export default {
       reading_footer: `Isso pode demorar um pouco dependendo do tamanho da página`,
     },
     intent_packs: {
-      // English stays empty because the built-in patterns in deliberateToolMode.ts already cover
-      // English grammar; keywords here would widen English matching beyond those patterns.
       deliberate: {
         dice: ["dados", "rolagem"],
         image: [

@@ -14,6 +14,8 @@ export default {
       delivery_failed: "No se pudo publicar el resultado de los dados. No se entregó ninguna tirada con éxito.",
     },
     execution: {
+      action_unavailable: "Este turno no admite la acción `{action}` de `{tool}`.",
+      invalid_action_arguments: "Consulta el esquema de `{tool}` para ver qué campos requiere y admite esta acción.",
       channel_history_unavailable:
         "Tanto el usuario solicitante como yo necesitamos permiso para leer el historial de mensajes del canal objetivo.",
       private_channel_target:
@@ -28,6 +30,7 @@ export default {
     generate_voice_message: {
       persona_missing: `La persona ya no está disponible.`,
       stale: `El modelo de voz, las credenciales o la voz de la persona cambiaron durante este turno. Inicia un nuevo turno antes de generar un mensaje de voz.`,
+      turn_limit: `Esta respuesta ya tiene un mensaje de voz. Continúa en texto.`,
     },
     generate_image: {
       quota_exceeded_generic: `Se agotó la cuota de generación de imágenes.`,

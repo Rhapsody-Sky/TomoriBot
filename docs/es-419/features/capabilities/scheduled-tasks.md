@@ -20,7 +20,7 @@ on the 31st of every month, remind me to pay rent
 
 Ella analiza la hora solicitada y la recurrencia. Los recordatorios mencionan al usuario objetivo cuando se activan. Las tareas son acciones silenciosas que la persona lleva a cabo cuando llega el momento.
 
-Una programación puede repetirse cada pocas horas o cada pocos meses. Una mensual mantiene el mismo día y hora. En un mes que no tenga ese día, se ejecuta el último día del mes (el 30 de abril para el 31) y vuelve al 31 el mes siguiente.
+Una programación puede repetirse por minuto, hora o mes. Pide una cantidad de entregas o una hora límite para terminarla automáticamente. Si dices "recuérdame cada hora" sin indicar una hora de inicio, el primer recordatorio vence en una hora. Las programaciones por minuto y por hora también pueden usar una ventana diaria en la zona horaria del servidor, como de 09:00 a 17:00. Una activación fuera de la ventana pasa a su próxima apertura. Una programación mensual mantiene el mismo día y hora. En un mes que no tenga ese día, se ejecuta el último día del mes (el 30 de abril para el 31) y vuelve al 31 el mes siguiente.
 
 ## Zonas horarias
 
@@ -32,7 +32,7 @@ Cuando un recordatorio se dirige a un usuario cuya zona horaria personal difiere
 
 Dos comandos de barra te permiten revisar y ajustar las programaciones existentes:
 
-- `/scheduled-task edit`: cambia el contenido de una tarea, la próxima hora de activación, el intervalo de repetición (en horas o meses) o el objetivo del recordatorio. Establece el intervalo en `0` para que una tarea recurrente sea de una sola vez.
+- `/scheduled-task edit`: cambia el contenido de una tarea, la próxima hora de activación, el intervalo de repetición (en minutos, horas o meses), el límite de repeticiones o el objetivo del recordatorio. Ingresa un intervalo como `15m`, `2h` o `1mo`. Establécelo en `0` para una tarea de una sola vez. Borra el campo de límite para que se repita indefinidamente.
 - `/scheduled-task remove`: elimina un recordatorio o tarea.
 
 Ambos comandos abren un selector que enumera tus programaciones existentes por persona, hora, canal y recurrencia.
@@ -44,6 +44,10 @@ Pedirle a TomoriBot en el chat que elimine una programación sigue la misma regl
 :::
 
 Un servidor puede almacenar hasta 100 recordatorios y tareas pendientes a la vez. Cuando esté lleno, TomoriBot te avisará en lugar de agregar otro; elimina los anteriores con `/scheduled-task remove` para liberar espacio.
+
+Cada vez que una programación que creaste se ejecuta en el modelo de IA del servidor, consume una de tus respuestas de texto de la [cuota](/features/setup-administration/server-moderation/#cost-control-quotas) del servidor. Cuando tu cuota se agota, un recordatorio igual llega como un mensaje normal sin IA, y una tarea publica un aviso que te menciona en lugar de ejecutarse. Su siguiente ocurrencia mantiene su horario habitual.
+
+Si un moderador te incluye en la lista negra, tus programaciones se pausan en silencio: las recurrentes omiten sus ejecuciones y se reanudan si te quitan de la lista negra, y las únicas que llegan a su hora se descartan.
 
 ## Cómo se entregan
 

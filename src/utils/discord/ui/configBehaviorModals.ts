@@ -1,6 +1,6 @@
 import { ChannelType, TextInputStyle } from "discord.js";
 import type { RandomTriggerRow, SystemPromptPresetRow, TomoriState } from "@/types/db/schema";
-import type { ServerStmConfigRow, StmCategoryRow } from "@/types/db/schema";
+import { serverStmConfigSchema, type ServerStmConfigRow, type StmCategoryRow } from "@/types/db/schema";
 import { TOOL_NOTICE_DEFINITIONS, type ToolNoticeDefinition } from "@/constants/toolNotices";
 import { DELIBERATE_TOOL_TRIGGER_TARGETS } from "@/utils/tools/deliberateToolMode";
 import type { CheckboxGroupOption } from "@/types/discord/modal";
@@ -34,6 +34,7 @@ import { localizer, resolveDescription, resolvePresetDisplayName } from "@/utils
 import { formatUtcOffsetInput } from "@/utils/text/timezoneHelper";
 import { splitPromptIntoModalParts } from "@/utils/text/modalPromptParts";
 import { promptPartDescription, promptPartLabel } from "@/utils/discord/ui/modalPromptPartLabels";
+import { DEFAULT_STM_REFRESH_CADENCE } from "@/utils/memory/stmSummarizer";
 
 const STM_CATEGORY_LABEL_KEYS = [
   "commands.server.stm.categories-edit.slot_1_label",
@@ -53,12 +54,8 @@ export const BEHAVIOR_COOLDOWN_TYPE_FIELD = "behavior_cooldown_type";
 export const BEHAVIOR_COOLDOWN_LENGTH_FIELD = "behavior_cooldown_length";
 export const BEHAVIOR_PRESET_FIELD = "behavior_preset";
 
-/**
- * Submitted value of the synthetic "built-in default" option in the preset modal.
- *
- * The default prompt is not a catalog row, and it must be stored as NULL so `DEFAULT_SYSTEM_PROMPT`
- * keeps evolving at read time. Offering it as a sentinel avoids writing a frozen copy of its text.
- */
+// This sentinel maps to NULL in storage rather than copying DEFAULT_SYSTEM_PROMPT so the built-in prompt keeps
+// evolving at read time.
 export const BEHAVIOR_PRESET_BUILT_IN = "built-in-default";
 export const BEHAVIOR_RANDOM_CHANNEL_FIELD = "behavior_random_channel";
 export const BEHAVIOR_RANDOM_PERSONA_FIELD = "behavior_random_persona";
@@ -76,19 +73,15 @@ export const BEHAVIOR_MEMORY_TAGGING_FIELD = "behavior_memory_tagging";
 export const BEHAVIOR_CHANNEL_MEMORY_FIELD = "behavior_channel_memory";
 export const BEHAVIOR_STM_REFRESH_CADENCE_FIELD = "behavior_stm_refresh_cadence";
 export const BEHAVIOR_STM_RENDER_MODE_FIELD = "behavior_stm_render_mode";
+export const DEFAULT_STM_RENDER_MODE = serverStmConfigSchema.shape.render_mode.parse(undefined);
 export const BEHAVIOR_STM_CRUDE_MESSAGES_FIELD = "behavior_stm_crude_messages";
-export const BEHAVIOR_STM_NUDGE_DEPTH_FIELD = "behavior_stm_nudge_depth";
 export const BEHAVIOR_STM_CONTENT_DEPTH_FIELD = "behavior_stm_content_depth";
 export const BEHAVIOR_STM_CATEGORY_PREFIX = "behavior_stm_category_";
-export const BEHAVIOR_STM_TOOL_DESCRIPTION_FIELD = "behavior_stm_tool_description";
-export const BEHAVIOR_STM_UPDATE_NUDGE_FIELD = "behavior_stm_update_nudge";
+export const BEHAVIOR_STM_SUMMARIZER_INSTRUCTIONS_FIELD = "behavior_stm_summarizer_instructions";
 export const CONFIG_PERMISSIONS_CHECKBOX_GROUP_PREFIX = "permissions_capabilities_group";
 export const CONFIG_PERMISSIONS_CHECKBOX_GROUP_SIZE = 10;
 
-/**
- * Personas one Random Trigger Add modal page carries. Its Random entry is repeated on every page,
- * so it spends one of Discord's 25 option slots and the roster gets the rest.
- */
+// One of Discord's 25 select slots is reserved because the Random persona entry is repeated on every modal page.
 export const RANDOM_TRIGGER_ADD_PERSONA_PAGE_SIZE = SELECT_OPTION_LIMIT - 1;
 
 const LABEL = 18 as const;
@@ -395,12 +388,8 @@ export function buildBehaviorSendLimitModal(locale: string, nonce: string, curre
   };
 }
 
-/**
- * Builds the tool-notice visibility modal, chunking the catalog into Checkbox Groups.
- *
- * `definitions` is injectable so the modal-limit suite can drive the chunking boundaries without
- * growing the real catalog; production callers use the shipped list.
- */
+// The definitions parameter stays injectable so modal-limit tests can drive chunking boundaries without modifying the
+// production catalog.
 export function buildBehaviorNoticeVisibilityModal(
   locale: string,
   nonce: string,
@@ -476,6 +465,7 @@ export function buildBehaviorStmParametersModal(
   nonce: string,
   config: ServerStmConfigRow | null,
 ): RawModalPayload {
+  const renderMode = config?.render_mode ?? DEFAULT_STM_RENDER_MODE;
   return {
     custom_id: buildConfigRouteId({ action: "behavior-stm-parameters-submit", locale, nonce }),
     title: title(locale, "commands.config.panel.edit_stm_parameters_button"),
@@ -489,7 +479,7 @@ export function buildBehaviorStmParametersModal(
         TextInputStyle.Short,
         true,
         3,
-        String(config?.refresh_cadence ?? 5),
+        String(config?.refresh_cadence ?? DEFAULT_STM_REFRESH_CADENCE),
       ),
       radioField(
         locale,
@@ -501,12 +491,12 @@ export function buildBehaviorStmParametersModal(
           {
             value: "supersede",
             label: localizer(locale, "commands.server.stm.parameters.supersede_option"),
-            default: (config?.render_mode ?? "supersede") === "supersede",
+            default: renderMode === "supersede",
           },
           {
             value: "crude_summary",
             label: localizer(locale, "commands.server.stm.parameters.crude_summary_option"),
-            default: config?.render_mode === "crude_summary",
+            default: renderMode === "crude_summary",
           },
         ],
       ),
@@ -520,17 +510,6 @@ export function buildBehaviorStmParametersModal(
         true,
         3,
         String(config?.crude_message_count ?? 6),
-      ),
-      textField(
-        locale,
-        nonce,
-        BEHAVIOR_STM_NUDGE_DEPTH_FIELD,
-        "commands.config.panel.stm_nudge_depth_label",
-        "commands.config.panel.stm_nudge_depth_description",
-        TextInputStyle.Short,
-        true,
-        3,
-        String(config?.nudge_injection_depth ?? 2),
       ),
       textField(
         locale,
@@ -581,12 +560,7 @@ export function buildBehaviorStmCategoriesModal(
   };
 }
 
-export function buildBehaviorStmPromptModal(
-  locale: string,
-  nonce: string,
-  toolDescription: string,
-  updateNudge: string,
-): RawModalPayload {
+export function buildBehaviorStmPromptModal(locale: string, nonce: string, instructions: string): RawModalPayload {
   return {
     custom_id: buildConfigRouteId({ action: "behavior-stm-prompt-submit", locale, nonce }),
     title: title(locale, "commands.config.panel.edit_stm_prompt_button"),
@@ -594,24 +568,13 @@ export function buildBehaviorStmPromptModal(
       textField(
         locale,
         nonce,
-        BEHAVIOR_STM_TOOL_DESCRIPTION_FIELD,
-        "commands.server.stm.prompt-edit.tool_description_label",
-        "commands.server.stm.prompt-edit.tool_description_description",
+        BEHAVIOR_STM_SUMMARIZER_INSTRUCTIONS_FIELD,
+        "commands.config.panel.stm_summarizer_instructions_label",
+        "commands.config.panel.stm_summarizer_instructions_description",
         TextInputStyle.Paragraph,
         false,
         4000,
-        toolDescription,
-      ),
-      textField(
-        locale,
-        nonce,
-        BEHAVIOR_STM_UPDATE_NUDGE_FIELD,
-        "commands.server.stm.prompt-edit.update_nudge_label",
-        "commands.server.stm.prompt-edit.update_nudge_description",
-        TextInputStyle.Paragraph,
-        false,
-        4000,
-        updateNudge,
+        instructions,
       ),
     ],
   };
@@ -690,7 +653,7 @@ export function buildBehaviorPresetModal(
   };
 }
 
-/** An empty submit clears the prefill, matching the Context Note modal. */
+// The text field stays optional because an empty submit clears the prefill, matching the Context Note modal.
 export function buildBehaviorPrefillModal(
   locale: string,
   nonce: string,

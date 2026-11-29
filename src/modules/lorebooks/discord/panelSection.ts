@@ -45,7 +45,7 @@ import { statusNote } from "@/utils/discord/ui/statusTitle";
 import { localizer } from "@/utils/text/localizer";
 import { groupPersonasByLineage, personaRepresentativeForLineage } from "@/utils/persona/lineage";
 
-/** Three fixed add, import, and export options leave 22 entry slots under Discord's 25-option select cap. */
+// Discord caps select menus at 25 options, so three fixed add, import, and export options leave 22 entry slots.
 export const LOREBOOK_ENTRY_PAGE_SIZE = 22;
 const LOREBOOK_COLLECTION_PAGE_SIZE = 23;
 
@@ -106,7 +106,6 @@ export function parseLorebookSelectiveLogic(raw: string | undefined): 0 | 1 | 2 
   return null;
 }
 
-/** Returns null unless the whole submitted text is a safe integer inside the inclusive range. */
 export function parseLorebookInteger(raw: string, min: number, max: number): number | null {
   const trimmed = raw.trim();
   if (!/^-?\d+$/.test(trimmed)) return null;
@@ -611,17 +610,18 @@ export function buildLorebookPanelSection(input: LorebookPanelRenderInput): Comp
         channel_scope_pending: (selectedEntry.legacy_channel_tags?.length ?? 0) > 0,
       })?.replace(/^-# /gm, "> ")
     : null;
+  const macroLink = `-# ${localizer(locale, "general.docs.prompt_macros_link")}`;
   const fixedTextLength =
     measureFormattedPanelTextLength(components) +
     measureFormattedPanelTextLength({
       type: ComponentType.TextDisplay,
-      content: scopeLine ? `${metaLine}\n${scopeLine}` : metaLine,
+      content: [metaLine, scopeLine, macroLink].filter(Boolean).join("\n"),
     });
   const availableBudget = Math.max(0, input.availableTextLength - fixedTextLength);
 
   components.push({
     type: ComponentType.TextDisplay,
-    content: renderPanelContentBlock(locale, selectedEntry.content, availableBudget),
+    content: `${renderPanelContentBlock(locale, selectedEntry.content, availableBudget)}\n${macroLink}`,
   });
   components.push({ type: ComponentType.TextDisplay, content: metaLine });
   if (scopeLine) components.push({ type: ComponentType.TextDisplay, content: scopeLine });

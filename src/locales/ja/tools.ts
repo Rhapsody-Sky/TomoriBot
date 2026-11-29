@@ -14,6 +14,9 @@ export default {
       delivery_failed: "ダイスの結果を投稿できませんでした。ロールは送信されませんでした。",
     },
     execution: {
+      action_unavailable: "このターンでは、`{tool}` の `{action}` は使えません。",
+      invalid_action_arguments:
+        "`{tool}` のスキーマで、この操作の必須フィールドと指定できるフィールドを確認してください。",
       channel_history_unavailable:
         "対象チャンネルのメッセージ履歴を読むには、リクエストしたユーザーと私の両方に権限が必要です。",
       private_channel_target:
@@ -29,6 +32,7 @@ export default {
     generate_voice_message: {
       persona_missing: `このペルソナはもう利用できません。`,
       stale: `このターンの間に音声モデル、認証情報、またはペルソナの声が変更されました。ボイスメッセージを生成する前に新しいターンを始めてください。`,
+      turn_limit: `この返信にはすでにボイスメッセージがあります。テキストで続けてください。`,
     },
     generate_image: {
       quota_exceeded_generic: `画像生成クォータを超過しました。`,

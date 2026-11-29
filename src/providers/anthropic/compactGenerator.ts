@@ -1,12 +1,3 @@
-/**
- * Conversation compaction for the Anthropic provider.
- *
- * - Plain-text conversation summaries via a direct POST to the
- *   Anthropic Messages API (non-streaming).
- * - Roleplay structured summaries delegated to callAnthropicStructuredJSON,
- *   which uses the forced tool-use pattern for structured output.
- */
-
 import { log } from "@/utils/misc/logger";
 import type {
   CompactConversationResult,
@@ -19,9 +10,6 @@ import { buildRoleplaySchema, CompactRoleplaySummarySchema } from "@/providers/u
 const ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_API_VERSION = "2023-06-01";
 
-/**
- * Generate a plain-text conversation summary using the Anthropic Messages API.
- */
 export async function generateConversationSummaryAnthropic(
   request: ProviderCompactSummaryRequest,
 ): Promise<CompactConversationResult> {
@@ -40,7 +28,6 @@ export async function generateConversationSummaryAnthropic(
       temperature: request.temperature ?? 0.7,
     };
 
-    // Add system prompt if provided (Anthropic uses top-level system parameter)
     if (request.systemPrompt) {
       body.system = request.systemPrompt;
     }
@@ -57,16 +44,22 @@ export async function generateConversationSummaryAnthropic(
 
     if (!response.ok) {
       const errorBody = await response.text();
-      log.error("Anthropic compact summary request failed", new Error(errorBody), {
-        errorType: "AnthropicCompactHttpError",
-        metadata: {
-          model: request.model,
-          status: response.status,
-          errorBody,
-        },
-      });
+      if (!request.deferFailureReport) {
+        log.error("Anthropic compact summary request failed", new Error(errorBody), {
+          errorType: "AnthropicCompactHttpError",
+          metadata: {
+            model: request.model,
+            status: response.status,
+            errorBody,
+          },
+        });
+      }
       return {
         error: `Anthropic request failed (${response.status}): ${response.statusText}`,
+        cause: Object.assign(new Error("Provider request failed"), {
+          status: response.status,
+          responseBody: errorBody.replaceAll(request.apiKey, "[REDACTED]"),
+        }),
       };
     }
 
@@ -86,16 +79,14 @@ export async function generateConversationSummaryAnthropic(
 
     return { summary: responseText };
   } catch (error) {
-    log.error("Anthropic compact summary failed", error as Error);
+    if (!request.deferFailureReport) log.error("Anthropic compact summary failed", error as Error);
     return {
+      cause: error instanceof Error ? error : undefined,
       error: error instanceof Error ? error.message : "Unknown Anthropic error",
     };
   }
 }
 
-/**
- * Generate a structured roleplay summary using the Anthropic API.
- */
 export async function generateRoleplaySummaryAnthropic(
   request: ProviderCompactSummaryRequest,
 ): Promise<CompactRoleplayResult> {

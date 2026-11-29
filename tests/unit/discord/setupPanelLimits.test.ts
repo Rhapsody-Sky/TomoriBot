@@ -32,7 +32,6 @@ beforeAll(async () => {
 const SECRET_KEY_STRING = "super-secret-api-key-do-not-leak";
 const TEST_NONCE = "nonce-abc-12345";
 
-/** The catalog rows the complete-draft fixture stores, so its settings step resolves and reads as done. */
 const COMPLETE_DRAFT_CATALOGS = {
   personas: [{ id: 1, name: "Lighthouse", description: "A steady, watchful companion." }],
   prompts: [{ name: "Tomori Default", displayName: "Tomori Default", description: "The standard reply style." }],
@@ -55,13 +54,6 @@ function createDraft(overrides: Partial<SetupDraftRecord> = {}): SetupDraftRecor
   };
 }
 
-/**
- * A draft with every step done, paired with the catalogs its settings step resolves against.
- *
- * The two travel together because a completed settings step is only complete against a catalog that
- * still holds its persona and prompt: building the pair separately once already produced a fixture
- * that rendered `1 of 2` with an enabled Finish while the test asserted it was ready.
- */
 function createCompleteDraftInput(isHosted = false): {
   draft: SetupDraftRecord;
   settingsCatalogs: typeof COMPLETE_DRAFT_CATALOGS;
@@ -98,7 +90,7 @@ function getContainerComponents(
 describe("setupPanel Components V2 layout and limits", () => {
   it("offers the agreed feature checklist within modal limits and restores saved selections in every locale", () => {
     expectForEveryLocale((locale) => {
-      const initial = buildSetupSettingsModal(locale, TEST_NONCE, COMPLETE_DRAFT_CATALOGS);
+      const initial = buildSetupSettingsModal(locale, TEST_NONCE, COMPLETE_DRAFT_CATALOGS, "guild");
       expect(validateRawModalLimits(initial).violations).toEqual([]);
       const group = initial.components.at(-1)?.component;
       expect(group?.type).toBe(22);
@@ -115,7 +107,14 @@ describe("setupPanel Components V2 layout and limits", () => {
         "user_info_updates",
         "short_term_memory",
       ]);
-      expect(group?.options?.every((option) => option.default === true)).toBe(true);
+      expect(group?.options?.filter((option) => option.default).map((option) => option.value)).toEqual([
+        ...SETUP_FEATURES,
+      ]);
+      const dmSettings = buildSetupSettingsModal(locale, TEST_NONCE, COMPLETE_DRAFT_CATALOGS, "dm");
+      expect(
+        dmSettings.components.at(-1)?.component?.options?.find((option) => option.value === "short_term_memory")
+          ?.default,
+      ).toBe(false);
       for (const feature of SETUP_FEATURES) {
         const option = group?.options?.find((entry) => entry.value === feature);
         const labelKey = `commands.setup.wizard.settings_features.${feature}.label`;
@@ -130,7 +129,7 @@ describe("setupPanel Components V2 layout and limits", () => {
       if (!startingSettings) throw new Error("Expected completed starting settings");
       for (const features of [[], ["expressions", "short_term_memory"]] as const) {
         const existing = { ...startingSettings, features: [...features] };
-        const reopened = buildSetupSettingsModal(locale, TEST_NONCE, COMPLETE_DRAFT_CATALOGS, existing);
+        const reopened = buildSetupSettingsModal(locale, TEST_NONCE, COMPLETE_DRAFT_CATALOGS, "guild", existing);
         expect(validateRawModalLimits(reopened).violations).toEqual([]);
         expect(
           reopened.components
@@ -343,8 +342,7 @@ describe("setupPanel Components V2 layout and limits", () => {
   });
 
   it("holds text and component budgets when catalog names reach their option-label maximum", () => {
-    // Discord caps a modal select option label at 100 characters. The panel renders that stored
-    // identity in full and relies on runtime wrapping rather than applying a second display cap.
+    // Discord caps select option labels at 100 chars, so the panel renders them in full and relies on runtime wrapping.
     const maxPersonaName = "p".repeat(100);
     const maxPromptName = "r".repeat(100);
     const catalogs = {

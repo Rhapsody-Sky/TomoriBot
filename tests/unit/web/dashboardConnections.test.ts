@@ -234,9 +234,6 @@ describe("dashboard connections", () => {
         expect(entries.some((entry) => entry.personaId === personaId && entry.personaPanel === "conditioning")).toBe(
           canManage,
         );
-        expect(entries.some((entry) => entry.personaId === personaId && entry.personaPanel === "nudges")).toBe(
-          canManage,
-        );
       }
       if (canManage) {
         for (const [query, personaPanel, path] of [

@@ -1,10 +1,3 @@
-/**
- * Cross-Channel Message Tool
- * Allows the AI to send an instant, natural message to a different channel in the same server.
- * Includes an optional "boomerang" mechanism that triggers a follow-up generation back in the
- * source channel to report what happened.
- */
-
 import { PermissionFlagsBits } from "discord.js";
 import type { GuildTextBasedChannel, Message } from "discord.js";
 import { log } from "../../utils/misc/logger";
@@ -25,44 +18,26 @@ import type { ManualTriggerInvoker } from "@/utils/chat/types";
 import { getChannelPrivacyReason } from "@/utils/discord/channelPrivacy";
 import { localizer } from "@/utils/text/localizer";
 
-// Stores pending boomerang data keyed by source channel ID.
-// After tomoriChat() completes in the target channel, the source channel
-// consumes this data to trigger a separate follow-up generation.
-
-/** Data stored for a pending boomerang report-back */
+// Consumed by the source channel after tomoriChat() finishes in the target channel to trigger a follow-up turn.
 export interface PendingBoomerang {
-  /** Channel ID where the original conversation happened */
   sourceChannelId: string;
-  /** Human-readable name of the target channel */
   targetChannelName: string;
-  /** Discord ID of the target channel */
   targetChannelId: string;
-  /** The task that was dispatched */
   task: string;
-  /** Whether the target generation succeeded */
   success: boolean;
-  /** Error message if failed */
   error?: string;
-  /** Persona ID to use for the boomerang generation */
   personaId?: number;
-  /** Whether the source turn was a user impersonation */
   isUserImpersonation?: boolean;
-  /** Impersonated Discord user ID to preserve across boomerang follow-up */
   impersonatedUserId?: string;
   manualTriggerInvoker?: ManualTriggerInvoker;
   borrowsTriggerMessage: boolean;
-  /** Recent messages from the target channel (newest first) */
+  // Ordered newest first, so callers formatting the boomerang prompt know the chronological direction.
   targetChannelMessages: Array<{
     author: string;
     content: string;
     timestamp: string;
   }>;
-  /**
-   * Override for the opening lines of the boomerang context injection.
-   * Defaults to the cross-channel "You have just returned from channel X." narrative.
-   */
   introText?: string;
-  /** Override for the closing instruction line of the boomerang context injection. */
   outroText?: string;
 }
 
@@ -102,10 +77,6 @@ async function formatVisibleHistory(
   );
 }
 
-/**
- * Exposed so other tools (e.g. create_thread) can register boomerangs
- * without duplicating the map or the consume/build logic.
- */
 export function storePendingBoomerang(boomerang: PendingBoomerang): void {
   pendingBoomerangs.set(boomerang.sourceChannelId, boomerang);
 }
@@ -135,11 +106,6 @@ function inferTargetChannelFromTask(task: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * Consume (retrieve and delete) a pending boomerang for a given channel.
- * Called by tomoriChat after STM storage to check if a follow-up is needed.
- * @returns The boomerang data if one exists, otherwise undefined
- */
 export function consumePendingBoomerang(channelId: string): PendingBoomerang | undefined {
   const boomerang = pendingBoomerangs.get(channelId);
   if (boomerang) {
@@ -148,10 +114,6 @@ export function consumePendingBoomerang(channelId: string): PendingBoomerang | u
   return boomerang;
 }
 
-/**
- * Build the injected context items for a boomerang report-back generation.
- * @param boomerang - The boomerang data to format
- */
 export function buildBoomerangContext(boomerang: PendingBoomerang): StructuredContextItem[] {
   let messagesBlock = "";
   if (boomerang.targetChannelMessages.length > 0) {
@@ -191,15 +153,10 @@ export function buildBoomerangContext(boomerang: PendingBoomerang): StructuredCo
   ];
 }
 
-/**
- * Tool for sending an instant, natural message to a different channel in the same server,
- * or silently peeking its recent message context without sending anything.
- * Unlike create_task, this executes immediately rather than scheduling.
- */
 export class CrossChannelMessageTool extends BaseTool {
   name = "cross_channel_message";
   description =
-    "Dispatch yourself to a different channel in the same server to do work there right now, once, or silently peek its recent message history. Anything you can do here (generate an image, search, answer, say something) happens in that channel instead. For work at a later time or on a repeat, use create_task. Set peek_only to true to read what is happening there without sending any message. Optionally enable 'boomerang' to report back to the current channel about what you did.";
+    "Do one task now in another channel in this server, or peek at its recent history. Use manage_task with create for later or recurring work.";
   category = "discord" as const;
 
   parameters: ToolParameterSchema = {
@@ -207,26 +164,21 @@ export class CrossChannelMessageTool extends BaseTool {
     properties: {
       target_channel: {
         type: "string",
-        description:
-          "Name of the target channel in the current server. If the conversation shows a channel in inline-code like `general` or `general (ID: ...)`, copy the exact name inside the backticks. A raw Discord channel ID is also accepted.",
+        description: "Copy the exact channel label shown in context, including any ID, or pass the channel ID.",
       },
       task: {
         type: "string",
         description:
-          "A descriptive task (2-4 sentences) explaining what you should do in the target channel. Be specific about the output wanted (for example, generate an image of X, or say Y), the TONE to use, and any context from the current conversation that's relevant. This instruction guides your message generation in the target channel. Not used when peek_only is true.",
+          "In 2-4 sentences, specify what to do, the desired output and tone, and relevant context. Required for dispatch and report_back. Omit for peek.",
       },
-      boomerang: {
-        type: "boolean",
+      mode: {
+        type: "string",
+        enum: ["dispatch", "report_back", "peek"],
         description:
-          "If true, after sending the message in the target channel, you will automatically generate a follow-up message back in the current channel reporting what you did or found. Useful when someone asked you to go check on or say something in another channel. Ignored when peek_only is true.",
-      },
-      peek_only: {
-        type: "boolean",
-        description:
-          "If true, fetch and return the target channel's recent message history without sending any message there. Use this when you want to silently read what is happening in another channel to inform your response here, without making your presence known in that channel. The number of messages fetched matches the server's configured message fetch limit.",
+          "Defaults to dispatch. report_back creates a post-task reply. peek only reads recent history silently.",
       },
     },
-    required: ["target_channel", "task"],
+    required: ["target_channel"],
   };
 
   isAvailableForContext(provider: string, context?: ToolContext): boolean {
@@ -242,13 +194,6 @@ export class CrossChannelMessageTool extends BaseTool {
     return true;
   }
 
-  /**
-   * Execute cross-channel message dispatch.
-   * 1. Validates parameters and resolves the target channel
-   * 2. Fetches a context message from the target channel
-   * 3. Calls tomoriChat() with injected task context
-   * 4. Optionally stores boomerang data for follow-up
-   */
   async execute(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
     if (context.streamContext?.disableCrossChannelMessage) {
       log.info("CrossChannelMessageTool: Execution blocked for this turn to prevent nested cross-channel dispatch");
@@ -266,14 +211,26 @@ export class CrossChannelMessageTool extends BaseTool {
     const legacyChannelIdArg = args.channel_id as string | undefined;
     const legacyChannelNameArg = args.channel_name as string | undefined;
     const taskArg = args.task as string | undefined;
-    const boomerangArg = args.boomerang as boolean | undefined;
-    const peekOnlyArg = args.peek_only as boolean | undefined;
-    const isPeekOnly = peekOnlyArg === true;
+    const mode = args.mode ?? "dispatch";
+    if (
+      args.peek_only != null ||
+      args.boomerang != null ||
+      (mode !== "dispatch" && mode !== "report_back" && mode !== "peek")
+    ) {
+      const reason = "Use mode with dispatch, report_back, or peek.";
+      return {
+        success: false,
+        error: reason,
+        data: { status: "cross_channel_failed_invalid_mode", reason },
+      };
+    }
+
+    const isPeekOnly = mode === "peek";
+    const shouldReportBack = mode === "report_back";
     const inferredChannelFromTask = inferTargetChannelFromTask(taskArg);
     const requestedChannel =
       targetChannelArg?.trim() || legacyChannelNameArg?.trim() || legacyChannelIdArg?.trim() || inferredChannelFromTask;
 
-    // Validate: at least one channel identifier must be provided
     if (!requestedChannel) {
       return {
         success: false,
@@ -285,7 +242,6 @@ export class CrossChannelMessageTool extends BaseTool {
       };
     }
 
-    // Validate: task must be non-empty unless peeking
     if (!isPeekOnly && (typeof taskArg !== "string" || !taskArg.trim())) {
       return {
         success: false,
@@ -298,7 +254,6 @@ export class CrossChannelMessageTool extends BaseTool {
       };
     }
 
-    // DM guard: cross-channel only works within a guild
     if (!context.guildId) {
       return {
         success: false,
@@ -359,7 +314,6 @@ export class CrossChannelMessageTool extends BaseTool {
 
     const targetChannel: GuildTextBasedChannel = channelResolution.channel;
 
-    // Same-channel guard
     if (targetChannel.id === context.channel.id) {
       return {
         success: false,
@@ -405,7 +359,6 @@ export class CrossChannelMessageTool extends BaseTool {
       };
     }
 
-    // Permission check: ViewChannel always required; send permissions only for dispatch mode
     const botMember =
       guild.members.me ??
       (context.client.user ? await guild.members.fetch(context.client.user.id).catch(() => null) : null);
@@ -442,7 +395,6 @@ export class CrossChannelMessageTool extends BaseTool {
 
       const perms = targetChannel.permissionsFor(botMember);
 
-      // Check ViewChannel permission (required for both peek and dispatch)
       if (perms && !perms.has(PermissionFlagsBits.ViewChannel)) {
         return {
           success: false,
@@ -494,7 +446,6 @@ export class CrossChannelMessageTool extends BaseTool {
       }
     }
 
-    // Peek-only path: fetch recent messages and return as context without dispatching
     if (isPeekOnly) {
       const fetchLimit = normalizeMessageFetchLimit(context.tomoriState.config.message_fetch_limit);
       let recentMessages: Awaited<ReturnType<typeof targetChannel.messages.fetch>> | null = null;
@@ -623,10 +574,7 @@ export class CrossChannelMessageTool extends BaseTool {
         `Cross-channel tool: Successfully dispatched to #${targetChannel.name} (task: "${(taskArg as string).trim().substring(0, 80)}...")`,
       );
 
-      // Handle boomerang: store data for follow-up generation in source channel
-      if (boomerangArg) {
-        // Fetch last 10 messages from target channel (including the one the bot just sent),
-        // but respect refresh embed boundaries, only include messages after the most recent one
+      if (shouldReportBack) {
         let targetMessages: Array<{
           author: string;
           content: string;
@@ -665,10 +613,9 @@ export class CrossChannelMessageTool extends BaseTool {
         );
       }
 
-      // When boomerang is enabled, end the LLM's current turn immediately.
-      // The boomerang mechanism will trigger a separate generation with the actual
-      // target channel context, so we must prevent the LLM from fabricating a report here.
-      if (boomerangArg) {
+      // End the turn immediately when boomerang is enabled so the LLM cannot fabricate a report before the follow-up
+      // turn runs.
+      if (shouldReportBack) {
         return {
           success: true,
           endTurn: true,
@@ -695,8 +642,7 @@ export class CrossChannelMessageTool extends BaseTool {
       assertActive();
       log.error(`Cross-channel tool: Failed to dispatch to #${targetChannel.name}:`, error as Error);
 
-      // Store failed boomerang if requested
-      if (boomerangArg) {
+      if (shouldReportBack) {
         pendingBoomerangs.set(context.channel.id, {
           sourceChannelId: context.channel.id,
           targetChannelName: targetChannel.name,

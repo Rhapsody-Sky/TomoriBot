@@ -1,7 +1,6 @@
 import { ChannelType, ComponentType, type ModalSubmitInteraction } from "discord.js";
 import type { PanelAction } from "@/constants/panelActions";
 import { CooldownType, type RandomTriggerRow, type TomoriState } from "@/types/db/schema";
-import type { ServerStmConfigRow } from "@/types/db/schema";
 import { TOOL_NOTICE_DEFINITIONS, isToolNoticeKey, type ToolNoticeKey } from "@/constants/toolNotices";
 import {
   computeRandomTriggerRemoveFingerprint,
@@ -84,8 +83,7 @@ import {
 } from "@/utils/tools/deliberateToolMode";
 import { slugifyLabel } from "@/utils/text/slugifyLabel";
 import { MAX_MESSAGES_PER_CHANNEL } from "@/utils/cache/shortTermMemoryCache";
-import { DEFAULT_STM_TOOL_DESCRIPTION } from "@/tools/functionCalls/updateShortTermMemoryTool";
-import { SEED_CATEGORY_UPDATE_HINT, SEED_SUMMARY_UPDATE_HINT } from "@/utils/text/context/memories";
+import { DEFAULT_STM_SUMMARIZER_INSTRUCTIONS } from "@/utils/memory/stmSummarizer";
 import {
   BEHAVIOR_CHANNEL_MEMORY_FIELD,
   BEHAVIOR_MEMORY_TAGGING_FIELD,
@@ -94,11 +92,9 @@ import {
   BEHAVIOR_STM_CATEGORY_PREFIX,
   BEHAVIOR_STM_CONTENT_DEPTH_FIELD,
   BEHAVIOR_STM_CRUDE_MESSAGES_FIELD,
-  BEHAVIOR_STM_NUDGE_DEPTH_FIELD,
   BEHAVIOR_STM_REFRESH_CADENCE_FIELD,
   BEHAVIOR_STM_RENDER_MODE_FIELD,
-  BEHAVIOR_STM_TOOL_DESCRIPTION_FIELD,
-  BEHAVIOR_STM_UPDATE_NUDGE_FIELD,
+  BEHAVIOR_STM_SUMMARIZER_INSTRUCTIONS_FIELD,
   BEHAVIOR_TOOL_CONTEXT_FIELD,
   BEHAVIOR_TOOL_TRIGGER_LITERAL_FIELD,
   BEHAVIOR_TOOL_TRIGGER_REMOVE_GROUP_PREFIX,
@@ -151,7 +147,6 @@ export const CONFIG_BEHAVIOR_MODAL_SUBMIT_ACTIONS = new Set<ConfigPanelRoute["ac
   "behavior-cooldown-submit",
 ]);
 
-/** Actions that edit the server system prompt, which an active SillyTavern preset takes over. */
 const SYSTEM_PROMPT_ACTIONS = new Set<ConfigPanelRoute["action"]>([
   "behavior-prompt-open",
   "behavior-prompt-submit",
@@ -195,11 +190,6 @@ function modal(interaction: GlobalRoutableInteraction): ModalSubmitInteraction {
   return interaction as ModalSubmitInteraction;
 }
 
-/**
- * Reads the persona page a range select was opened on. The range entry carries its own start in the
- * option value rather than the route id, mirroring how the persona range selects on the Channels
- * pages hand their page to the shared modal builders.
- */
 function personaRangeStart(interaction: GlobalRoutableInteraction): number {
   if (!interaction.isStringSelectMenu()) return 0;
   const start = Number.parseInt(interaction.values[0] ?? "", 10);
@@ -234,6 +224,8 @@ function fallbackBehaviorView(state: TomoriState): {
       alwaysReplyEnabled: state.config.always_reply_enabled ?? false,
       cooldownType: state.config.cooldown_type ?? CooldownType.OFF,
       cooldownLength: state.config.cooldown_length ?? 5,
+      fastRegenerationRetryEnabled: state.config.fast_regeneration_retry_enabled,
+      fastRegenerationContinueEnabled: state.config.fast_regeneration_continue_enabled,
     },
   };
 }
@@ -265,17 +257,15 @@ async function repaintBehavior(
         : route.action.includes("dtm") ||
             route.action.includes("always") ||
             route.action.includes("cooldown") ||
-            route.action.includes("limits")
+            route.action.includes("limits") ||
+            route.action === "behavior-retry-set" ||
+            route.action === "behavior-continue-set"
           ? "trigger"
           : "general",
     selectedPersonaId: null,
     receipt: receiptValue,
-    // Only removal-range window paging positions the page. Every ordinary repaint lands on the
-    // first schedule page, because the ordinary page has no paging controls: carrying a batch
-    // start out of the removal state would strand its summary on a range it cannot leave.
+    // Only removal-range paging sets the page because ordinary repaints lack paging controls and would strand a slice.
     randomTriggerPageStart: route.action === "behavior-random-remove-page" ? route.start : undefined,
-    // Only the removal-range state renders the range selector and its window paging. Remove-open
-    // repaints only on overflow entry, and remove-page exists only inside that state.
     randomTriggerRemoveMode:
       route.action === "behavior-random-remove-page" || route.action === "behavior-random-remove-open",
     dependencies,
@@ -284,10 +274,8 @@ async function repaintBehavior(
 
 function getText(modalInteraction: ModalSubmitInteraction, field: string, nonce: string): string {
   const id = buildConfigModalFieldId(field, nonce);
-  // A presence check is not enough: discord.js records every submitted component under its custom
-  // id regardless of type, so a radio, select, or checkbox field read as text passes `has` and
-  // then throws from the type check, taking the whole route down. Absent and wrong-typed both
-  // read as empty, which lands in the caller's invalid-input receipt.
+  // Check the component type instead of `has` because discord.js throws on wrong-typed modal fields;
+  // absent and non-text fields read as empty so they surface as invalid-input receipts.
   const component = modalInteraction.fields.fields.get(id);
   return component?.type === ComponentType.TextInput ? modalInteraction.fields.getTextInputValue(id) : "";
 }
@@ -305,8 +293,6 @@ function parseRandomSettings(raw: string): {
   silenceThresholdHours: number | null;
   failureThreshold: number | null;
 } | null {
-  // A trailing optional position left out of a short entry is an empty value, never undefined, so
-  // blank and partial timing input lands in the invalid receipt instead of throwing.
   const parts = raw.split(",").map((value) => value.trim());
   const timerRaw = parts[0] ?? "";
   const chanceRaw = parts[1] ?? "";
@@ -334,10 +320,7 @@ function triggerRows(triggers: readonly RandomTriggerRow[]): Array<RandomTrigger
   );
 }
 
-/**
- * Modal-open routes use the modal response as their acknowledgement. The state read supplies
- * defaults and the submit route re-resolves everything before it writes.
- */
+// Modal-open routes must run before deferring because a modal is its own Discord acknowledgement.
 export async function handleConfigBehaviorModalOpen(
   interaction: GlobalRoutableInteraction,
   route: ConfigPanelRoute,
@@ -453,9 +436,7 @@ export async function handleConfigBehaviorModalOpen(
       return true;
     }
     if (route.action === "behavior-random-remove-open" && rows.length > RANDOM_TRIGGER_PAGE_SIZE) {
-      // Overflow no longer refuses inline: Remove repaints the Trigger page into an explicit
-      // removal-range state whose selector and pagination only exist there. The button must be
-      // acknowledged first because this branch sits in the modal-open path, which never defers.
+      // Acknowledge before repainting because this overflow branch sits in the modal-open path, which never defers.
       await interaction.deferUpdate();
       await repaintBehavior(interaction, scope, route, dependencies);
       return true;
@@ -497,10 +478,8 @@ export async function handleConfigBehaviorModalOpen(
 
 type BehaviorWriteOutcome = { receipt: ConfigRepaintOptions["receipt"]; telemetry?: PanelAction };
 
-/**
- * Writes NULL so the built-in `DEFAULT_SYSTEM_PROMPT` keeps resolving at read time. Shared by Remove
- * Prompt and the preset modal's built-in option so both paths report and meter identically.
- */
+// Null is written rather than an empty string or copied text so the built-in DEFAULT_SYSTEM_PROMPT keeps resolving
+// dynamically at read time.
 async function clearCustomSystemPrompt(
   scope: ConfigScope,
   state: TomoriState,
@@ -813,11 +792,23 @@ async function runTriggerWrite(
   if (!state) return null;
   const locale = route.locale;
   const repositories = await import("@/utils/db/repositories");
-  if (route.action === "behavior-dtm-set" || route.action === "behavior-always-set") {
-    const current =
-      route.action === "behavior-dtm-set"
-        ? (state.config.deliberate_trigger_mode ?? false)
-        : (state.config.always_reply_enabled ?? false);
+  const toggleSettings = {
+    "behavior-dtm-set": ["deliberate_trigger_mode", "server-config.workspace.deliberate-trigger-mode.set"],
+    "behavior-always-set": ["always_reply_enabled", "server-config.workspace.always-reply.set"],
+    "behavior-retry-set": ["fast_regeneration_retry_enabled", "server-config.workspace.fast-regeneration-retry.set"],
+    "behavior-continue-set": [
+      "fast_regeneration_continue_enabled",
+      "server-config.workspace.fast-regeneration-continue.set",
+    ],
+  } as const;
+  if (
+    route.action === "behavior-dtm-set" ||
+    route.action === "behavior-always-set" ||
+    route.action === "behavior-retry-set" ||
+    route.action === "behavior-continue-set"
+  ) {
+    const [setting, telemetry] = toggleSettings[route.action];
+    const current = state.config[setting] ?? false;
     if (current === route.enabled)
       return {
         receipt: receipt(
@@ -827,11 +818,9 @@ async function runTriggerWrite(
           "commands.config.panel.state_no_changes_detail",
         ),
       };
-    const patch =
-      route.action === "behavior-dtm-set"
-        ? { deliberate_trigger_mode: route.enabled }
-        : { always_reply_enabled: route.enabled };
-    const updated = await repositories.configRepository.updateTriggerBehaviorConfig(state.server_id, patch);
+    const updated = await repositories.configRepository.updateTriggerBehaviorConfig(state.server_id, {
+      [setting]: route.enabled,
+    });
     if (!updated) return { receipt: writeFailed(locale) };
     invalidateTomoriStateCache(scope.serverDiscId);
     return {
@@ -841,10 +830,7 @@ async function runTriggerWrite(
         "commands.config.panel.state_updated_heading",
         "commands.config.panel.state_updated_detail",
       ),
-      telemetry:
-        route.action === "behavior-dtm-set"
-          ? "server-config.workspace.deliberate-trigger-mode.set"
-          : "server-config.workspace.always-reply.set",
+      telemetry,
     };
   }
   if (route.action === "behavior-limits-submit") {
@@ -886,8 +872,6 @@ async function runTriggerWrite(
   }
   if (route.action === "behavior-cooldown-submit") {
     const submitted = modal(interaction);
-    // Same split as the humanizer modal: the cooldown type is a radio group, and only the length
-    // is a text input.
     const cooldownTypeRaw = dependencies.takeSelectValue(
       submitted.id,
       buildConfigModalFieldId(BEHAVIOR_COOLDOWN_TYPE_FIELD, route.nonce),
@@ -1102,8 +1086,7 @@ function fallbackD10View(state: TomoriState) {
     memory: {
       memoryTaggingEnabled: state.config.memory_tagging_enabled ?? false,
       channelMemoryEnabled: state.config.channel_memory_enabled ?? false,
-      stmEnabled: state.config.short_term_memory_enabled ?? true,
-      toolUseEnabled: state.config.tool_use_enabled ?? true,
+      stmEnabled: state.config.short_term_memory_enabled ?? false,
       stmConfig: null,
       stmCategories: [],
     },
@@ -1145,20 +1128,22 @@ export async function handleConfigBehaviorD10ModalOpen(
     await replyPanelReceipt(interaction, outdatedConfigPanelReceipt(route.locale));
     return true;
   }
-  const view = await d10View(state, dependencies);
   const nonce = dependencies.createNonce();
   switch (route.action) {
-    case "behavior-tool-context-open":
+    case "behavior-tool-context-open": {
+      const { experimental } = await d10View(state, dependencies);
       await dependencies.showModal(
         interaction,
-        buildBehaviorToolContextModal(route.locale, nonce, view.experimental.deliberateToolContextTurns),
+        buildBehaviorToolContextModal(route.locale, nonce, experimental.deliberateToolContextTurns),
       );
       break;
+    }
     case "behavior-tool-trigger-add-open":
       await dependencies.showModal(interaction, buildBehaviorToolTriggerAddModal(route.locale, nonce));
       break;
     case "behavior-tool-trigger-remove-open": {
-      const entryCount = triggerEntries(view.experimental.deliberateToolTriggers).length;
+      const { experimental } = await d10View(state, dependencies);
+      const entryCount = triggerEntries(experimental.deliberateToolTriggers).length;
       if (entryCount === 0) {
         await replyPanelReceipt(interaction, {
           tone: "info",
@@ -1180,17 +1165,20 @@ export async function handleConfigBehaviorD10ModalOpen(
       }
       await dependencies.showModal(
         interaction,
-        buildBehaviorToolTriggerRemoveModal(route.locale, nonce, view.experimental.deliberateToolTriggers),
+        buildBehaviorToolTriggerRemoveModal(route.locale, nonce, experimental.deliberateToolTriggers),
       );
       break;
     }
-    case "behavior-send-limit-open":
+    case "behavior-send-limit-open": {
+      const { experimental } = await d10View(state, dependencies);
       await dependencies.showModal(
         interaction,
-        buildBehaviorSendLimitModal(route.locale, nonce, view.experimental.sendLimit),
+        buildBehaviorSendLimitModal(route.locale, nonce, experimental.sendLimit),
       );
       break;
-    case "behavior-notice-visibility-open":
+    }
+    case "behavior-notice-visibility-open": {
+      const { notices } = await d10View(state, dependencies);
       if (TOOL_NOTICE_DEFINITIONS.length > MAX_NOTICE_ENTRIES) {
         await replyPanelReceipt(interaction, {
           tone: "warning",
@@ -1205,20 +1193,18 @@ export async function handleConfigBehaviorD10ModalOpen(
       }
       await dependencies.showModal(
         interaction,
-        buildBehaviorNoticeVisibilityModal(route.locale, nonce, view.notices.hiddenNoticeKeys),
+        buildBehaviorNoticeVisibilityModal(route.locale, nonce, notices.hiddenNoticeKeys),
       );
       break;
-    case "behavior-memory-tagging-open":
+    }
+    case "behavior-memory-tagging-open": {
+      const { memory } = await d10View(state, dependencies);
       await dependencies.showModal(
         interaction,
-        buildBehaviorMemoryTaggingModal(
-          route.locale,
-          nonce,
-          view.memory.memoryTaggingEnabled,
-          view.memory.channelMemoryEnabled,
-        ),
+        buildBehaviorMemoryTaggingModal(route.locale, nonce, memory.memoryTaggingEnabled, memory.channelMemoryEnabled),
       );
       break;
+    }
     case "behavior-stm-parameters-open": {
       const stmConfig = await shortTermMemoryRepository.getStmConfig(state.server_id);
       await dependencies.showModal(interaction, buildBehaviorStmParametersModal(route.locale, nonce, stmConfig));
@@ -1241,19 +1227,13 @@ export async function handleConfigBehaviorD10ModalOpen(
       break;
     }
     case "behavior-stm-prompt-open": {
-      const [stmConfig, categories] = await Promise.all([
-        shortTermMemoryRepository.getStmConfig(state.server_id),
-        shortTermMemoryRepository.getStmCategories(state.server_id),
-      ]);
-      const categoryMode =
-        categories.length > 1 || (categories.length === 1 && categories[0]?.label.toLowerCase() !== "summary");
+      const stmConfig = await shortTermMemoryRepository.getStmConfig(state.server_id);
       await dependencies.showModal(
         interaction,
         buildBehaviorStmPromptModal(
           route.locale,
           nonce,
-          stmConfig?.tool_description_override ?? DEFAULT_STM_TOOL_DESCRIPTION,
-          stmConfig?.update_nudge_override ?? (categoryMode ? SEED_CATEGORY_UPDATE_HINT : SEED_SUMMARY_UPDATE_HINT),
+          stmConfig?.summarizer_instructions_override ?? DEFAULT_STM_SUMMARIZER_INSTRUCTIONS,
         ),
       );
       break;
@@ -1387,7 +1367,7 @@ async function runD10Write(
     };
   }
   if (route.action === "behavior-stm-enabled-set") {
-    if ((state.config.short_term_memory_enabled ?? true) === route.enabled)
+    if ((state.config.short_term_memory_enabled ?? false) === route.enabled)
       return {
         receipt: receipt(
           locale,
@@ -1561,8 +1541,6 @@ async function runD10Write(
     };
   }
   if (route.action === "behavior-memory-tagging-submit") {
-    // The legacy command's blacklist branch only rejected non-managers. The D10 manager-only
-    // policy rejects those actors before this operation, while retaining the manager bypass.
     const memoryValue = dependencies.takeSelectValue(
       submitted.id,
       buildConfigModalFieldId(BEHAVIOR_MEMORY_TAGGING_FIELD, route.nonce),
@@ -1725,25 +1703,17 @@ async function runD10Write(
       1,
       MAX_MESSAGES_PER_CHANNEL,
     );
-    const nudge = parseInteger(getText(submitted, BEHAVIOR_STM_NUDGE_DEPTH_FIELD, route.nonce), 0, 20);
     const content = parseInteger(getText(submitted, BEHAVIOR_STM_CONTENT_DEPTH_FIELD, route.nonce), -1, 20);
     const mode = dependencies.takeSelectValue(
       submitted.id,
       buildConfigModalFieldId(BEHAVIOR_STM_RENDER_MODE_FIELD, route.nonce),
     );
-    if (
-      cadence === null ||
-      crude === null ||
-      nudge === null ||
-      content === null ||
-      (mode !== "supersede" && mode !== "crude_summary")
-    )
+    if (cadence === null || crude === null || content === null || (mode !== "supersede" && mode !== "crude_summary"))
       return { receipt: invalid(locale, "commands.config.panel.stm_parameters_invalid_detail") };
     const updated = await shortTermMemoryRepository.upsertStmConfig(state.server_id, {
       refresh_cadence: cadence,
-      render_mode: mode as ServerStmConfigRow["render_mode"],
+      render_mode: mode,
       crude_message_count: crude,
-      nudge_injection_depth: nudge,
       content_injection_depth: content,
     });
     if (!updated) return { receipt: writeFailed(locale) };
@@ -1758,11 +1728,27 @@ async function runD10Write(
     };
   }
   if (route.action === "behavior-stm-prompt-submit") {
-    const toolDescription = getText(submitted, BEHAVIOR_STM_TOOL_DESCRIPTION_FIELD, route.nonce).trim() || null;
-    const updateNudge = getText(submitted, BEHAVIOR_STM_UPDATE_NUDGE_FIELD, route.nonce).trim() || null;
+    const field = submitted.fields.fields.get(
+      buildConfigModalFieldId(BEHAVIOR_STM_SUMMARIZER_INSTRUCTIONS_FIELD, route.nonce),
+    );
+    if (field?.type !== ComponentType.TextInput || typeof field.value !== "string") {
+      return { receipt: staleReceipt(locale) };
+    }
+    const instructions = field.value.trim() || null;
+    const current =
+      (await shortTermMemoryRepository.getStmConfig(state.server_id))?.summarizer_instructions_override ?? null;
+    if (instructions === current || (current === null && instructions === DEFAULT_STM_SUMMARIZER_INSTRUCTIONS)) {
+      return {
+        receipt: receipt(
+          locale,
+          "info",
+          "commands.config.panel.state_no_changes_heading",
+          "commands.config.panel.state_no_changes_detail",
+        ),
+      };
+    }
     const updated = await shortTermMemoryRepository.upsertStmConfig(state.server_id, {
-      tool_description_override: toolDescription,
-      update_nudge_override: updateNudge,
+      summarizer_instructions_override: instructions,
     });
     if (!updated) return { receipt: writeFailed(locale) };
     return {

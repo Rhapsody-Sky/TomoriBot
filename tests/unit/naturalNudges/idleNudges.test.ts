@@ -25,7 +25,8 @@ import {
 } from "@/modules/natural-nudges/db/types";
 import { personaSections } from "@/db/seed/catalog/personas";
 import { PRESET_NATURAL_NUDGE_DEFAULTS } from "@/db/seed/catalog/personas/naturalNudges";
-import { getTool } from "@/tools/toolRegistry";
+import { ToolRegistry } from "@/tools/toolRegistry";
+import { getAvailableToolSelectors } from "@/utils/tools/toolActions";
 import { initializeTools } from "@/tools/toolInitializer";
 import { createCustomIdleNudge } from "../../helpers/fixtures";
 
@@ -157,7 +158,6 @@ describe("idle nudge eligibility", () => {
 
 describe("idle nudge blockers", () => {
   const tools = (...names: string[]) => new Set(names);
-  /** Persona IDs follow argument order, starting at 1. */
   const facts = (...personaTools: Set<string>[]) => ({
     personaTools: new Map(personaTools.map((available, index) => [index + 1, available])),
   });
@@ -363,9 +363,10 @@ describe("persona-authored idle nudges", () => {
 });
 
 describe("tool names", () => {
-  it("names only tools the registry provides", async () => {
+  it("resolves stored nudge selectors to available operations", async () => {
     await initializeTools();
-    const missing = NUDGE_TOOL_NAMES.filter((name) => name !== "image" && !getTool(name));
+    const selectors = new Set(ToolRegistry.getAllTools().flatMap(getAvailableToolSelectors));
+    const missing = NUDGE_TOOL_NAMES.filter((name) => name !== "image" && !selectors.has(name));
     expect(missing).toEqual([]);
   });
 });

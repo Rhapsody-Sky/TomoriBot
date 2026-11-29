@@ -17,7 +17,7 @@ flowchart TD
   s1 --> s2["2. maybeScheduleEmptyResponseRetry()<br/>re-enters tomoriChat(skipLock=true) on empty output"]
   s2 --> s3["3. settleTextQuota()<br/>keeps the reservation for a reply or releases it"]
   s3 --> s4["4. updateSelfReplyBookkeeping()<br/>updates last-responded persona and chain counters"]
-  s4 --> s5["5. writeShortTermMemory()<br/>stores conversation turn in STM cache per persona"]
+  s4 --> s5["5. writeShortTermMemory()<br/>captures dialogue and schedules a summary when due"]
   s5 --> s6["6. emitThoughtLog()<br/>sends reasoning or BYOK attribution embeds"]
   s6 --> s7["7. scheduleBoomerangFollowUp()<br/>schedules cross-channel re-entry via setImmediate"]
   s7 --> s8["8. rememberLastReplyUsage()<br/>caches prompt token usage for /context inspection"]
@@ -36,16 +36,18 @@ flowchart TD
      expression delivery receipts so already-posted stickers or reactions are not duplicated.
    - Upon retry exhaustion, deliberate turns post a warning embed while passive autochat turns stay silent.
 3. **Text quota settlement**: `settleTextQuota()` checks whether text quota was reserved during admission
-   and the response was non-empty. A reply keeps the reserved unit as the charge and marks the trigger key
-   consumed in `textQuotaTriggerStates`. The last turn of a plan releases an unspent reservation through
+   and whether the turn delivered text or any provider call answered. Either keeps the reserved unit as the
+   charge and marks the trigger key consumed in `textQuotaTriggerStates`, so a turn that only called tools,
+   hit the iteration cap, or was stopped still counts as one reply. The last turn of a plan releases an unspent reservation through
    `releaseTextQuotaForTrigger()`. A lone personal-route turn keeps it, because a queued server persona job
    from the same trigger may still spend it.
 4. **Self-reply bookkeeping**: on non-empty responses, `setLastRespondedPersona()` records which persona
    spoke last. For non-stop real user messages, it increments `selfReplyChainState.triggerCount`.
-5. **Short-term memory write**: for non-stop responses where the user is not full-privacy,
-   `writeShortTermMemory()` saves conversation turns to cache via `storeShortTermMemory()` for each responding
-   persona. It then increments the cadence counter via `incrementStmTurnCounter()`, driving proactive memory
-   refresh nudges in future turns.
+5. **Short-term memory write**. `writeShortTermMemory()` records delivered dialogue per persona
+   and advances the scope's cadence counter. A turn that ends in an error or timeout can contribute
+   delivered text. An eligible reply can also schedule a
+   [background summary](/architecture/pipelines/memory/stm/02-summary-upgrade/) using the finishing
+   attempt's credentials. The post-turn stage does not await that request.
 6. **Thought log emission**: if a thought-log channel is configured in a guild text channel, `emitThoughtLog()`
    sends reasoning and duration details via `sendThoughtLogEmbed()`. When personal BYOK or the model randomizer
    was used, the embed names the user's provider or the model that answered, and a turn without reasoning
@@ -71,7 +73,8 @@ flowchart TD
 - **Non-blocking failure tolerance**: errors in secondary side effects (such as memory writes, thought logs,
   or usage stats) are caught and logged, so completed replies are never disrupted by cache or logging errors.
 - **Single quota settlement**: a trigger sequence reserves at most one text quota unit and settles it
-  once, keeping the charge only for a successful, non-empty response.
+  once. It refunds the unit only when no provider call succeeded, because a provider that answered has billed
+  the work even when no text reached the channel.
 - **Coordinated re-entrancy**: recursive calls explicitly declare lock behavior: empty-response retries reuse
   the active lock (`skipLock=true`), whereas cross-channel boomerangs defer execution until after lock release
   via `setImmediate`.

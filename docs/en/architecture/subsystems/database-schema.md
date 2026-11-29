@@ -111,7 +111,8 @@ Existing rows begin with an unknown assignment. Data URIs are never stored in th
 `ServerRepository` lists managed slots in row order and resolves an allowed slot by parent channel
 and exact webhook ID. Restoration checks the guild and parent channel, then clears the fingerprint
 if Discord's current avatar hash differs. Primary discovery excludes persisted pool IDs even when
-their webhook names match the primary name. Local-avatar dispatch selects among these slots and
+their webhook names match the primary name. A discovered primary releases any row that binds its ID
+to another channel, because an admin can move a webhook without changing its ID. Local-avatar dispatch selects among these slots and
 publishes a newly created slot to the cache only after its token and avatar assignment persist.
 Exact-match sends update only in-memory use order, so they do not write a row on every message.
 
@@ -153,7 +154,7 @@ flowchart TD
   - `server_nsfw_configs`: jailbreak toggles and content filters.
   - `server_byok_configs`: bring-your-own-key permissions.
   - `server_memory_configs`: memory retrieval limits and decay parameters.
-  - `server_stm_configs`: STM render mode, refresh cadence, and injection depths.
+  - `server_stm_configs`: STM render mode, refresh cadence, injection depth, and summarizer instructions override.
 
 Speech selections reference either `custom_endpoints` or `speech_models` for each mode, with
 `ON DELETE SET NULL`. Database validation checks server ownership, model mode, scoped registration,
@@ -253,7 +254,7 @@ the schema.
 ### Operational state, counters, and admission limits
 
 - **`cooldowns`**: unlogged PostgreSQL table storing command category and message trigger cooldowns.
-- **`reminders`**: scheduled reminders and recurring jobs. A series repeats by hours or by calendar months in the server's timezone, never both; `repetition_anchor_day` keeps a monthly series' target day after a short month clamps it (NULL means the day of `reminder_time`). Uses `next_attempt_at` leases and `delivery_retry_count` budgets to handle transient delivery failures without shifting recurring cadences; `failed_occurrence_count` tracks consecutive failed occurrences so a persistently failing recurring reminder skips retries and is removed once it reaches nobody.
+- **`reminders`**: a series repeats in minutes, hours, or calendar months. Minute and hour schedules can use a daily window with its own stored UTC offset. A series can end after a set number of deliveries or at a cutoff. `repetition_anchor_day` preserves the target day for monthly schedules after a short month. Delivery retries use `next_attempt_at` and `delivery_retry_count` to preserve the scheduled cadence. `failed_occurrence_count` lets the processor retire a recurring reminder that repeatedly reaches nobody.
 - **`stat_counters`**: pre-aggregated counter table storing usage telemetry across `(server_id, user_id, persona_lineage_id, metric, metric_key, bucket)`. `StatRepository` accumulates counts in memory and flushes them as multi-row additive upserts on interval or shutdown. Excluded from export.
 - **`command_catalog`**: dimension table recording all registered slash commands. Synced at boot by `StatRepository.syncCommandCatalog()`, enabling telemetry joins to identify unused commands.
 - **`api_key_rotation` and `api_key_rotation_runtime_state`**: provider key rotation pool and error cooldown tracking per server. Excluded from export.
@@ -289,7 +290,8 @@ Natural Nudges stores events and derives its meters on read
 - **`natural_nudge_fires`**: the fire log every meter reads, with `target_user_id` for a Ping User and nullable
   `topic` for the idle planner's 1-200 character subject. Active Nudge
   rows (`mode = 'active'`) have no topic, category, or verdict and set `detour` when another persona took the
-  turn. Pruned after 30 days.
+  turn. Pruned after 30 days, except each channel's latest idle row, which the reply gate still reads; it
+  keeps its fields but loses `topic` and `target_user_id`.
 - **`natural_nudge_agendas`**: hidden agendas keyed by `(message_disc_id, persona_id)`. Pruned after
   90 days; `target_user_id` cascades so erasing a user removes agendas built from their data.
 

@@ -16,13 +16,18 @@ Việc tạo điện sẽ tốn tiền, cho dù được thanh toán từ tài k
 
 Nhóm trên toàn máy chủ tự động đặt lại theo khoảng thời gian có thể định cấu hình tính bằng ngày.
 
+Những gì được tính:
+
+- **Văn bản** tính theo số lượt trả lời, không tính theo chi phí. Mỗi tin nhắn bot trả lời sẽ dùng một đơn vị, bất kể câu trả lời cần bao nhiêu bước gọi công cụ, ngay cả khi bot không gửi văn bản nào hoặc có người dừng lại bằng `/kill` sau khi model đã bắt đầu trả lời. Tin nhắn có yêu cầu gửi tới model thất bại hoàn toàn, hoặc bị dừng trước khi model kịp trả lời, sẽ được hoàn lại. Mỗi lần chạy tác vụ theo lịch của một thành viên sẽ dùng một đơn vị của thành viên đó.
+- **Hình ảnh và video** dùng một đơn vị ngay khi nhà cung cấp chấp nhận yêu cầu, ngay cả khi kết quả bị dừng bằng lệnh hoặc quá lớn để đăng, vì nhà cung cấp vẫn tính phí.
+
 ## BYOK người dùng (Bring Your Own Key)
 <!-- anchor: user-byok-bring-your-own-key -->
 
 Trong `/moderation` > `Quyền thành viên`, bạn có thể kiểm soát liệu các thành viên có thể sử dụng AI do máy chủ tài trợ hay không:
 
 - **Cho phép model máy chủ** (mặc định): thành viên sử dụng nhà cung cấp được định cấu hình máy chủ.
-- **Yêu cầu nhà cung cấp cá nhân**: thành viên phải định cấu hình khóa API của riêng họ thông qua `/personal providers`. Máy chủ không trả tiền cho các tin nhắn do thành viên khởi tạo. Các hành động do máy chủ khởi tạo (chẳng hạn như lời chào tự động hoặc tác vụ đã lên lịch) vẫn sử dụng nhà cung cấp máy chủ.
+- **Yêu cầu nhà cung cấp cá nhân**: thành viên phải định cấu hình khóa API của riêng họ thông qua `/personal providers`. Máy chủ không trả tiền cho các tin nhắn do thành viên khởi tạo hoặc các tác vụ theo lịch của thành viên. Các hành động do máy chủ khởi tạo (chẳng hạn như lời chào tự động) vẫn sử dụng nhà cung cấp của máy chủ.
 
 Thành viên định cấu hình nhà cung cấp cá nhân của họ trong [Cá nhân hóa](/features/knowledge/personalization/#your-own-providers).
 
@@ -43,7 +48,7 @@ Sử dụng `/moderation` > `Whitelist` để hạn chế vị trí và cách To
 - **Quyền của thành viên**: trong `/moderation` > Quyền thành viên, nhấp vào `Sửa quyền hạn` để kiểm soát xem các thành viên không có `Quản lý máy chủ` có thể quản lý bộ nhớ máy chủ, kiểm tra snapshot prompt hoặc xuất persona hay không. Tính năng dạy bộ nhớ máy chủ bị tắt theo mặc định và cho phép các thành viên xem bộ nhớ của chính mình, thêm bộ nhớ mới, và chỉnh sửa hoặc xóa bộ nhớ của mình. Khi bị tắt, chỉ những thành viên có `Quản lý máy chủ` mới có thể xem hoặc quản lý bộ nhớ máy chủ. Việc xem và quản lý tài liệu cùng lorebook yêu cầu `Quản lý máy chủ`.
 - **Xuất persona**: bị tắt theo mặc định đối với thành viên không có `Quản lý máy chủ`. Bật `Xuất persona` trong `/moderation` > `Quyền thành viên` > `Sửa quyền hạn` để cho phép thành viên dùng mọi định dạng của `/persona export`. Điều này bao gồm các gói kèm sprite, ảnh tham chiếu nhân vật, và tùy chọn âm thanh giọng nói cùng bản chép lời được gán. Bản xuất thành công luôn hiển thị công khai trong kênh. Thành viên bị từ chối quyền truy cập sẽ nhận được phản hồi riêng tư hướng dẫn họ liên hệ người quản lý máy chủ. Người quản lý có thể xuất bất kể cài đặt này.
 - **Danh sách đen người dùng**: trong `/moderation` > `Blacklist người dùng`, chọn thành viên cho TomoriBot để bỏ qua hoàn toàn. Các thành viên trong danh sách đen không thể kích hoạt cô ấy hoặc chạy lệnh và tin nhắn của họ không bao giờ đến được ngữ cảnh nhanh chóng. Bạn cũng có thể đặt khối thành viên dành riêng cho từng cá nhân.
-- **Quy tắc kênh**: trong `/config` > `Kênh` > `Quy tắc kênh`, đánh dấu các kênh văn bản công khai là riêng tư hoặc thêm danh sách chặn công cụ liên kênh. Các kênh Discord bị giới hạn sẽ tự động là riêng tư. Kênh riêng tư không có nhật ký suy nghĩ hoặc công cụ liên kênh gửi đến, bao gồm xem trước tin nhắn, tạo luồng và các tác vụ đã lên lịch từ những kênh khác. STM không thể đi vào hoặc rời khỏi trừ khi `Chia sẻ STM kênh riêng tư` được đặt thành `Được phép`. Bạn vẫn có thể yêu cầu bot làm việc trong một kênh riêng tư hoặc giao tác vụ ra bên ngoài; tác vụ gửi ra ngoài có thể chứa thông tin từ cuộc trò chuyện của bạn.
+- **Quy tắc kênh**: trong `/config` > `Kênh` > `Quy tắc kênh`, đánh dấu các kênh văn bản công khai là riêng tư hoặc thêm danh sách chặn công cụ liên kênh. Các kênh Discord bị giới hạn sẽ tự động là riêng tư. Kênh riêng tư không có nhật ký suy nghĩ hoặc công cụ liên kênh gửi đến, bao gồm xem trước tin nhắn, tạo luồng và các tác vụ đã lên lịch từ những kênh khác. STM của các kênh này không thể rời khỏi trừ khi `Chia sẻ STM kênh riêng tư` là `Được phép`, nhưng chúng vẫn gợi nhớ STM từ các kênh công khai. Bạn vẫn có thể yêu cầu bot làm việc trong một kênh riêng tư hoặc giao tác vụ ra bên ngoài; tác vụ gửi ra ngoài có thể chứa thông tin từ cuộc trò chuyện của bạn.
 
 `/config` yêu cầu `Quản lý máy chủ` trong máy chủ, bao gồm cả xem thuộc tính persona, hội thoại mẫu, sprite và bộ nhớ ngắn hạn. Thuộc tính persona và hội thoại mẫu chỉ có thể được chỉnh sửa bởi người quản lý máy chủ. Chủ sở hữu DM giữ quyền truy cập vào không gian làm việc của riêng mình. Quyền xuất cấp quyền truy cập vào `/persona export`; nó không cấp quyền truy cập vào `/config` hoặc nút `Xuất sprite` trong đó. Tải xuống toàn bộ prompt sử dụng quyền `Ảnh chụp nhanh prompt` riêng biệt.
 

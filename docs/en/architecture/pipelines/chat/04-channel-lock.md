@@ -49,6 +49,9 @@ When an admitted turn arrives:
   stream kill handle, clears queued messages, and resets the lock. Active operations using `runUnderWatchdog`
   (such as streaming chunks and tool calls) suppress stale-lock recovery because they enforce their own timeouts.
 
+Retry and Continue check live Discord history under the channel lock before claiming the
+[reply controls row](/architecture/subsystems/reply-controls/).
+
 ### Interruption and cancellation ownership
 
 Channel locks coordinate three forms of turn interruption:

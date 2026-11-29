@@ -160,16 +160,18 @@ describe("dashboard settings catalog", () => {
       personas: [],
       rawPersonas: [],
     };
-    const patch = { refresh_cadence: 8, content_injection_depth: 3 };
+    const patch = {
+      refresh_cadence: 8,
+      content_injection_depth: 3,
+      summarizer_instructions_override: "Keep decisions and open questions.",
+    };
     const write = spyOn(shortTermMemoryRepository, "upsertStmConfig").mockResolvedValue(true);
     const otherWrite = spyOn(configRepository, "updateMemoryConfig").mockResolvedValue(true);
-    spyOn(core, "loadStmSettings").mockResolvedValue({
+    spyOn(shortTermMemoryRepository, "getStmConfig").mockResolvedValue({
+      server_id: 42,
       ...patch,
       render_mode: "supersede",
       crude_message_count: 6,
-      nudge_injection_depth: 2,
-      tool_description_override: null,
-      update_nudge_override: null,
     });
     spyOn(personaRepository, "loadState").mockResolvedValue(createPersona());
     expect(await core.updateSettings(snapshot, "stm", patch)).toMatchObject(patch);
@@ -208,7 +210,11 @@ describe("dashboard settings catalog", () => {
       crude_message_count: MAX_MESSAGES_PER_CHANNEL,
     });
     expect(parseSettingsPatch("stm", { crude_message_count: MAX_MESSAGES_PER_CHANNEL + 1 })).toBeNull();
-    expect(parseSettingsPatch("stm", { tool_description_override: "" })).toEqual({ tool_description_override: null });
+    expect(parseSettingsPatch("stm", { summarizer_instructions_override: " " })).toEqual({
+      summarizer_instructions_override: null,
+    });
+    expect(parseSettingsPatch("stm", { summarizer_instructions_override: "x".repeat(4001) })).toBeNull();
+    expect(parseSettingsPatch("stm", { tool_description_override: "" })).toBeNull();
   });
   it("keeps each settings request inside its declared config domain", () => {
     expect(parseSettingsPatch("memory", { memory_tagging_enabled: true })).toEqual({

@@ -1189,10 +1189,8 @@ export class TomoriDashboardCore {
       refresh_cadence: row.refresh_cadence,
       render_mode: row.render_mode,
       crude_message_count: row.crude_message_count,
-      nudge_injection_depth: row.nudge_injection_depth,
       content_injection_depth: row.content_injection_depth,
-      tool_description_override: row.tool_description_override ?? null,
-      update_nudge_override: row.update_nudge_override ?? null,
+      summarizer_instructions_override: row.summarizer_instructions_override ?? null,
     };
   }
 

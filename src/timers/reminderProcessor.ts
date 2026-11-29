@@ -1,4 +1,5 @@
 import {
+  type Channel,
   type Client,
   DiscordAPIError,
   type Message,
@@ -21,7 +22,7 @@ import { calculateLateness } from "@/utils/text/processors/timeUtils";
 import { tomoriChat } from "../events/messageCreate/tomoriChat";
 import { createStandardEmbed, truncateForEmbedDescription } from "../utils/discord/embedHelper";
 import { getCachedAllPersonas } from "../utils/cache/tomoriStateCache";
-import { getCachedUserRow } from "../utils/cache/userCache";
+import { getCachedBlacklistStatus, getCachedUserRow } from "../utils/cache/userCache";
 import { ensureDiscordUserMention, sendPersonaMention } from "../utils/discord/mentionHelper";
 import { seedTurnAnchor } from "@/utils/discord/turnAnchor";
 import { isBridgeUserId } from "../utils/bridges";
@@ -31,8 +32,12 @@ import { runWithErrorContext } from "@/utils/misc/errorContextStore";
 import { neutralizeFenceRuns } from "@/utils/text/discordTextLimits";
 import { localizer } from "@/utils/text/localizer";
 import { isCredentialRejection } from "@/utils/provider/providerErrorClassification";
+import { getTextQuotaRefusalReason } from "@/utils/chat/textQuotaState";
 import {
   getNextReminderOccurrence,
+  alignReminderToDailyWindow,
+  getReminderDailyWindow,
+  getReminderRepeatLimit,
   getReminderRepetition,
   type ReminderOccurrence,
   type ReminderRepetition,
@@ -40,31 +45,40 @@ import {
 
 const REMINDER_DELIVERY_RETRY_DELAY_MS = 60_000;
 
-/**
- * Cap on unacknowledged delivery retries before a reminder is surfaced via the plain
- * fallback embed. Without a cap, any failure that also writes to the channel
- * becomes an unbounded loop: the retry's own output changes the channel's last message,
- * which is the very input the next retry reads back.
- */
+// Without a retry cap, a failure that writes to the channel changes the last message each retry reads back as input,
+// creating an unbounded loop.
 const REMINDER_DELIVERY_MAX_RETRIES = 5;
 
-/**
- * Consecutive failed occurrences after which a recurring reminder gets one generation attempt per
- * occurrence instead of the full retry budget: by then the provider is broken rather than flaky, and
- * each retry spends a call while the plain fallback still delivers the content.
- */
+// After 3 consecutive failures, drop to one generation attempt per occurrence because retries waste calls while the
+// plain fallback still delivers.
 const REMINDER_DEGRADED_AFTER_FAILED_OCCURRENCES = 3;
 
-/** Shortest failure streak that can remove a reminder, so a brief outage cannot delete an hourly one. */
+// Shortest failure streak that can remove a reminder, so a brief outage cannot delete an hourly one.
 const REMINDER_REMOVAL_MIN_STREAK_HOURS = 24;
 
-/** The shortest month, which is all the removal streak needs from a monthly interval. */
+// Conservative 28-day month because the removal streak only needs a monthly lower bound.
 const HOURS_PER_SHORTEST_MONTH = 28 * 24;
 
-/** A recurring reminder is dead once its failures have outlasted both thresholds and reached nobody. */
+const FALLBACK_FOOTER_KEYS = {
+  generation: {
+    retained: "reminders.triggered_footer_recurring_retained",
+    completed: "reminders.triggered_footer_recurring_completed",
+    removed: "reminders.triggered_footer_recurring_removed",
+    oneTime: "reminders.triggered_footer_one_time",
+  },
+  quota: {
+    retained: "reminders.quota_footer_recurring_retained",
+    completed: "reminders.quota_footer_recurring_completed",
+    removed: "reminders.quota_footer_recurring_removed",
+    oneTime: "reminders.quota_footer_one_time",
+  },
+} as const;
+
+type FallbackCause = keyof typeof FALLBACK_FOOTER_KEYS;
+
 function isDeadRecurringReminder(failedOccurrences: number, repetition: NonNullable<ReminderRepetition>): boolean {
   const intervalHours =
-    repetition.unit === "months" ? repetition.interval * HOURS_PER_SHORTEST_MONTH : repetition.interval;
+    repetition.interval * { minutes: 1 / 60, hours: 1, months: HOURS_PER_SHORTEST_MONTH }[repetition.unit];
   return (
     failedOccurrences >= REMINDER_DEGRADED_AFTER_FAILED_OCCURRENCES &&
     failedOccurrences * intervalHours >= REMINDER_REMOVAL_MIN_STREAK_HOURS
@@ -74,13 +88,22 @@ function isDeadRecurringReminder(failedOccurrences: number, repetition: NonNulla
 function getNextRecurringOccurrence(
   reminder: ReminderRow,
   repetition: NonNullable<ReminderRepetition>,
-): ReminderOccurrence {
-  return getNextReminderOccurrence(
+  delivered: boolean,
+): (ReminderOccurrence & { consumeRepeatCount?: boolean }) | null {
+  const limit = getReminderRepeatLimit(reminder);
+  if (limit && "remaining" in limit && limit.remaining <= (delivered ? 1 : 0)) return null;
+
+  const occurrence = getNextReminderOccurrence(
     reminder.reminder_time,
     repetition,
     reminder.repetition_anchor_day,
     reminder.server_timezone_offset ?? 0,
   );
+  const time = alignReminderToDailyWindow(occurrence.time, getReminderDailyWindow(reminder));
+  if (limit && "until" in limit && time > limit.until) return null;
+  return limit && "remaining" in limit && delivered
+    ? { ...occurrence, time, consumeRepeatCount: true }
+    : { ...occurrence, time };
 }
 
 function isReminderDeliverySuccessful(result: GenerationTurnResult): boolean {
@@ -118,27 +141,19 @@ export class ReminderProcessor {
     this.client = client;
   }
 
-  public async processDueReminders(work?: ScheduledWorkContext): Promise<void> {
-    if (!canRunScheduledWork(work)) return;
+  public async loadDueReminders(work?: ScheduledWorkContext): Promise<ReminderRow[]> {
+    if (!canRunScheduledWork(work)) return [];
     try {
-      const dueReminders = await serverScheduleRepository.getDueReminders(this.topology);
-
-      if (!dueReminders || dueReminders.length === 0) {
-        return;
-      }
-
-      log.info(`Processing ${dueReminders.length} due reminder(s)`);
-
-      for (const reminder of dueReminders) {
-        if (!canRunScheduledWork(work)) return;
-        await this.executeReminder(reminder, work);
-      }
+      const dueReminders = (await serverScheduleRepository.getDueReminders(this.topology)) ?? [];
+      if (dueReminders.length > 0) log.info(`Processing ${dueReminders.length} due reminder(s)`);
+      return dueReminders;
     } catch (error) {
       if (canRunScheduledWork(work)) log.error("Error checking for due reminders:", error);
+      return [];
     }
   }
 
-  private async executeReminder(reminder: ReminderRow, work?: ScheduledWorkContext): Promise<void> {
+  public async executeReminder(reminder: ReminderRow, work?: ScheduledWorkContext): Promise<void> {
     return runWithErrorContext(
       {
         source: "reminder",
@@ -160,11 +175,50 @@ export class ReminderProcessor {
         return;
       }
 
+      if (getReminderRepetition(reminder) && reminder.reminder_id) {
+        const now = new Date(Date.now());
+        const limit = getReminderRepeatLimit(reminder);
+        const nextWindowTime = alignReminderToDailyWindow(now, getReminderDailyWindow(reminder));
+        if (limit && ("remaining" in limit ? limit.remaining <= 0 : nextWindowTime > limit.until)) {
+          await serverScheduleRepository.deleteReminderById(reminder.reminder_id);
+          return;
+        }
+        if (nextWindowTime > now) {
+          await serverScheduleRepository.rescheduleReminder(
+            reminder.reminder_id,
+            { time: nextWindowTime, anchorDay: null },
+            reminder.failed_occurrence_count ?? 0,
+          );
+          return;
+        }
+      }
+
+      const creatorDiscId = reminder.created_by_user_disc_id ?? undefined;
+      if (
+        creatorDiscId &&
+        reminder.server_disc_id &&
+        !reminder.server_is_dm_channel &&
+        (await getCachedBlacklistStatus(reminder.server_disc_id, creatorDiscId))
+      ) {
+        assertScheduledWorkActive(work);
+        log.info(`Reminder ${reminder.reminder_id} skipped because its creator is blacklisted in this server.`);
+        await this.skipOccurrenceSilently(reminder);
+        return;
+      }
+
       log.info(
         `Executing reminder ${reminder.reminder_id} for user ${reminder.user_nickname} (${reminder.user_discord_id})`,
       );
 
-      const channel = await this.client.channels.fetch(reminder.channel_disc_id);
+      let channel: Channel | null;
+      try {
+        channel = await this.client.channels.fetch(reminder.channel_disc_id);
+      } catch (error) {
+        if (!(error instanceof DiscordAPIError) || error.code !== RESTJSONErrorCodes.UnknownChannel) throw error;
+        assertScheduledWorkActive(work);
+        await this.handleReminderExecutionFailure(reminder, "Discord reported an unknown channel", work, false);
+        return;
+      }
       assertScheduledWorkActive(work);
 
       if (!channel) {
@@ -219,6 +273,7 @@ export class ReminderProcessor {
 
       const reminderStartTime = Date.now();
       const isSelfReminder = reminder.self_reminder === true;
+      const textQuotaTriggerKey = `reminder:${reminder.reminder_id}:${reminder.reminder_time.getTime()}`;
       this.markReminderDeliveryActive(reminder);
       const deliveryTracker = this.createReminderDeliveryTracker({
         reminder,
@@ -226,6 +281,7 @@ export class ReminderProcessor {
         afterMessageId: lastMessage.id,
         reminderStartTime,
         isSelfReminder,
+        textQuotaTriggerKey,
         work,
       });
 
@@ -249,6 +305,8 @@ export class ReminderProcessor {
         isPersonaJob: false,
         isUserImpersonation: false,
         textQuotaSource: "system",
+        textQuotaUserDiscId: creatorDiscId,
+        textQuotaTriggerKey,
         shouldSurfaceUserErrors: false,
         systemTriggerIdentity:
           reminder.server_is_dm_channel && reminder.server_disc_id
@@ -257,7 +315,6 @@ export class ReminderProcessor {
                 userDiscId: reminder.server_disc_id,
               }
             : undefined,
-        // Tasks (self_reminder) may spawn follow-up tasks; user reminders block create_task to prevent loops
         manualStreamingContextOverrides: isSelfReminder ? undefined : { disableReminderTool: true },
         onGenerationResult: deliveryTracker.handleGenerationResult,
         onQueueDiscard: deliveryTracker.handleQueueDiscard,
@@ -265,8 +322,8 @@ export class ReminderProcessor {
 
       log.info(`tomoriChat call completed for reminder ${reminder.reminder_id} (disposition: ${disposition})`);
 
-      // If the chat call was rejected before it could run (ignored/blocked/error), do not delete
-      // the DB row. Defer it so transient blocked/ignored states cannot consume the reminder.
+      // Defer rejected calls instead of deleting the row so transient ignored or blocked states never consume a
+      // reminder.
       if (disposition !== "run" && disposition !== "queued") {
         log.warn(`Reminder ${reminder.reminder_id} not executed (disposition: ${disposition}); deferring for retry.`);
         await deliveryTracker.deferRetry(`admission_${disposition}`);
@@ -299,6 +356,7 @@ export class ReminderProcessor {
     afterMessageId: string;
     reminderStartTime: number;
     isSelfReminder: boolean;
+    textQuotaTriggerKey: string;
     work?: ScheduledWorkContext;
   }): {
     isSettled: () => boolean;
@@ -337,6 +395,19 @@ export class ReminderProcessor {
           await settle(async () => {
             await this.completeReminderDelivery(args);
           }, true);
+          return;
+        }
+
+        if (getTextQuotaRefusalReason(args.textQuotaTriggerKey) === "exceeded") {
+          await settle(async () => {
+            await this.handleReminderExecutionFailure(
+              args.reminder,
+              "Creator's text quota is used up",
+              args.work,
+              true,
+              "quota",
+            );
+          });
           return;
         }
 
@@ -385,8 +456,8 @@ export class ReminderProcessor {
 
     const repetition = getReminderRepetition(reminder);
 
-    if (repetition && reminder.reminder_id) {
-      const nextOccurrence = getNextRecurringOccurrence(reminder, repetition);
+    const nextOccurrence = repetition ? getNextRecurringOccurrence(reminder, repetition, true) : null;
+    if (nextOccurrence && reminder.reminder_id) {
       const rescheduled = await serverScheduleRepository.rescheduleReminder(reminder.reminder_id, nextOccurrence);
       if (!canSettleScheduledWork(work)) return;
 
@@ -455,6 +526,21 @@ export class ReminderProcessor {
     }
   }
 
+  private async skipOccurrenceSilently(reminder: ReminderRow): Promise<void> {
+    if (!reminder.reminder_id) return;
+    const repetition = getReminderRepetition(reminder);
+    const nextOccurrence = repetition ? getNextRecurringOccurrence(reminder, repetition, false) : null;
+    if (nextOccurrence) {
+      await serverScheduleRepository.rescheduleReminder(
+        reminder.reminder_id,
+        nextOccurrence,
+        reminder.failed_occurrence_count ?? 0,
+      );
+    } else {
+      await serverScheduleRepository.deleteReminderById(reminder.reminder_id);
+    }
+  }
+
   private markReminderDeliveryActive(reminder: ReminderRow): void {
     if (reminder.reminder_id) {
       this.activeReminderIds.add(reminder.reminder_id);
@@ -505,11 +591,8 @@ export class ReminderProcessor {
       : false;
   }
 
-  /**
-   * Resolves the locale for a reminder's own embeds. The recipient's saved preference wins over the
-   * guild default, mirroring the slash-command chain, because a reminder addresses one person rather
-   * than the room. Bridge users have no local user row, so they fall through to the guild.
-   */
+  // User preference beats guild locale because a reminder addresses one person, and bridge users fall through since
+  // they have no local user row.
   private async resolveReminderLocale(reminder: ReminderRow, channel: TextBasedChannel): Promise<string> {
     if (!isBridgeUserId(reminder.user_discord_id)) {
       const userRow = await getCachedUserRow(reminder.user_discord_id).catch(() => null);
@@ -525,30 +608,41 @@ export class ReminderProcessor {
     reminder: ReminderRow,
     errorReason: string,
     work?: ScheduledWorkContext,
+    attemptFallback = true,
+    cause: FallbackCause = "generation",
   ): Promise<void> {
     try {
       assertScheduledWorkActive(work);
       const repetition = getReminderRepetition(reminder);
       const isRecurring = repetition !== null;
-      const retainsSchedule = isRecurring && Boolean(reminder.reminder_id);
-      const failedOccurrences = (reminder.failed_occurrence_count ?? 0) + 1;
+      const nextIfDelivered = repetition ? getNextRecurringOccurrence(reminder, repetition, true) : null;
+      const retainsSchedule = nextIfDelivered !== null && Boolean(reminder.reminder_id);
       let recurringScheduleRetained = false;
+      const footerKeys = FALLBACK_FOOTER_KEYS[cause];
 
       // Sent before the schedule write because removing a dead reminder depends on whether this reached the channel.
-      const fallbackDelivered = await this.sendFallbackReminderEmbed(
-        reminder,
-        retainsSchedule
-          ? "reminders.triggered_footer_recurring_retained"
-          : isRecurring
-            ? "reminders.triggered_footer_recurring_removed"
-            : "reminders.triggered_footer_one_time",
-        work,
-      );
+      const fallbackDelivered =
+        attemptFallback &&
+        (await this.sendFallbackReminderEmbed(
+          reminder,
+          retainsSchedule
+            ? footerKeys.retained
+            : isRecurring
+              ? reminder.reminder_id
+                ? footerKeys.completed
+                : footerKeys.removed
+              : footerKeys.oneTime,
+          work,
+          cause,
+        ));
       assertScheduledWorkActive(work);
+      const failedOccurrences =
+        (reminder.failed_occurrence_count ?? 0) + (cause === "quota" && fallbackDelivered ? 0 : 1);
 
+      const nextOccurrence = repetition && getNextRecurringOccurrence(reminder, repetition, fallbackDelivered);
       if (reminder.reminder_id) {
         if (
-          retainsSchedule &&
+          nextOccurrence &&
           repetition !== null &&
           !fallbackDelivered &&
           isDeadRecurringReminder(failedOccurrences, repetition)
@@ -558,8 +652,7 @@ export class ReminderProcessor {
             `Reminder ${reminder.reminder_id} removed after ${failedOccurrences} consecutive occurrences reached nobody`,
           );
           await this.notifyDeadReminderRemoved(reminder, failedOccurrences, work);
-        } else if (retainsSchedule && repetition !== null) {
-          const nextOccurrence = getNextRecurringOccurrence(reminder, repetition);
+        } else if (nextOccurrence) {
           recurringScheduleRetained = Boolean(
             await serverScheduleRepository.rescheduleReminder(reminder.reminder_id, nextOccurrence, failedOccurrences),
           );
@@ -591,11 +684,11 @@ export class ReminderProcessor {
     }
   }
 
-  /** Posts the plain fallback embed and reports whether it reached the channel. */
   private async sendFallbackReminderEmbed(
     reminder: ReminderRow,
     footerKey: string,
     work?: ScheduledWorkContext,
+    cause: FallbackCause = "generation",
   ): Promise<boolean> {
     try {
       assertScheduledWorkActive(work);
@@ -606,25 +699,43 @@ export class ReminderProcessor {
       }
 
       const isSelfReminder = reminder.self_reminder === true;
+      const isQuota = cause === "quota";
       const locale = await this.resolveReminderLocale(reminder, channel);
       assertScheduledWorkActive(work);
       const embed = createStandardEmbed(locale, {
         color: ColorCode.WARN,
-        titleKey: isSelfReminder ? "reminders.task_triggered_title" : "reminders.reminder_triggered_title",
-        description: buildFallbackDescription(locale, reminder),
+        titleKey: isQuota
+          ? isSelfReminder
+            ? "reminders.task_quota_title"
+            : "reminders.reminder_quota_title"
+          : isSelfReminder
+            ? "reminders.task_triggered_title"
+            : "reminders.reminder_triggered_title",
+        description: isQuota
+          ? buildFallbackDescription(
+              locale,
+              reminder,
+              isSelfReminder ? "reminders.task_quota_description" : "reminders.reminder_quota_description",
+            )
+          : buildFallbackDescription(locale, reminder),
         footerKey,
       });
 
-      const mentionContent =
-        !isSelfReminder && !isBridgeUserId(reminder.user_discord_id) ? `<@${reminder.user_discord_id}>` : undefined;
+      const mentionUserId = isSelfReminder
+        ? isQuota
+          ? (reminder.created_by_user_disc_id ?? undefined)
+          : undefined
+        : isBridgeUserId(reminder.user_discord_id)
+          ? undefined
+          : reminder.user_discord_id;
 
       await (channel as TextChannel).send({
-        ...(mentionContent ? { content: mentionContent } : {}),
+        ...(mentionUserId ? { content: `<@${mentionUserId}>` } : {}),
         embeds: [embed],
-        ...(mentionContent
+        ...(mentionUserId
           ? {
               allowedMentions: {
-                users: [reminder.user_discord_id],
+                users: [mentionUserId],
                 roles: [],
                 parse: [],
               },
@@ -637,7 +748,8 @@ export class ReminderProcessor {
       const failure = `Failed to send fallback reminder info embed for reminder ${reminder.reminder_id}:`;
       if (
         fallbackError instanceof DiscordAPIError &&
-        (fallbackError.code === RESTJSONErrorCodes.MissingAccess ||
+        (fallbackError.code === RESTJSONErrorCodes.UnknownChannel ||
+          fallbackError.code === RESTJSONErrorCodes.MissingAccess ||
           fallbackError.code === RESTJSONErrorCodes.MissingPermissions)
       ) {
         log.warn(failure, fallbackError);
@@ -648,7 +760,7 @@ export class ReminderProcessor {
     }
   }
 
-  /** Tells the recipient by DM that their reminder was removed, since its channel is unreachable by definition. */
+  // DM delivery is required because a dead reminder's channel is unreachable.
   private async notifyDeadReminderRemoved(
     reminder: ReminderRow,
     failedOccurrences: number,

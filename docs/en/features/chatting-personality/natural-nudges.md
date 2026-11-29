@@ -10,14 +10,16 @@ Natural Nudges lets your personas speak without being mentioned:
 - **Idle nudges** start conversations when a channel goes quiet.
   - They slow down when nobody answers and stop after several unanswered nudges, until someone
     talks to TomoriBot again.
+  - A channel gets no new idle nudge until a member replies to the last one there.
 - **Active nudges** join conversations about a persona's interests.
 
 The pace follows your server's [Heat](#heat), with an optional saved adjustment.
 Servers with low effective heat get neither kind.
 DMs never get nudges (for now).
 
-Both kinds pause after 14 days without someone directly chatting with TomoriBot. Mention her,
-use a persona's trigger word, or reply to her message to resume them.
+Both kinds pause after 14 days without someone directly chatting with TomoriBot. A mention,
+a persona trigger word, or a [reply that triggers her](/features/chatting-personality/chatting-and-triggers/#how-to-trigger-her)
+resumes them.
 
 Outside Play Scenes, a nudge can invite another persona to answer by using `@` before their trigger
 word, including in Deliberate Trigger Mode. Replies follow your server's match and cascade limits
@@ -46,8 +48,9 @@ It considers channel names, descriptions, and recent messages, and can skip the 
 ### Hidden agendas
 
 Each idle nudge gives the persona a small private goal, such as "find out who else likes this
-anime", to guide later replies. In a Play Scene, each persona gets its own goal. The goal expires
-when the opener leaves the persona's conversation history.
+anime", to guide later replies. In a Play Scene, each persona gets its own goal. The goal ends when
+the persona starts another idle nudge in that channel, or when the opener leaves the persona's
+conversation history.
 
 
 ### Choose and create idle nudges
@@ -122,13 +125,11 @@ Server managers can open `Personas` > `Character` > `Nudges` in the dashboard or
 
 - **Talkativeness:** how often the persona speaks up. `Silent` personas do not nudge.
 - **Interests:** up to 8 topics the persona likes, with descriptions and examples.
-- **Idle Nudges:** up to 20 conversation starters only this persona can use. Turn individual
-  nudges off under Availability.
+- **Idle Nudges:** up to 20 idle nudges only this persona uses. Turn individual nudges off under Availability.
 
-Official presets include these settings. `/persona generate` suggests interests for new personas.
-`Generate interests` uses the Idle Nudge Planner to add topics to an existing persona.
-`TomoriBot Card`, `Raw JSON` and ZIP bundle exports include talkativeness, interests and idle
-nudge definitions. `SillyTavern-compatible PNG` omits these settings.
+Official presets include these settings. `/persona generate` suggests interests for new personas;
+`Generate Interests` adds new ones through your current text model. Persona exports in `TomoriBot Card`
+or `Raw JSON` format, and ZIP bundles, include all three; `SillyTavern-compatible PNG` excludes nudge settings.
 
 ## When Nudges Fire
 

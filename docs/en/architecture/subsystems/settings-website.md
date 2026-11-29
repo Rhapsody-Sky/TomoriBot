@@ -122,16 +122,16 @@ Members with Manage Server or Administrator can additionally:
   model sampling, cooldowns, capabilities, memory policy, channels, autochat,
   speech, NovelAI defaults, BYOK policy, welcome messages, notices, and text
   workarounds;
-- edit short-term-memory refresh cadence, rendering mode, retained message count,
-  injection depths, and tool/reminder prompt overrides;
+- edit the short-term memory summary interval, rendering mode, retained message
+  count, content depth, and automatic summarizer instructions.
 - configure response prefill, draft-review context and instructions, the
   reviewer model, and an optional compatible workspace rule checker;
 - manage server Logit Bias under `Server settings` > `Models & sampling`;
 - choose a system prompt preset as an editable draft, or restore the built-in
   prompt. An active SillyTavern preset locks the server prompt;
-- configure tool capabilities, custom literal phrases for deliberate tool mode,
-  and notices. Existing regular expressions can be removed in the dashboard;
-  use Discord to add one;
+- configure tool capabilities and notices, and manage custom phrases and regular
+  expressions for Deliberate Tool Mode under `Server settings` > `Tools & media`.
+  The regular expression test runs locally in the browser;
 - manage scheduled triggers in visible text channels. Editing keeps the channel
   and persona and restarts the interval. The existing scheduler delivers them;
 - set server response cooldowns and channel overrides using the scopes offered
@@ -359,9 +359,8 @@ append or replacement, and return conversion warnings. SillyTavern exports carry
 entry content and activation settings, not Discord channel restrictions or book
 settings; they are not full server backups.
 
-Short-term-memory settings are server configuration, not access to members'
-private memory rows. Disabling automatic STM updates stops the update tool and
-cadence reminders; existing memory content can still appear in context.
+Short-term memory settings control server configuration. Manual summaries and
+recent raw messages can still appear in context when automatic summaries are off.
 
 ## Runtime
 

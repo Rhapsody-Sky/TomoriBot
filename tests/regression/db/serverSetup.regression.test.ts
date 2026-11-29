@@ -1,20 +1,9 @@
 import { type HumanizerSettings, humanizerSettingsFromDegree } from "@/constants/humanizer";
 import { SETUP_FEATURES, type SetupFeature } from "@/types/db/schema";
-/**
- * Regression harness: atomic server setup transactions across provider modes.
- *
- * Covers:
- * - All three provider modes: catalog, user-byok, custom-endpoint
- * - Refusal of custom endpoint API styles without text capability
- * - Built-in null versus preset string system prompts
- * - Late-transaction failure rollback preserving pre-existing configs and undoing orphan cleanup
- * - Orphan recovery preserving alter personas and duplicate name suffixing
- * - Absence of cache invalidation during repository setup writes
- *
- * Requires: a local Postgres connection (see docs/en/contributing/testing/db-changes.md)
- */
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import type { Guild } from "discord.js";
+import { configRepository } from "@/utils/db/repositories/ConfigRepository";
+import { SERVER_SINGLETON_RESET_TABLES } from "@/utils/db/repositories/ResetRepository";
 import { serverRepository } from "@/utils/db/repositories/ServerRepository";
 import * as cacheStore from "@/utils/cache/tomoriStateCacheStore";
 import { encryptApiKey } from "@/utils/security/crypto";
@@ -29,6 +18,7 @@ const PROMPT_SERVER_ID = "_rt_setup_prompt_001";
 const ORPHAN_SERVER_ID = "_rt_setup_orphan_001";
 const ROLLBACK_SERVER_ID = "_rt_setup_rollback_001";
 const CACHE_SERVER_ID = "_rt_setup_cache_001";
+const NUKE_SERVER_ID = "_rt_setup_nuke_001";
 const FEATURE_SERVER_IDS = ["_rt_setup_features_all", "_rt_setup_features_none", "_rt_setup_features_bundles"];
 
 describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () => {
@@ -65,7 +55,8 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () =
         ${PROMPT_SERVER_ID},
         ${ORPHAN_SERVER_ID},
         ${ROLLBACK_SERVER_ID},
-        ${CACHE_SERVER_ID}
+        ${CACHE_SERVER_ID},
+        ${NUKE_SERVER_ID}
         , ${FEATURE_SERVER_IDS[0]}, ${FEATURE_SERVER_IDS[1]}, ${FEATURE_SERVER_IDS[2]}
       )
     `;
@@ -481,15 +472,13 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () =
       VALUES (${server.server_id}, 'SurvivingAlter', true)
     `;
 
-    // Seed pre-existing config rows representing the state before setup was retried.
     await testSql`
       INSERT INTO server_chat_configs (server_id, context_note)
       VALUES (${server.server_id}, '_rt_must_survive_rollback')
       ON CONFLICT (server_id) DO UPDATE SET context_note = EXCLUDED.context_note
     `;
 
-    // A mock guild whose emoji collection contains an entry with a null identifier.
-    // This trips a not-null database constraint on server_emojis at the very end of the transaction.
+    // Null emoji id: trips the server_emojis NOT NULL constraint at the end of the setup transaction.
     const failingGuild = {
       emojis: {
         cache: new Map([["broken", { id: null as unknown as string, name: "boom", animated: false }]]),
@@ -516,14 +505,12 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () =
 
     await expect(setupPromise).rejects.toThrow();
 
-    // Verify orphan cleanup was rolled back: the pre-existing config row remains intact.
     const [preservedChat] = await testSql<Array<{ context_note: string | null }>>`
       SELECT context_note FROM server_chat_configs WHERE server_id = ${server.server_id}
     `;
     expect(preservedChat).toBeDefined();
     expect(preservedChat.context_note).toBe("_rt_must_survive_rollback");
 
-    // Verify no main persona was committed.
     const mainPersonas = await testSql<Array<{ persona_id: number }>>`
       SELECT persona_id FROM personas WHERE server_id = ${server.server_id} AND is_alter = false
     `;
@@ -550,5 +537,39 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () =
 
     expect(invalidateSpy).not.toHaveBeenCalled();
     invalidateSpy.mockRestore();
+  });
+
+  it("keeps every setup-seeded config row writable after a persona-preserving nuke", async () => {
+    async function seededSingletonTables(serverId: number): Promise<string[]> {
+      const seeded: string[] = [];
+      for (const { table } of SERVER_SINGLETON_RESET_TABLES) {
+        const rows = await testSql.unsafe(`SELECT 1 FROM ${table} WHERE server_id = $1`, [serverId]);
+        if (rows.length > 0) seeded.push(table);
+      }
+      return seeded;
+    }
+
+    await serverRepository.setup(null, {
+      serverId: NUKE_SERVER_ID,
+      presetId,
+      humanizer: 1,
+      tomoriName: "TomoriNuke",
+      timezoneOffset: 0,
+      features: [...SETUP_FEATURES],
+      locale: "en-US",
+      registrationLocale: "en-US",
+      providerAccess: {
+        mode: "user-byok",
+      },
+      systemPrompt: null,
+    });
+    const serverId = await serverRepository.loadServerIdByDiscId(NUKE_SERVER_ID);
+    if (serverId === null) throw new Error("Setup did not create the server row");
+    const seededBySetup = await seededSingletonTables(serverId);
+
+    expect(await serverRepository.nukeServer(serverId, NUKE_SERVER_ID, { preservePersonas: true })).toBe(true);
+
+    expect(await seededSingletonTables(serverId)).toEqual(seededBySetup);
+    expect(await configRepository.updateChatConfig(serverId, { timezone_offset: 2 })).toBe(true);
   });
 });

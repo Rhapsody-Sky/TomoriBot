@@ -5,13 +5,14 @@ import type { ShortTermMemoryEntry } from "@/utils/cache/shortTermMemoryCache";
 import * as realUserCache from "@/utils/cache/userCache";
 import { ContextItemTag } from "@/types/misc/context";
 import { createScopedModuleMocker } from "../../helpers/mockSurface";
-import { createPersona } from "../../helpers/fixtures";
-import { serverStmConfigSchema, stmCategorySchema } from "@/types/db/schema";
+import { createLlmRow, createPersona } from "../../helpers/fixtures";
+import { serverStmConfigSchema } from "@/types/db/schema";
 import { shortTermMemoryRepository } from "@/utils/db/repositories/ShortTermMemoryRepository";
 import { fitNovelAIPrompt } from "@/providers/novelai/promptFitting";
 import { getNovelAIProfile } from "@/providers/novelai/modelProfiles";
 import { applyPromptLayoutInserts, STM_TAIL_SLOT, type PromptLayoutItem } from "@/utils/text/context/promptLayout";
 import { resolveRandomChoiceMacrosInBuildOutput } from "@/utils/text/context/templates";
+import { convertMentions } from "@/utils/text/context/mentionNormalizer";
 import { createGuildTextChannel } from "../../helpers/discordChannels";
 import * as stateCache from "@/utils/cache/tomoriStateCache";
 import { createUserRow } from "../../helpers/fixtures";
@@ -21,8 +22,10 @@ let sameChannelEntry: ShortTermMemoryEntry | undefined;
 let userEntries: ShortTermMemoryEntry[] = [];
 let crossServerOptIn = false;
 const channels = new Collection<string, ReturnType<typeof createGuildTextChannel>>();
+const referencedUserId = "400000000000000001";
 const client = {
   channels: { cache: channels, fetch: async (id: string) => channels.get(id) ?? null },
+  users: { cache: new Map([[referencedUserId, { username: "navigator" }]]) },
 } as unknown as Client;
 
 const scopedMock = createScopedModuleMocker(mock, {
@@ -47,12 +50,14 @@ scopedMock.module("@/utils/cache/userCache", () => ({
 
 const { buildShortTermMemoryContext } = await import("@/utils/text/context/memories");
 
-/** A row warmed from the DB after its summary was cleared: no messages, summary, or category values. */
 function hydratedEntry(channelId: string, lastUpdated: number, overrides: Partial<ShortTermMemoryEntry> = {}) {
   return { messages: [], serverId: "server-1", channelId, lastUpdated, ...overrides } satisfies ShortTermMemoryEntry;
 }
 
-async function recallText(tomoriState = createPersona()) {
+async function recallText(
+  tomoriState = createPersona(),
+  mentionConverter: Parameters<typeof buildShortTermMemoryContext>[0]["convertMentions"] = async (text) => text,
+) {
   const { memoryItems } = await buildShortTermMemoryContext({
     triggeringUserId: "user-1",
     currentChannelId: "channel-current",
@@ -63,7 +68,7 @@ async function recallText(tomoriState = createPersona()) {
     personalMemoriesEnabled: false,
     client,
     isUserImpersonation: false,
-    convertMentions: async (text) => text,
+    convertMentions: mentionConverter,
   });
   return memoryItems
     .filter((item) => item.metadataTag === ContextItemTag.KNOWLEDGE_SHORT_TERM_MEMORY)
@@ -88,7 +93,23 @@ describe("other-channel short-term recall", () => {
     spyOn(stateCache, "getCachedTomoriState").mockRestore();
   });
 
-  it("isolates private sources and destinations for summaries, categories, and crude messages unless sharing is allowed", async () => {
+  it("resolves short-term summaries and categories while keeping copied chat literal", async () => {
+    const macro = `{@${referencedUserId}}`;
+    const timestamp = Date.now();
+    sameChannelEntry = hydratedEntry("channel-current", timestamp, { summary: `${macro} follows the map.` });
+    otherChannelEntries = [
+      hydratedEntry("channel-other", timestamp, {
+        categories: { plans: `${macro} leads the expedition.` },
+        messages: [{ role: "user", content: `Chat quoted ${macro}.`, timestamp }],
+      }),
+    ];
+    const text = (await recallText(createPersona(), convertMentions)).join("\n");
+    expect(text).toContain("navigator follows the map.");
+    expect(text).toContain("navigator leads the expedition.");
+    expect(text).toContain(`Chat quoted ${macro}.`);
+  });
+
+  it("admits STM into private destinations but keeps private sources from leaving unless sharing is allowed", async () => {
     spyOn(shortTermMemoryRepository, "getStmConfig").mockResolvedValue(null);
     spyOn(shortTermMemoryRepository, "getStmCategories").mockResolvedValue([]);
     for (const content of [
@@ -147,14 +168,21 @@ describe("other-channel short-term recall", () => {
             createPersona({ config: { private_channel_ids: privateIds, stm_privacy_bypass: bypass } }),
           );
           expect(texts.join("\n").includes("confidential-marker"), `${restriction}, bypass=${bypass}`).toBe(
-            bypass || ["public", "member-deny-source", "member-deny-destination"].includes(restriction),
+            bypass ||
+              [
+                "public",
+                "member-deny-source",
+                "member-deny-destination",
+                "manual-destination",
+                "restricted-destination",
+              ].includes(restriction),
           );
         }
       }
     }
   });
 
-  it("keeps same-channel STM when privacy blocks recall and filters before applying the recall limit", async () => {
+  it("keeps same-channel STM in private channels and filters private sources before applying the recall limit", async () => {
     spyOn(shortTermMemoryRepository, "getStmConfig").mockResolvedValue(null);
     spyOn(shortTermMemoryRepository, "getStmCategories").mockResolvedValue([]);
     sameChannelEntry = hydratedEntry("channel-current", Date.now(), { summary: "local-marker" });
@@ -264,65 +292,35 @@ describe("other-channel short-term recall", () => {
     expect(items.findIndex((item) => item.metadataTag === ContextItemTag.KNOWLEDGE_SHORT_TERM_MEMORY)).toBe(5);
   });
 
-  it("keeps tool nudges for capable providers but excludes them from every NovelAI prompt", async () => {
-    const loadConfig = spyOn(shortTermMemoryRepository, "getStmConfig");
-    const loadCategories = spyOn(shortTermMemoryRepository, "getStmCategories");
-    for (const categoryMode of [false, true]) {
-      for (const override of [null, "custom-cadence-directive"]) {
-        loadConfig.mockResolvedValue(serverStmConfigSchema.parse({ server_id: 1, update_nudge_override: override }));
-        loadCategories.mockResolvedValue(
-          categoryMode
-            ? [
-                stmCategorySchema.parse({
-                  server_id: 1,
-                  category_id: 1,
-                  position: 0,
-                  label: "Plans",
-                  description: "Activities",
-                }),
-              ]
-            : [],
-        );
-        sameChannelEntry = hydratedEntry("channel-current", Date.now(), {
-          summary: "Juno played Celeste.",
-          turnsSinceRefresh: 5,
-          ...(categoryMode ? { categories: { plans: "Juno played Celeste." } } : {}),
-        });
-        const source = await buildShortTermMemoryContext({
-          triggeringUserId: "user-1",
-          currentChannelId: "channel-current",
-          currentServerId: "server-1",
-          tomoriState: createPersona(),
-          triggererName: "Mirri",
-          botName: "Juno",
-          personalMemoriesEnabled: false,
-          client,
-          isUserImpersonation: false,
-          convertMentions: async (text) => text,
-        });
-        expect(source.nudgeItem).toBeDefined();
-        const nudge = source.nudgeItem;
-        if (!nudge) throw new Error("Missing cadence nudge fixture");
-        const ordinaryText = nudge.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-        expect(ordinaryText.length).toBeGreaterThan(0);
-        expect(source.memoryItems.length).toBeGreaterThan(0);
-        for (const model of ["kayra-v1", "llama-3-erato-v1", "glm-4-6", "xialong-v1"]) {
-          const prepared = fitNovelAIPrompt({
-            contextItems: [...source.memoryItems, nudge],
-            tomoriState: createPersona(),
-            profile: getNovelAIProfile(model),
-            window: 4096,
-          });
-          expect(prepared.prompt).toContain("Juno played Celeste.");
-          expect(prepared.prompt).not.toMatch(
-            /update_short_term_memory|create_long_term_memory|update_long_term_memory|custom-cadence-directive/u,
-          );
-          expect(prepared.report.excluded.some((id) => id.includes(ContextItemTag.KNOWLEDGE_SHORT_TERM_MEMORY))).toBe(
-            true,
-          );
-        }
-        expect(nudge.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")).toBe(ordinaryText);
-      }
+  it("renders curated memories with summarization and tools off, including in NovelAI", async () => {
+    const tomoriState = createPersona({
+      llm: createLlmRow({ has_tools: false }),
+      config: { short_term_memory_enabled: false },
+    });
+    sameChannelEntry = hydratedEntry("channel-current", Date.now(), { summary: "Juno has the map." });
+    otherChannelEntries = [hydratedEntry("channel-other", Date.now(), { summary: "Mirri packed tea." })];
+    const { memoryItems } = await buildShortTermMemoryContext({
+      triggeringUserId: "user-1",
+      currentChannelId: "channel-current",
+      currentServerId: "server-1",
+      tomoriState,
+      triggererName: "Mirri",
+      botName: "Juno",
+      personalMemoriesEnabled: false,
+      client,
+      isUserImpersonation: false,
+      convertMentions: async (text) => text,
+    });
+    expect(memoryItems).toHaveLength(2);
+    for (const model of ["kayra-v1", "llama-3-erato-v1", "glm-4-6", "xialong-v1"]) {
+      const prepared = fitNovelAIPrompt({
+        contextItems: memoryItems,
+        tomoriState,
+        profile: getNovelAIProfile(model),
+        window: 4096,
+      });
+      expect(prepared.prompt).toContain("Juno has the map.");
+      expect(prepared.prompt).toContain("Mirri packed tea.");
     }
   });
 

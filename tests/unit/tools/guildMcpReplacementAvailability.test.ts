@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { getAvailableToolsWithMCP, type ToolStateForContext } from "@/tools/availability";
 import type { GuildMcpServerRow } from "@/types/db/schema";
+import { ManageLongTermMemoryTool } from "@/tools/functionCalls/manageLongTermMemoryTool";
+import { ManageMessageTool } from "@/tools/functionCalls/manageMessageTool";
+import { ManageTaskTool } from "@/tools/functionCalls/manageTaskTool";
+import { ReviewCapabilitiesTool } from "@/tools/functionCalls/reviewCapabilities";
 import type { CallableTool } from "@google/genai";
 import { ToolRegistry } from "@/tools/toolRegistry";
 import type { ToolContext, Tool } from "@/types/tool/interfaces";
@@ -190,6 +194,35 @@ describe("guild MCP replacement availability without a bundled MCP manager", () 
     };
   }
 
+  it("reports configured capabilities during a diagnostic-only Deliberate Tool Mode turn", async () => {
+    const capabilities = new ReviewCapabilitiesTool();
+    ToolRegistry.clearRegistry();
+    for (const tool of [capabilities, new ManageTaskTool(), new ManageLongTermMemoryTool(), new ManageMessageTool()]) {
+      ToolRegistry.registerTool(tool);
+    }
+    const current = context();
+    current.tomoriState.config.self_teaching_enabled = true;
+    current.tomoriState.config.manage_message_enabled = true;
+    current.streamContext = {
+      disableYouTubeProcessing: false,
+      deliberateToolAllowedNames: ["review_capabilities", "fetch_url"],
+    };
+    const result = await capabilities.execute({ capability_type: "chat" }, current);
+    expect(result).toMatchObject({
+      success: true,
+      data: { built_in_tools: expect.arrayContaining(["manage_task", "manage_long_term_memory", "manage_message"]) },
+    });
+
+    current.streamContext.disableReminderTool = true;
+    current.tomoriState.config.self_teaching_enabled = false;
+    const restricted = await capabilities.execute({ capability_type: "chat" }, current);
+    expect(restricted.success).toBe(true);
+    const tools = (restricted.data as { built_in_tools: string[] }).built_in_tools;
+    expect(tools).toContain("manage_message");
+    expect(tools).not.toContain("manage_task");
+    expect(tools).not.toContain("manage_long_term_memory");
+  });
+
   it("reserves disabled built-ins and aliases and keeps non-colliding tools executable", async () => {
     declarations.set("notes", ["manage_message", "remember_this_fact", "lookup_notes"]);
     enabledConfigs.mockResolvedValue({ status: "fresh", configs: [guildServer("notes", null)] });
@@ -280,7 +313,7 @@ describe("guild MCP replacement availability without a bundled MCP manager", () 
   });
 
   it("keeps advertised built-ins and aliases executable when MCP reads are unavailable or stale", async () => {
-    const memory = { ...builtIn("create_long_term_memory"), requiresFeatureFlag: "self_teaching" };
+    const memory = { ...builtIn("manage_long_term_memory"), requiresFeatureFlag: "self_teaching" };
     ToolRegistry.registerTool(memory);
     const manage = BUILT_INS.find((tool) => tool.name === "manage_message");
     if (!manage) throw new Error("Missing managed-message fixture");

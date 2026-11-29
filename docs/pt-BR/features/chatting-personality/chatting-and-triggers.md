@@ -2,7 +2,6 @@
 title: "Bate-papo & Gatilhos"
 sidebar:
   order: 1
-aiGenerated: true
 ---
 
 TomoriBot responde quando convocado. Esta página aborda as maneiras como ela pode ser acionada, como ativar o bate-papo com viva-voz com acionamento automático e como evitar ativações acidentais com o modo de acionamento deliberado.
@@ -13,11 +12,21 @@ TomoriBot responde quando convocado. Esta página aborda as maneiras como ela po
 Por padrão, ela responde quando você:
 
 - **Mencione ela**: `@TomoriBot`
-- **Responder** a uma de suas mensagens (incluindo a mensagem de webhook de uma pessoa)
+- **Responder** com `@ ON` a uma mensagem da conta do bot, ou responder à mensagem de webhook de uma persona
 - **Use uma palavra-gatilho**: qualquer palavra-gatilho registrada em qualquer lugar da mensagem
 - **Use `/respond`**: solicite uma resposta manualmente
 
+Responder com `@ OFF` só a mantém em silêncio em mensagens da conta do bot. Personas alter e postagens de sprites são enviadas por meio de um webhook, e o Discord não informa a configuração `@ ON`/`@ OFF` para mensagens de webhook, portanto qualquer resposta a elas aciona essa persona. Comece a resposta com `!` para responder sem acionar ninguém.
+
 Em um DM, envie uma mensagem diretamente, sem qualquer palavra-gatilho ou menção.
+
+### Controles de resposta
+
+Os gerentes de servidor podem ativar Tentar Novamente e Continuar em `/config` > `Comportamento` > `Comportamento de Gatilho` > `Controles de Resposta`. O membro que solicitou a resposta pode usar qualquer uma das ações. Novas mensagens no canal ocultam a linha abaixo da resposta. Excluir essas mensagens traz a linha de volta se a mesma resposta continuar sendo a última. Um Tentar Novamente ou Continuar aceito, uma nova resposta de persona ou `/refresh` desativa a linha definitivamente.
+
+- `↻` refaz a resposta inteira, excluindo-a e pedindo para a mesma persona responder novamente. O bot precisa de `Gerenciar mensagens` para excluir respostas enviadas pela própria conta.
+- `→` pede para a mesma persona continuar em uma nova mensagem.
+- `Secundário Usado` mostra qual modelo respondeu e por que as tentativas anteriores falharam. Qualquer pessoa que consiga ver a linha pode abrir os detalhes, e a linha permanece visível. O botão pode aparecer mesmo quando Tentar Novamente e Continuar estão desativados.
 
 ### Gerenciando Palavras-Gatilho
 <!-- anchor: managing-trigger-words -->
@@ -71,7 +80,7 @@ Quando DTM está ativo:
 
 - `@{trigger}` (a palavra acionadora prefixada com `@`) aciona uma resposta
 - Discord menciona que `@TomoriBot` ainda aciona uma resposta
-- As respostas às mensagens ainda funcionam
+- [Respostas que a acionam](#how-to-trigger-her) ainda funcionam
 - `/respond` ainda funciona
 - Palavras-gatilho simples sem `@` não a ativam mais
 

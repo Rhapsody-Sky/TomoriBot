@@ -40,7 +40,7 @@ it("keeps the retained start stable until a stride of exchanges exhausts the bud
         const snapshot = truncateDialogueHistory(items, 1000, 100, [], limit);
         const live = await applyProviderContextTruncation(items, persona);
         const dropped = added > stride ? stride * 2 : stride;
-        expect(snapshot.historyPairsDropped).toBe(dropped / 2);
+        expect(snapshot.report.historyPairsDropped).toBe(dropped / 2);
         expect(snapshot.truncated).toEqual(items.slice(dropped));
         expect(live).toEqual(snapshot.truncated);
         expect(items).toHaveLength(80 + added);
@@ -58,7 +58,13 @@ it("preserves fixed context, samples, and the newest request when even all dropp
   const items = [system, sample, ...history(9)];
   const result = truncateDialogueHistory(items, 1000, 100);
   expect(result.truncated).toEqual([system, sample, items.at(-1) as StructuredContextItem]);
-  expect(result.historyPairsDropped).toBe(4);
+  expect(result.report).toEqual({
+    historyPairsDropped: 4,
+    transcriptTrimmed: false,
+    inputTokensBefore: 2090,
+    inputTokensAfter: 2010,
+    inputBudget: 810,
+  });
   expect(result.sampleItemsDropped).toBe(0);
 });
 
@@ -66,7 +72,7 @@ it("budgets reserved tail content before deciding whether to drop a stride", () 
   const items = history(80);
   const tail: StructuredContextItem[] = [{ role: "model", parts: [{ type: "text", text: "x".repeat(80) }] }];
   const result = truncateDialogueHistory(items, 1000, 100, tail, 20);
-  expect(result.historyPairsDropped).toBe(3);
+  expect(result.report.historyPairsDropped).toBe(3);
   expect(result.truncated).toEqual(items.slice(6));
   expect(result.truncated).not.toContain(tail[0]);
 });
@@ -113,12 +119,10 @@ it("retains tail-slot facts across removed exchanges and repositions them above 
       parts: [{ type: "text", text }],
     });
     const lower = directive("lower");
-    const nudge: PromptLayoutItem = { ...memory, [STM_TAIL_SLOT]: undefined, completionText: "" };
     const generationTail = [directive("combined"), directive("queued"), directive("uncensor")];
     applyPromptLayoutInserts(items, [
       { tag: "lower_priority_tail", items: [lower] },
       { tag: "stm_content", items: [memory], depth },
-      { tag: "stm_nudge", items: [nudge], depth: 1 },
       { tag: "combined_tail", items: [generationTail[0]] },
       { tag: "queued_reply", items: [generationTail[1]] },
       { tag: "uncensor", items: [generationTail[2]] },
@@ -138,7 +142,6 @@ it("retains tail-slot facts across removed exchanges and repositions them above 
     else expect(result.truncated.indexOf(memory)).toBeLessThan(result.truncated.indexOf(dialogue[10]));
     expect(result.truncated.slice(-generationTail.length)).toEqual(generationTail);
     expect(result.truncated).toContain(lower);
-    expect(result.truncated).toContain(nudge);
     expect(getCacheablePrefixBoundary(result.truncated)?.metadataTag).toBe(ContextItemTag.SYSTEM_PERSONALITY);
     expect(getCacheablePrefixBoundary(items)).toBe(originalBoundary);
   }
@@ -162,6 +165,9 @@ it("fits a boomerang transcript to the remaining input budget while preserving i
       .flatMap((item) => item.parts)
       .reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 0), 0);
     expect(chars / 4).toBeLessThanOrEqual(Math.floor((contextLength - 100) * 0.9));
+    expect(result.report.transcriptTrimmed).toBe(true);
+    expect(result.report.inputTokensBefore).toBeGreaterThan(result.report.inputBudget);
+    expect(result.report.inputTokensAfter).toBe(Math.floor(chars / 4));
     expect(result.truncated).toContain(instruction);
     expect(transcript.parts[0]).toHaveProperty("text", "transcript ".repeat(2000));
   }

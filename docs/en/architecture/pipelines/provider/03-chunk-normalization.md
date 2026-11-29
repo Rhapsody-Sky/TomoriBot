@@ -39,7 +39,8 @@ Reasoning content travels through dedicated fields or in-band tags:
   `ThinkBlockContentStripper` redirects the enclosed text to `delta.reasoning`.
 - **Tagless reasoning spills:** When a provider concatenates reasoning directly onto content without
   tags, `ReasoningContentSpillGuard` detects unspaced sentence boundaries at the start of output. It
-  strips the leaked tail while protecting backticked code identifiers.
+  strips the leaked tail while protecting backticked code identifiers and links, holding a glued word
+  until it finishes streaming so a host can resolve into a link first.
 
 ## Tool-call normalization and recovery
 
@@ -67,6 +68,10 @@ differentiate failure causes:
   with smaller `max_tokens` settings.
 - **Context overflow:** Identifies token window limits that prompt history trimming.
 - **Provider timeouts:** Normalizes network read and socket timeouts into the `timeout` category.
+
+An OpenAI-compatible endpoint can signal a content block inside a successful HTTP stream with
+`finish_reason: "content_filter"`. The adapter routes that chunk to the provider error UI and drops
+any text carried in the same chunk. A refusal sent as ordinary completion text follows the text path.
 
 Public sinks show only the provider's localized, classified headline from `createErrorDescription()`.
 The upstream response text never reaches error embeds, interaction replies, the fallback notice, or

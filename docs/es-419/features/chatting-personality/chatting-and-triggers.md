@@ -2,7 +2,6 @@
 title: "Chat y activadores"
 sidebar:
   order: 1
-aiGenerated: true
 ---
 
 TomoriBot responde cuando se le invoca. Esta página cubre las formas en que se puede activar, cómo habilitar el chat con manos libres con activación automática y cómo evitar activaciones accidentales con el modo de activación deliberada.
@@ -13,11 +12,21 @@ TomoriBot responde cuando se le invoca. Esta página cubre las formas en que se 
 De forma predeterminada, ella responde cuando tú:
 
 - **Mencionarla**: `@TomoriBot`
-- **Responder** a uno de sus mensajes (incluido el mensaje de webhook de una persona)
+- **Responder** con `@ ON` a un mensaje de la cuenta del bot, o responder al mensaje de webhook de una persona
 - **Utilice una palabra de activación**: cualquier palabra de activación registrada en cualquier parte de un mensaje.
 - **Utilice `/respond`**: solicite una respuesta manualmente
 
+Responder con `@ OFF` solo la mantiene en silencio en los mensajes de la cuenta del bot. Los alters y las publicaciones de sprites se envían mediante un webhook, y Discord no informa el ajuste de `@ ON`/`@ OFF` en los mensajes de webhook, así que cualquier respuesta a ellos activa a esa persona. Comienza la respuesta con `!` para responder sin activar a nadie.
+
 En un DM, envíe un mensaje directamente sin ninguna palabra de activación ni mención.
+
+### Controles de respuesta
+
+Los administradores de servidores pueden habilitar Reintentar y Continuar en `/config` > `Comportamiento` > `Comportamiento de activación` > `Controles de respuesta`. El miembro que originó la respuesta puede usar cualquiera de las dos acciones. Los mensajes nuevos del canal ocultan la fila debajo de la respuesta. Eliminar esos mensajes la vuelve a mostrar si la misma respuesta vuelve a ser la última. Un Reintentar o Continuar aceptado, una respuesta más reciente de una persona o `/refresh` retiran la fila.
+
+- `↻` reintenta toda la respuesta eliminándola y pidiéndole a la misma persona que responda de nuevo. El bot necesita `Gestionar mensajes` para eliminar respuestas enviadas desde su propia cuenta.
+- `→` le pide a la misma persona que continúe en un mensaje nuevo.
+- `Respaldo utilizado` muestra qué modelo respondió y por qué fallaron los intentos anteriores. Cualquiera que pueda ver la fila puede abrir los detalles y la fila permanece visible. El botón puede aparecer incluso cuando Reintentar y Continuar están desactivados.
 
 ### Administrar palabras de activación
 <!-- anchor: managing-trigger-words -->
@@ -71,7 +80,7 @@ Cuando DTM está activa:
 
 - `@{trigger}` (la palabra de activación con el prefijo `@`) genera una respuesta
 - Discord menciona que `@TomoriBot` aún genera una respuesta
-- Las respuestas a los mensajes siguen funcionando
+- Las [respuestas que la activan](#how-to-trigger-her) siguen funcionando
 - `/respond` todavía funciona
 - Las palabras de activación simples sin `@` ya no la desencadenan.
 

@@ -2,7 +2,6 @@
 title: "Trò chuyện & từ kích hoạt"
 sidebar:
   order: 1
-aiGenerated: true
 ---
 
 TomoriBot phản hồi khi được triệu tập. Trang này trình bày các cách có thể kích hoạt cô ấy, cách bật trò chuyện rảnh tay bằng trình kích hoạt tự động và cách ngăn chặn việc vô tình kích hoạt bằng Chế độ kích hoạt có chủ ý.
@@ -13,11 +12,21 @@ TomoriBot phản hồi khi được triệu tập. Trang này trình bày các c
 Theo mặc định, cô ấy sẽ trả lời khi bạn:
 
 - **Đề cập đến cô ấy**: `@TomoriBot`
-- **Trả lời** một trong các tin nhắn của cô ấy (bao gồm tin nhắn webhook của một cá nhân)
+- **Trả lời** với `@ ON` tới tin nhắn từ tài khoản bot, hoặc trả lời tin nhắn webhook của một persona
 - **Sử dụng từ kích hoạt**: mọi từ kích hoạt đã đăng ký ở bất kỳ đâu trong tin nhắn
 - **Sử dụng `/respond`**: yêu cầu phản hồi theo cách thủ công
 
+Việc trả lời với `@ OFF` chỉ giữ cho cô ấy im lặng đối với tin nhắn từ tài khoản bot. Các persona alter và bài đăng sprite được gửi qua webhook, và Discord không cung cấp cài đặt `@ ON`/`@ OFF` cho tin nhắn webhook, nên mọi lượt trả lời tới các tin nhắn đó đều kích hoạt persona tương ứng. Hãy bắt đầu câu trả lời bằng `!` để trả lời mà không kích hoạt ai.
+
 Trong DM, hãy gửi tin nhắn trực tiếp mà không cần bất kỳ từ kích hoạt hoặc đề cập nào.
+
+### Điều khiển phản hồi
+
+Người quản lý máy chủ có thể bật thử lại và tiếp tục trong `/config` > `Hành vi` > `Hành vi kích hoạt` > `Điều khiển phản hồi`. Thành viên đã kích hoạt phản hồi có thể dùng một trong hai thao tác này. Tin nhắn mới trong kênh sẽ ẩn hàng nút bên dưới phản hồi. Nếu các tin nhắn đó bị xóa khiến chính phản hồi đó lại nằm ở cuối cùng, hàng nút sẽ xuất hiện trở lại. Một lượt thử lại hoặc tiếp tục được chấp nhận, phản hồi mới hơn của persona hoặc `/refresh` sẽ vô hiệu hóa vĩnh viễn hàng nút đó.
+
+- `↻` thử lại toàn bộ phản hồi bằng cách xóa nó đi và yêu cầu chính persona đó trả lời lại. Bot cần quyền `Quản lý tin nhắn` để xóa các phản hồi được gửi bằng tài khoản của chính bot.
+- `→` yêu cầu chính persona đó tiếp tục trong một tin nhắn mới.
+- `Đã dùng dự phòng` hiển thị model nào đã trả lời và lý do các lần thử trước đó thất bại. Bất kỳ ai nhìn thấy hàng nút đều có thể mở xem chi tiết và hàng nút vẫn hiển thị. Nút này vẫn có thể xuất hiện ngay cả khi thử lại và tiếp tục đang tắt.
 
 ### Quản lý từ kích hoạt
 <!-- anchor: managing-trigger-words -->
@@ -71,7 +80,7 @@ Khi DTM hoạt động:
 
 - `@{trigger}` (từ kích hoạt có tiền tố `@`) kích hoạt phản hồi
 - Discord đề cập đến `@TomoriBot` vẫn kích hoạt phản hồi
-- Trả lời tin nhắn vẫn hoạt động
+- [Các lượt trả lời kích hoạt được cô ấy](#how-to-trigger-her) vẫn hoạt động
 - `/respond` vẫn hoạt động
 - Những từ kích hoạt đơn giản không có `@` không còn kích hoạt cô ấy nữa
 

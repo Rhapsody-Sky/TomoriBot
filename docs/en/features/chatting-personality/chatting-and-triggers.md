@@ -12,7 +12,7 @@ TomoriBot responds when summoned. This page covers how to trigger her in a serve
 By default, she replies when you:
 
 - **Mention her**: `@TomoriBot`
-- **Reply** to one of her messages (including a persona's webhook message)
+- **Reply** with `@ ON` to a message from the bot account, or reply to a persona's webhook message
 - **Use a trigger word**: any registered trigger word anywhere in a message
 - **Use `/respond`**: manually request a response
 
@@ -22,9 +22,28 @@ empty uses the last speaker if allowed, then the channel's auto-trigger persona 
 instructions for this response, and `prefill` supplies text for the assistant to continue. Models that
 cannot continue a prefill receive it as an instruction instead.
 
+Replying with `@ OFF` keeps her quiet only on messages from the bot account. Alter personas and
+sprite posts are sent through a webhook, and Discord does not report the `@ ON`/`@ OFF` setting
+for webhook messages, so any reply to them triggers that persona. Start the reply with `!` to
+reply without triggering anyone.
+
 In a DM, send a message directly without any trigger word or mention.
 
 To make the main persona reply to every eligible message in the server without needing a mention or trigger word, enable `Always Reply` in `/config` > `Behavior` > `Trigger Behavior`.
+
+### Reply controls
+
+Server managers can enable Retry and Continue in `/config` > `Behavior` > `Trigger Behavior` >
+`Reply Controls`. The member who prompted the reply can use either action. New channel messages
+hide the row below the reply. Deleting those messages brings it back if the same reply is last
+again. An accepted Retry or Continue, a newer persona reply, or `/refresh` retires the row.
+
+- `↻` retries the whole reply by deleting it and asking the same persona to answer again. The bot
+  needs `Manage Messages` to delete replies sent under its own account.
+- `→` asks the same persona to continue in a new message.
+- `Fallback Used` shows which model answered and why earlier attempts failed. Anyone who can see
+  the row can open the details and the row stays visible. The button can appear even when Retry and
+  Continue are off.
 
 ### Managing Trigger Words
 <!-- anchor: managing-trigger-words -->
@@ -50,7 +69,7 @@ You can let TomoriBot join or start conversations without being directly mention
 
 If a persona's name comes up often in normal conversation, plain trigger words can activate her by accident. Deliberate Trigger Mode prevents accidental activation by ignoring plain trigger words unless prefixed with `@`:
 
-- `@{trigger}` (the trigger word prefixed with `@`), `@TomoriBot` mentions, message replies, and `/respond` still trigger a reply.
+- `@{trigger}` (the trigger word prefixed with `@`), `@TomoriBot` mentions, [replies that trigger her](#how-to-trigger-her), and `/respond` still work.
 - Plain trigger words without `@` are ignored.
 
 Server managers toggle the server default in `/config` > `Behavior` > `Trigger Behavior`, and individual members can override it for their own messages in `/personal config` (`off`, `follow`, or `on`).

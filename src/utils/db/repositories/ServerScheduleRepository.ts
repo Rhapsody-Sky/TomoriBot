@@ -1,15 +1,3 @@
-/**
- * ServerScheduleRepository: manages the `reminders` and `random_triggers` tables,
- * plus the Phase 6 `server_trigger_behavior_configs` and
- * `server_auto_trigger_configs` tables.
- *
- * Split from ServerRepository in Phase 5.5e Stage C. Scheduling is cleanly
- * separable from server identity: reminders and random triggers share no tables
- * with server setup, emojis, stickers, or webhooks.
- *
- * Export contract: toExportShape / fromExportShape are required by IRepository
- * and consumed by the Phase 6 (#16.7) export pipeline composition.
- */
 import {
   type ErrorContext,
   type RandomTriggerRow,
@@ -24,12 +12,12 @@ import { emitScheduledWorkNudge } from "@/timers/scheduledWorkSignals";
 import { log } from "@/utils/misc/logger";
 import {
   type ReminderOccurrence,
+  type ReminderRecurrenceOptions,
   type ReminderRepetition,
   toRepetitionColumns,
 } from "@/utils/text/processors/reminderRepetition";
 import type { IRepository } from "./IRepository";
 
-/** Row shape for server_trigger_behavior_configs (Phase 6). */
 type ServerTriggerBehaviorConfigsRow = {
   always_reply_enabled: boolean;
   deliberate_trigger_mode: boolean;
@@ -37,24 +25,19 @@ type ServerTriggerBehaviorConfigsRow = {
   cooldown_length: number;
 };
 
-/** Row shape for server_auto_trigger_configs (Phase 6, post-013 migration). */
 type ServerAutoTriggerConfigsRow = {
   autoch_disc_ids: string[];
   autoch_threshold: number;
   autoch_threshold_max: number;
 };
 
-/** Composite export shape for ServerScheduleRepository's Phase 6 tables. */
 type ServerScheduleExportShape = {
   trigger_behavior: ServerTriggerBehaviorConfigsRow | null;
   auto_trigger: ServerAutoTriggerConfigsRow | null;
 };
 
-/**
- * Pending reminders and scheduled tasks one server may hold. A model tool call creates them from
- * ordinary chat, and every recurring self-task runs a paid generation on its schedule, so the
- * count is what bounds both storage and scheduled spend.
- */
+// Cap bounds both storage and scheduled LLM spend because model tool calls create reminders from chat and recurring
+// self-tasks run paid generations on schedule.
 export const MAX_REMINDERS_PER_SERVER = 100;
 
 export class ReminderLimitError extends Error {
@@ -69,6 +52,12 @@ export type ReminderSelectionRow = {
   reminder_time: Date;
   repetition_interval_hours: number | null;
   repetition_interval_months: number | null;
+  repetition_interval_minutes?: number | null;
+  repeat_remaining_count?: number | null;
+  repeat_until_time?: Date | null;
+  daily_window_start_minutes?: number | null;
+  daily_window_end_minutes?: number | null;
+  daily_window_timezone_offset?: number | null;
   self_reminder: boolean | null;
   channel_disc_id: string;
   created_by_user_id: number | null;
@@ -82,7 +71,8 @@ type ReminderMutationActor = {
   requester_user_id?: number;
   requester_discord_id?: string;
   requester_bridge_user_id?: string;
-  /** Only honored by deletes: a server manager may remove any reminder in their server. */
+  // Intentionally honored only by deletes so a server manager can remove any reminder in their server while updates
+  // ignore it.
   requester_can_manage_server?: boolean;
 };
 
@@ -95,10 +85,8 @@ type ReminderScopedMutationResult =
       status: "not_found" | "unauthorized" | "invalid_row" | "db_error";
     };
 
-/**
- * Keeps the monthly anchor while the occurrence stays on the same server-calendar day (SET reads the
- * pre-update row), because only a new date, not a new time or wording, starts a new monthly series.
- */
+// Monthly anchor stays preserved on the same server-calendar day (SET reads pre-update columns) because only a new
+// date starts a new monthly series.
 function keepAnchorDayOnSameLocalDate(newReminderTime: Date) {
   const serverOffset = sql`(COALESCE((SELECT timezone_offset FROM server_chat_configs WHERE server_id = reminders.server_id), 0) * INTERVAL '1 hour')`;
   return sql`CASE
@@ -108,7 +96,45 @@ function keepAnchorDayOnSameLocalDate(newReminderTime: Date) {
   END`;
 }
 
-/** Data shape for creating or updating a random trigger. */
+function reminderRecurrenceAssignments(
+  repetition: ReminderRepetition,
+  reminderTime: Date,
+  options?: ReminderRecurrenceOptions,
+) {
+  const repetitionColumns = toRepetitionColumns(repetition);
+  const { limit, window } = options ?? {};
+  return sql`
+    repetition_interval_hours = ${repetitionColumns.repetition_interval_hours},
+    repetition_interval_months = ${repetitionColumns.repetition_interval_months},
+    repetition_interval_minutes = ${repetitionColumns.repetition_interval_minutes},
+    repeat_remaining_count = CASE
+      WHEN ${!repetition} THEN NULL
+      WHEN ${limit !== undefined} THEN ${limit && "remaining" in limit ? limit.remaining : null}::integer
+      ELSE repeat_remaining_count
+    END,
+    repeat_until_time = CASE
+      WHEN ${!repetition} THEN NULL
+      WHEN ${limit !== undefined} THEN ${limit && "until" in limit ? limit.until : null}::timestamptz
+      ELSE repeat_until_time
+    END,
+    daily_window_start_minutes = CASE
+      WHEN ${!repetition} THEN NULL
+      WHEN ${window !== undefined} THEN ${window?.start ?? null}::smallint
+      ELSE daily_window_start_minutes
+    END,
+    daily_window_end_minutes = CASE
+      WHEN ${!repetition} THEN NULL
+      WHEN ${window !== undefined} THEN ${window?.end ?? null}::smallint
+      ELSE daily_window_end_minutes
+    END,
+    daily_window_timezone_offset = CASE
+      WHEN ${!repetition} THEN NULL
+      WHEN ${window !== undefined} THEN ${window?.timezoneOffset ?? null}::double precision
+      ELSE daily_window_timezone_offset
+    END,
+    repetition_anchor_day = ${keepAnchorDayOnSameLocalDate(reminderTime)}
+  `;
+}
 interface RandomTriggerData {
   serverId: number;
   channelDiscId: string;
@@ -123,28 +149,18 @@ interface RandomTriggerData {
 }
 
 class ServerScheduleRepository implements IRepository<ServerScheduleExportShape> {
-  /** Returns all reminders that are due to fire now. */
   async getDueReminders(topology?: ShardTopology): Promise<ReminderRow[] | null> {
     return this.sqlGetDueReminders(topology);
   }
 
-  /** Returns the timestamp of the next scheduled reminder, or null if none. */
-  async getNextReminderTime(topology?: ShardTopology): Promise<Date | null> {
-    return this.sqlGetNextReminderTime(topology);
+  async getNextReminderTime(topology?: ShardTopology, excludedServerIds: readonly number[] = []): Promise<Date | null> {
+    return this.sqlGetNextReminderTime(topology, excludedServerIds);
   }
 
-  /**
-   * Loads a single reminder by ID.
-   *
-   */
   async getReminderById(reminderId: number): Promise<ReminderRow | null> {
     return this.sqlGetReminderById(reminderId);
   }
 
-  /**
-   * Returns the count of active reminders for a Discord user.
-   *
-   */
   async getUserReminderCount(userDiscordId: string): Promise<number> {
     return this.sqlGetUserReminderCount(userDiscordId);
   }
@@ -153,13 +169,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     return this.sqlDeleteReminderById(reminderId);
   }
 
-  /**
-   * Returns pending (not yet fired) reminders for a Discord user.
-   *
-   * @param serverDiscId  - Optional Discord server snowflake (filters to that server)
-   * @param personaId     - Active persona ID (filters reminders to that persona)
-   * @param includeUnassigned - Whether legacy reminders with no persona should be included
-   */
   async getPendingRemindersForUser(
     userDiscordId: string,
     serverDiscId?: string,
@@ -169,19 +178,10 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     return this.sqlGetPendingRemindersForUser(userDiscordId, serverDiscId, personaId, includeUnassigned);
   }
 
-  /**
-   * Loads reminders for command selection lists with optional owner filtering.
-   *
-   * @param ownerUserId - If provided, only returns reminders created by this user
-   */
   async loadReminderSelections(serverId: number, ownerUserId?: number): Promise<ReminderSelectionRow[]> {
     return this.sqlLoadReminderSelections(serverId, ownerUserId);
   }
 
-  /**
-   * Creates a new reminder.
-   *
-   */
   async addReminder(reminderData: {
     server_id: number;
     channel_disc_id: string;
@@ -190,6 +190,7 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     reminder_purpose: string;
     reminder_time: Date;
     repetition?: ReminderRepetition;
+    recurrenceOptions?: ReminderRecurrenceOptions;
     self_reminder?: boolean | null;
     created_by_user_id: number | null;
     persona_id?: number | null;
@@ -197,20 +198,14 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     return this.sqlAddReminder(reminderData);
   }
 
-  /**
-   * Moves a recurring reminder to its next occurrence.
-   *
-   * @param failedOccurrenceCount - Consecutive failed occurrences to carry forward; 0 after a delivered one
-   */
   async rescheduleReminder(
     reminderId: number,
-    nextOccurrence: ReminderOccurrence,
+    nextOccurrence: ReminderOccurrence & { consumeRepeatCount?: boolean },
     failedOccurrenceCount = 0,
   ): Promise<ReminderRow | null> {
     return this.sqlRescheduleReminder(reminderId, nextOccurrence, failedOccurrenceCount);
   }
 
-  /** Defers delivery without changing the reminder's canonical occurrence time. */
   async scheduleReminderRetry(
     reminderId: number,
     nextAttemptAt: Date,
@@ -219,15 +214,12 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     return this.sqlScheduleReminderRetry(reminderId, nextAttemptAt, deliveryRetryCount);
   }
 
-  /**
-   * Updates mutable fields on an existing reminder.
-   *
-   */
   async updateReminder(reminderData: {
     reminder_id: number;
     reminder_purpose: string;
     reminder_time: Date;
     repetition: ReminderRepetition;
+    recurrenceOptions?: ReminderRecurrenceOptions;
     self_reminder: boolean;
     user_discord_id: string;
     user_nickname: string;
@@ -237,23 +229,18 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     return this.sqlUpdateReminder(reminderData);
   }
 
-  /**
-   * Updates core reminder fields, scoped to the server and requester authority.
-   */
   async updateReminderCoreForRequester(reminderData: {
     reminder_id: number;
     server_id: number;
     reminder_purpose: string;
     reminder_time: Date;
     repetition: ReminderRepetition;
+    recurrenceOptions?: ReminderRecurrenceOptions;
     actor: ReminderMutationActor;
   }): Promise<ReminderScopedMutationResult> {
     return this.sqlUpdateReminderCoreForRequester(reminderData);
   }
 
-  /**
-   * Deletes a reminder, scoped to the server and requester authority.
-   */
   async deleteReminderForRequester(reminderData: {
     reminder_id: number;
     server_id: number;
@@ -262,36 +249,22 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     return this.sqlDeleteReminderForRequester(reminderData);
   }
 
-  /** Returns all random triggers that are due to fire now. */
   async getDueTriggers(topology?: ShardTopology): Promise<RandomTriggerRow[]> {
     return this.sqlGetDueRandomTriggers(topology);
   }
 
-  /** Returns the timestamp of the next scheduled random trigger, or null if none. */
-  async getNextTriggerTime(topology?: ShardTopology): Promise<Date | null> {
-    return this.sqlGetNextRandomTriggerTime(topology);
+  async getNextTriggerTime(topology?: ShardTopology, excludedServerIds: readonly number[] = []): Promise<Date | null> {
+    return this.sqlGetNextRandomTriggerTime(topology, excludedServerIds);
   }
 
-  /**
-   * Loads all random triggers for a server.
-   *
-   */
   async getServerTriggers(serverId: number): Promise<RandomTriggerRow[]> {
     return this.sqlGetServerRandomTriggers(serverId);
   }
 
-  /**
-   * Returns the count of random triggers configured for a server.
-   *
-   */
   async getServerTriggerCount(serverId: number): Promise<number> {
     return this.sqlGetServerRandomTriggerCount(serverId);
   }
 
-  /**
-   * Loads a single random trigger by persona and channel.
-   *
-   */
   async getTriggerByPersonaAndChannel(
     serverId: number,
     channelDiscId: string,
@@ -304,10 +277,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     return this.sqlInsertRandomTrigger(data);
   }
 
-  /**
-   * Updates an existing random trigger by ID with new configuration data.
-   *
-   */
   async upsertTrigger(triggerId: number, data: RandomTriggerData): Promise<RandomTriggerRow | null> {
     return this.sqlUpsertRandomTrigger(triggerId, data);
   }
@@ -316,13 +285,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     return this.sqlDeleteRandomTrigger(triggerId);
   }
 
-  /**
-   * Reschedules a random trigger's next fire time.
-   *
-   * @param timerHours           - Base interval in hours
-   * @param randomOffsetRange    - Optional +/- jitter range
-   * @param consecutiveFailures  - Current consecutive failure count to persist
-   */
   async rescheduleTrigger(
     triggerId: number,
     timerHours: number,
@@ -340,10 +302,12 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
             r.*,
             s.server_disc_id,
             s.is_dm_channel AS server_is_dm_channel,
-            COALESCE(scc.timezone_offset, 0)::float8 AS server_timezone_offset
+            COALESCE(scc.timezone_offset, 0)::float8 AS server_timezone_offset,
+            creator.user_disc_id AS created_by_user_disc_id
           FROM reminders r
           JOIN servers s ON s.server_id = r.server_id
           LEFT JOIN server_chat_configs scc ON scc.server_id = r.server_id
+          LEFT JOIN users creator ON creator.user_id = r.created_by_user_id
           WHERE COALESCE(r.next_attempt_at, r.reminder_time) <= CURRENT_TIMESTAMP
             AND ${ownedServersOnly(topology)}
           ORDER BY COALESCE(r.next_attempt_at, r.reminder_time) ASC
@@ -379,7 +343,10 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     }
   }
 
-  private async sqlGetNextReminderTime(topology?: ShardTopology): Promise<Date | null> {
+  private async sqlGetNextReminderTime(
+    topology: ShardTopology | undefined,
+    excludedServerIds: readonly number[],
+  ): Promise<Date | null> {
     try {
       return await withTransientDbRetry(async () => {
         const [result] = await sql<{ next_reminder_time: Date | string | null }[]>`
@@ -387,6 +354,7 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
           FROM reminders r
           JOIN servers s ON s.server_id = r.server_id
           WHERE ${ownedServersOnly(topology)}
+            AND NOT (r.server_id = ANY(${sql.array([...excludedServerIds], "INT")}))
           ORDER BY COALESCE(r.next_attempt_at, r.reminder_time) ASC
           LIMIT 1
         `;
@@ -482,10 +450,8 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     includeUnassigned = false,
   ): Promise<ReminderRow[] | null> {
     try {
-      // Query for pending reminders (reminder_time > now) for the user
       let reminderData: unknown[];
       if (serverDiscId && typeof personaId === "number") {
-        // Join with servers table to filter by server_disc_id
         reminderData = includeUnassigned
           ? await sql`
               SELECT r.* FROM reminders r
@@ -578,6 +544,12 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
             r.reminder_time,
             r.repetition_interval_hours,
             r.repetition_interval_months,
+            r.repetition_interval_minutes,
+            r.repeat_remaining_count,
+            r.repeat_until_time,
+            r.daily_window_start_minutes,
+            r.daily_window_end_minutes,
+            r.daily_window_timezone_offset,
             r.self_reminder,
             r.channel_disc_id,
             r.created_by_user_id,
@@ -602,6 +574,12 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
           r.reminder_time,
           r.repetition_interval_hours,
           r.repetition_interval_months,
+          r.repetition_interval_minutes,
+          r.repeat_remaining_count,
+          r.repeat_until_time,
+          r.daily_window_start_minutes,
+          r.daily_window_end_minutes,
+          r.daily_window_timezone_offset,
           r.self_reminder,
           r.channel_disc_id,
           r.created_by_user_id,
@@ -630,11 +608,13 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     reminder_purpose: string;
     reminder_time: Date;
     repetition?: ReminderRepetition;
+    recurrenceOptions?: ReminderRecurrenceOptions;
     self_reminder?: boolean | null;
     created_by_user_id: number | null;
     persona_id?: number | null;
   }): Promise<ReminderRow | null> {
     const repetitionColumns = toRepetitionColumns(reminderData.repetition ?? null);
+    const { limit, window } = reminderData.recurrenceOptions ?? {};
     try {
       log.info(
         `Creating reminder for user ${reminderData.user_nickname} (${reminderData.user_discord_id}) ` +
@@ -658,6 +638,12 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
             reminder_time,
             repetition_interval_hours,
             repetition_interval_months,
+            repetition_interval_minutes,
+            repeat_remaining_count,
+            repeat_until_time,
+            daily_window_start_minutes,
+            daily_window_end_minutes,
+            daily_window_timezone_offset,
             self_reminder,
             created_by_user_id,
             persona_id
@@ -670,6 +656,12 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
             ${reminderData.reminder_time},
             ${repetitionColumns.repetition_interval_hours},
             ${repetitionColumns.repetition_interval_months},
+            ${repetitionColumns.repetition_interval_minutes},
+            ${limit && "remaining" in limit ? limit.remaining : null},
+            ${limit && "until" in limit ? limit.until : null},
+            ${window?.start ?? null},
+            ${window?.end ?? null},
+            ${window?.timezoneOffset ?? null},
             ${reminderData.self_reminder ?? false},
             ${reminderData.created_by_user_id},
             ${reminderData.persona_id ?? null}
@@ -731,7 +723,7 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
 
   private async sqlRescheduleReminder(
     reminderId: number,
-    nextOccurrence: ReminderOccurrence,
+    nextOccurrence: ReminderOccurrence & { consumeRepeatCount?: boolean },
     failedOccurrenceCount: number,
   ): Promise<ReminderRow | null> {
     const nextReminderTime = nextOccurrence.time;
@@ -740,6 +732,7 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
         UPDATE reminders
         SET reminder_time = ${nextReminderTime},
             repetition_anchor_day = ${nextOccurrence.anchorDay},
+            repeat_remaining_count = repeat_remaining_count - ${nextOccurrence.consumeRepeatCount ? 1 : 0},
             next_attempt_at = NULL,
             delivery_retry_count = 0,
             failed_occurrence_count = ${failedOccurrenceCount},
@@ -846,13 +839,13 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     reminder_purpose: string;
     reminder_time: Date;
     repetition: ReminderRepetition;
+    recurrenceOptions?: ReminderRecurrenceOptions;
     self_reminder: boolean;
     user_discord_id: string;
     user_nickname: string;
     server_id: number;
     owner_user_id?: number;
   }): Promise<ReminderRow | null> {
-    const repetitionColumns = toRepetitionColumns(reminderData.repetition);
     try {
       const baseUpdate = sql`
         UPDATE reminders
@@ -862,9 +855,7 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
           next_attempt_at = NULL,
           delivery_retry_count = 0,
           failed_occurrence_count = 0,
-          repetition_interval_hours = ${repetitionColumns.repetition_interval_hours},
-          repetition_interval_months = ${repetitionColumns.repetition_interval_months},
-          repetition_anchor_day = ${keepAnchorDayOnSameLocalDate(reminderData.reminder_time)},
+          ${reminderRecurrenceAssignments(reminderData.repetition, reminderData.reminder_time, reminderData.recurrenceOptions)},
           self_reminder = ${reminderData.self_reminder},
           user_discord_id = ${reminderData.user_discord_id},
           user_nickname = ${reminderData.user_nickname},
@@ -940,12 +931,12 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     reminder_purpose: string;
     reminder_time: Date;
     repetition: ReminderRepetition;
+    recurrenceOptions?: ReminderRecurrenceOptions;
     actor: ReminderMutationActor;
   }): Promise<ReminderScopedMutationResult> {
     const requesterUserId = reminderData.actor.requester_user_id ?? -1;
     const requesterDiscordId = reminderData.actor.requester_discord_id ?? "";
     const requesterBridgeUserId = reminderData.actor.requester_bridge_user_id ?? "";
-    const repetitionColumns = toRepetitionColumns(reminderData.repetition);
 
     try {
       const [updatedReminder] = await sql`
@@ -956,9 +947,7 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
           next_attempt_at = NULL,
           delivery_retry_count = 0,
           failed_occurrence_count = 0,
-          repetition_interval_hours = ${repetitionColumns.repetition_interval_hours},
-          repetition_interval_months = ${repetitionColumns.repetition_interval_months},
-          repetition_anchor_day = ${keepAnchorDayOnSameLocalDate(reminderData.reminder_time)},
+          ${reminderRecurrenceAssignments(reminderData.repetition, reminderData.reminder_time, reminderData.recurrenceOptions)},
           updated_at = CURRENT_TIMESTAMP
         WHERE reminder_id = ${reminderData.reminder_id}
           AND server_id = ${reminderData.server_id}
@@ -1096,7 +1085,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
 
   private async sqlGetDueRandomTriggers(topology?: ShardTopology): Promise<RandomTriggerRow[]> {
     try {
-      // Fetch all triggers scheduled at or before now
       const rows = await sql`
         SELECT t.* FROM random_triggers t
         JOIN servers s ON s.server_id = t.server_id
@@ -1123,13 +1111,17 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     }
   }
 
-  private async sqlGetNextRandomTriggerTime(topology?: ShardTopology): Promise<Date | null> {
+  private async sqlGetNextRandomTriggerTime(
+    topology: ShardTopology | undefined,
+    excludedServerIds: readonly number[],
+  ): Promise<Date | null> {
     try {
       const [result] = await sql<{ next_trigger_time: Date | string | null }[]>`
         SELECT t.next_trigger_at AS next_trigger_time
         FROM random_triggers t
         JOIN servers s ON s.server_id = t.server_id
         WHERE ${ownedServersOnly(topology)}
+          AND NOT (t.server_id = ANY(${sql.array([...excludedServerIds], "INT")}))
         ORDER BY t.next_trigger_at ASC
         LIMIT 1
       `;
@@ -1179,7 +1171,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
 
   private async sqlGetServerRandomTriggerCount(serverId: number): Promise<number> {
     try {
-      // Count triggers for this server
       const [row] = await sql<Array<{ count: string | number }>>`
         SELECT COUNT(*) AS count FROM random_triggers
         WHERE server_id = ${serverId}
@@ -1197,7 +1188,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     personaId: number,
   ): Promise<RandomTriggerRow | null> {
     try {
-      // Find matching trigger for the specific named persona in this channel
       const [row] = await sql`
         SELECT * FROM random_triggers
         WHERE server_id = ${serverId}
@@ -1225,7 +1215,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
 
   private async sqlInsertRandomTrigger(data: RandomTriggerData): Promise<RandomTriggerRow | null> {
     try {
-      // Insert trigger; schedule first roll after one full timer cycle
       const [row] = await sql`
         INSERT INTO random_triggers (
           server_id,
@@ -1357,7 +1346,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
           : 0;
       const nextTimerHours = Math.max(1, timerHours + randomOffset);
 
-      // Advance next_trigger_at and persist the current consecutive failure count
       const [row] = await sql`
         UPDATE random_triggers
         SET next_trigger_at      = NOW() + (${nextTimerHours} * INTERVAL '1 hour'),
@@ -1387,10 +1375,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     }
   }
 
-  /**
-   * Reads trigger-behavior and auto-trigger configs for the given server.
-   *
-   */
   async toExportShape(ownerId: string | number): Promise<ServerScheduleExportShape | null> {
     const serverDiscId = String(ownerId);
     const serverId = await this.resolveServerId(serverDiscId);
@@ -1405,10 +1389,6 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
     return { trigger_behavior: triggerBehavior, auto_trigger: autoTrigger };
   }
 
-  /**
-   * Restores ServerScheduleRepository-owned config table rows for a server.
-   *
-   */
   async fromExportShape(ownerId: string | number, data: ServerScheduleExportShape): Promise<boolean> {
     const serverDiscId = String(ownerId);
     const serverId = await this.resolveServerId(serverDiscId);
@@ -1500,5 +1480,4 @@ class ServerScheduleRepository implements IRepository<ServerScheduleExportShape>
   }
 }
 
-/** Singleton instance: import this in callers. */
 export const serverScheduleRepository = new ServerScheduleRepository();

@@ -168,7 +168,7 @@ class NaturalNudgeRepository {
     return parseRows(enabledIdleNudgeServerSchema, rows, "enabled server");
   }
 
-  /** Channels with a turn since `since`, minus roleplay channels, where in-character talk is not a lull to fill. */
+  // Roleplay channels are excluded because in-character talk there is not an idle lull to fill.
   async loadAutomaticChannelIds(serverId: number, since: Date): Promise<string[]> {
     const rows = await withTransientDbRetry(
       () => sql<{ metric_key: string }[]>`
@@ -197,7 +197,6 @@ class NaturalNudgeRepository {
     return parseRows(customIdleNudgeRowSchema, rows, "custom idle nudge");
   }
 
-  /** Returns the new row's ID, `"limit"` when the server already holds `limit` rows, or `"failed"` on a database error. */
   async insertCustomIdleNudge(
     serverId: number,
     input: CustomIdleNudgeInput,
@@ -242,7 +241,6 @@ class NaturalNudgeRepository {
     }
   }
 
-  /** Returns how many rows were removed, or null when the delete failed. */
   async deleteCustomIdleNudges(serverId: number, idleNudgeIds: readonly number[]): Promise<number | null> {
     try {
       return await sql.transaction(async (tx) => {
@@ -265,10 +263,6 @@ class NaturalNudgeRepository {
     }
   }
 
-  /**
-   * The on/off switch and the persona scope change together, so one modal submit cannot half-apply.
-   * Turning an idle nudge off also drops its scope, so turning it back on starts from the personas checked then.
-   */
   async saveIdleNudgeAvailability(
     serverId: number,
     idleNudgeKey: string,
@@ -325,10 +319,8 @@ class NaturalNudgeRepository {
     );
   }
 
-  /**
-   * Workspace import replaces the whole collection inside the caller's transaction. The new rows get new
-   * IDs, so every custom scope is dropped rather than left pointing at a different idle nudge later.
-   */
+  // Custom scopes are deleted because replaced rows receive new IDs and old keys would point at wrong or missing idle
+  // nudges.
   async replaceCustomIdleNudges(serverId: number, idleNudges: CustomIdleNudgeInput[], client: SQL): Promise<void> {
     await client`DELETE FROM server_natural_nudge_custom_idle_nudges WHERE server_id = ${serverId}`;
     await client`
@@ -346,7 +338,6 @@ class NaturalNudgeRepository {
     }
   }
 
-  /** Effective persona settings: a stored row wins, then the live preset for a pointer, then the defaults. */
   async loadPersonaConfigs(
     personaIds: readonly number[],
     client: SQL = sql,
@@ -400,7 +391,6 @@ class NaturalNudgeRepository {
     }
   }
 
-  /** Freezes the preset's current defaults, including its authored list, into a materializing pointer's row. */
   async copyPresetDefaults(
     client: SQL,
     personaId: number,
@@ -507,7 +497,8 @@ class NaturalNudgeRepository {
     });
   }
 
-  /** Local availability stays out of the authored list, so a toggle never snapshots an inherited preset list. */
+  // Toggling availability writes disabled_idle_nudge_ids without setting authored_idle_nudges, so a pointer still
+  // inherits preset list updates.
   async setPersonaIdleNudgeAvailability(
     personaId: number,
     idleNudgeId: string,
@@ -529,7 +520,6 @@ class NaturalNudgeRepository {
     });
   }
 
-  /** Clears only the list override, keeping interests, talkativeness, and availability that still names a preset entry. */
   async restorePersonaIdleNudgeList(
     personaId: number,
     expectedFingerprint: string,
@@ -614,7 +604,6 @@ class NaturalNudgeRepository {
     `;
   }
 
-  /** Re-pointing a persona at a preset drops its own row so it reads the preset's defaults live again. */
   async clearPersonaConfig(client: SQL, personaId: number): Promise<void> {
     await client`DELETE FROM persona_natural_nudge_configs WHERE persona_id = ${personaId}`;
   }
@@ -669,7 +658,7 @@ class NaturalNudgeRepository {
     `;
   }
 
-  /** The SMALLINT failure counter stays at the threshold because outages can now retry indefinitely. */
+  // The SMALLINT failure counter is clamped at the threshold because outages can retry indefinitely.
   async recordFailure(serverId: number): Promise<NaturalNudgeRuntimeState | null> {
     const rows = await sql`
       INSERT INTO server_natural_nudge_runtime_state (server_id, consecutive_failures, stopped_at)
@@ -697,7 +686,8 @@ class NaturalNudgeRepository {
     `;
   }
 
-  /** Latest idle fires preserve cadence and pending verdicts, while latest invitations establish the streak across scenes. */
+  // Both latest_idle and latest_invitations are unioned so play_scene fires cannot crowd out invitation streaks or
+  // pending verdicts.
   async loadFireHistory(
     serverId: number,
     since: Date,
@@ -744,10 +734,8 @@ class NaturalNudgeRepository {
     };
   }
 
-  /**
-   * Latest fire of each idle nudge this persona ran on one target since `since`. Kept apart from
-   * `loadFireHistory` so its longer window loads one target's rows rather than the whole server's.
-   */
+  // This query stays separate from loadFireHistory because its longer window loads one target user rather than the
+  // whole server.
   async loadTargetIdleNudgeFires(
     serverId: number,
     personaId: number,
@@ -781,14 +769,32 @@ class NaturalNudgeRepository {
     return rows.map((row) => row.topic);
   }
 
+  async loadLatestIdleOpeners(
+    serverId: number,
+    channelDiscIds: readonly string[],
+  ): Promise<Map<string, { openerMessageDiscId: string; answered: boolean | null }>> {
+    const openers = new Map<string, { openerMessageDiscId: string; answered: boolean | null }>();
+    if (channelDiscIds.length === 0) return openers;
+    const rows = await withTransientDbRetry(
+      () => sql<Array<{ channel_disc_id: string; opener_message_disc_id: string; answered: boolean | null }>>`
+      SELECT DISTINCT ON (channel_disc_id) channel_disc_id, opener_message_disc_id, answered
+      FROM natural_nudge_fires
+      WHERE server_id = ${serverId} AND mode = 'idle'
+        AND channel_disc_id = ANY(${sql.array([...channelDiscIds], "TEXT")})
+      ORDER BY channel_disc_id, fired_at DESC
+    `,
+      "load latest idle nudge openers",
+    );
+    for (const row of rows) {
+      openers.set(row.channel_disc_id, { openerMessageDiscId: row.opener_message_disc_id, answered: row.answered });
+    }
+    return openers;
+  }
+
   async setFireAnswered(fireId: number, answered: boolean): Promise<void> {
     await sql`UPDATE natural_nudge_fires SET answered = ${answered} WHERE fire_id = ${fireId} AND answered IS NULL`;
   }
 
-  /**
-   * The fire row and its agendas land together, so a persona never pursues an agenda that has no fire.
-   * A Play Scene passes one agenda per speaker, all anchored to the opener.
-   */
   async recordIdleNudgeFire(
     fire: NewFireRow,
     agendas: ReadonlyArray<{ personaId: number; agenda: string }>,
@@ -849,7 +855,8 @@ class NaturalNudgeRepository {
     }
   }
 
-  /** Read fresh, never through `userCache`, so an opt-out made a moment ago already excludes the user. */
+  // User opt-out state is queried directly rather than through userCache so a recent opt-out immediately excludes the
+  // user.
   async listPingUserCandidates(args: {
     serverId: number;
     personaId: number;
@@ -899,7 +906,6 @@ class NaturalNudgeRepository {
     return parseRows(pingUserCandidateSchema, rows, "Ping User nudge candidate");
   }
 
-  /** Agendas owned by one persona among the given messages, keyed by message ID. */
   async loadAgendas(personaId: number, messageDiscIds: readonly string[]): Promise<Map<string, string>> {
     const agendas = new Map<string, string>();
     if (messageDiscIds.length === 0) return agendas;
@@ -916,10 +922,30 @@ class NaturalNudgeRepository {
 
   async pruneBefore(firesBefore: Date, agendasBefore: Date): Promise<{ fires: number; agendas: number }> {
     const [fires, agendas] = await Promise.all([
-      sql`DELETE FROM natural_nudge_fires WHERE fired_at < ${firesBefore} RETURNING fire_id`,
+      this.pruneFiresBefore(firesBefore),
       sql`DELETE FROM natural_nudge_agendas WHERE created_at < ${agendasBefore} RETURNING message_disc_id`,
     ]);
-    return { fires: fires.length, agendas: agendas.length };
+    return { fires, agendas: agendas.length };
+  }
+
+  // Retains each channel's latest idle row so the reply gate still works after 30-day privacy pruning clears its fields.
+  private async pruneFiresBefore(before: Date): Promise<number> {
+    const deleted = await sql`
+      WITH kept AS (
+        SELECT DISTINCT ON (server_id, channel_disc_id) fire_id
+        FROM natural_nudge_fires
+        WHERE mode = 'idle'
+        ORDER BY server_id, channel_disc_id, fired_at DESC, fire_id DESC
+      )
+      DELETE FROM natural_nudge_fires
+      WHERE fired_at < ${before} AND fire_id NOT IN (SELECT fire_id FROM kept)
+      RETURNING fire_id
+    `;
+    await sql`
+      UPDATE natural_nudge_fires SET topic = NULL, target_user_id = NULL
+      WHERE fired_at < ${before} AND (topic IS NOT NULL OR target_user_id IS NOT NULL)
+    `;
+    return deleted.length;
   }
 }
 

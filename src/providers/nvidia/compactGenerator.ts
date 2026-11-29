@@ -1,12 +1,3 @@
-/**
- * Conversation compaction for the NVIDIA NIM provider.
- *
- * - Plain-text conversation summaries via direct POST to the NVIDIA
- *   chat-completions endpoint, with optional image support via
- *   fetchAndOptimizeImage.
- * - Roleplay structured summaries delegated to callNvidiaStructuredJSON,
- *   which handles the full json_schema → json_object → plain fallback chain.
- */
 import { log } from "@/utils/misc/logger";
 import type {
   CompactConversationResult,
@@ -22,10 +13,6 @@ type NvidiaContentPart = { type: "text"; text: string } | { type: "image_url"; i
 
 type NvidiaMessage = { role: "system"; content: string } | { role: "user"; content: string | NvidiaContentPart[] };
 
-/**
- * Build the user content for a compact summary request, optionally
- * fetching and embedding images as optimized base64 data URLs.
- */
 async function buildNvidiaCompactUserContent(
   userPrompt: string,
   images?: Array<{ url: string }>,
@@ -56,12 +43,6 @@ async function buildNvidiaCompactUserContent(
   return parts.length === 1 ? userPrompt : parts;
 }
 
-/**
- * Generate a plain-text conversation summary using the NVIDIA NIM API.
- *
- * @param request - Compact summary request with model, prompts, auth, and optional images
- * @returns Plain-text summary or an error object
- */
 export async function generateConversationSummaryNvidia(
   request: ProviderCompactSummaryRequest,
 ): Promise<CompactConversationResult> {
@@ -97,16 +78,22 @@ export async function generateConversationSummaryNvidia(
 
     if (!response.ok) {
       const errorBody = await response.text();
-      log.error("NVIDIA compact summary request failed", new Error(errorBody), {
-        errorType: "NvidiaCompactHttpError",
-        metadata: {
-          model: request.model,
-          status: response.status,
-          errorBody,
-        },
-      });
+      if (!request.deferFailureReport) {
+        log.error("NVIDIA compact summary request failed", new Error(errorBody), {
+          errorType: "NvidiaCompactHttpError",
+          metadata: {
+            model: request.model,
+            status: response.status,
+            errorBody,
+          },
+        });
+      }
       return {
         error: `NVIDIA request failed (${response.status}): ${response.statusText}`,
+        cause: Object.assign(new Error("Provider request failed"), {
+          status: response.status,
+          responseBody: errorBody.replaceAll(request.apiKey, "[REDACTED]"),
+        }),
       };
     }
 
@@ -138,22 +125,14 @@ export async function generateConversationSummaryNvidia(
 
     return { summary: responseText };
   } catch (error) {
-    log.error("NVIDIA compact summary failed", error as Error);
+    if (!request.deferFailureReport) log.error("NVIDIA compact summary failed", error as Error);
     return {
+      cause: error instanceof Error ? error : undefined,
       error: error instanceof Error ? error.message : "Unknown NVIDIA error",
     };
   }
 }
 
-/**
- * Generate a structured roleplay summary using the NVIDIA NIM API.
- *
- * Delegates to callNvidiaStructuredJSON, which handles the full
- * json_schema → json_object → plain fallback chain automatically.
- *
- * @param request - Compact summary request with model, prompts, auth, and optional images
- * @returns Structured roleplay summary or an error object
- */
 export async function generateRoleplaySummaryNvidia(
   request: ProviderCompactSummaryRequest,
 ): Promise<CompactRoleplayResult> {

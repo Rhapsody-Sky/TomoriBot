@@ -53,6 +53,7 @@ Pages are bucketed into task-based sub-categories:
   - [`matrix-bridge.md`](./en/features/integrations/matrix-bridge/)
   - [`sillytavern-support.md`](./en/features/integrations/sillytavern-support/)
   - [`novelai.md`](./en/features/integrations/novelai/)
+- [`features/prompt-macros.md`](./en/features/prompt-macros/)
 - [`features/command-reference.md`](./en/features/command-reference/): generated from command locales (Phase 3)
 
 ## Self-Hosting (order 3)
@@ -147,6 +148,7 @@ Supporting services that pipelines depend on.
 - [`architecture/subsystems/sharding.md`](./en/architecture/subsystems/sharding.md): shard topology, process ownership, coordination, shutdown, and per-shard health
 
 - [`architecture/subsystems/lorebooks.md`](./en/architecture/subsystems/lorebooks.md): lorebook storage, scope ownership, and pure activation contracts
+- [`architecture/subsystems/reply-controls.md`](./en/architecture/subsystems/reply-controls.md) covers reply row delivery, visibility, and button interactions.
 - [`architecture/subsystems/`](./en/architecture/subsystems/README.md): database schema, events, commands, tools,
   caching, cooldowns, security, localization, multi-persona, persona-presets, natural-nudges, and more
 
