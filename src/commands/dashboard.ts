@@ -14,13 +14,13 @@ export async function execute(
   locale: string,
 ): Promise<void> {
   const config = getDashboardRuntimeConfig(client);
-  await interaction.reply({
+  await interaction.editReply({
     components: buildNoticeContainer({
       locale,
       titleKey: config.enabled ? "general.dashboard.command_open" : "general.dashboard.command_disabled",
       titleVars: { url: `${config.publicUrl}/settings` },
       minimal: true,
     }),
-    flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
+    flags: MessageFlags.IsComponentsV2,
   });
 }

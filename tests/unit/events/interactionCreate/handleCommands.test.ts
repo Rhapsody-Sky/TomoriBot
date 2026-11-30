@@ -1,5 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import type { Client, AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
+import { MessageFlags, type Client, type AutocompleteInteraction, type ChatInputCommandInteraction } from "discord.js";
 import { PrivacyLevel, type TomoriState } from "@/types/db/schema";
 import { cooldownRepository, personaRepository, statRepository, userRepository } from "@/utils/db/repositories";
 import { clearTomoriStateCache } from "@/utils/cache/tomoriStateCache";
@@ -8,7 +8,11 @@ import { DatabaseUnavailableError } from "@/types/errors";
 import { invalidateUserCache } from "@/utils/cache/userCache";
 import * as interactionHelper from "@/utils/discord/interactionHelper";
 import { log } from "@/utils/misc/logger";
+import { initializeLocalizer } from "@/utils/text/localizer";
+import { useEnvSandbox } from "../../../helpers/env";
 import { makeFakeInteraction } from "../../../helpers/fakeInteraction";
+import { createUserRow } from "../../../helpers/fixtures";
+import { localizedCopy } from "../../../helpers/localeCases";
 import { execute as executeHelp } from "@/commands/help";
 import type { UserRow } from "@/types/db/schema";
 import handler, { resolveCommandCooldown } from "@/events/interactionCreate/handleCommands";
@@ -225,6 +229,8 @@ describe("slash command blacklist read failures", () => {
 });
 
 describe("panel command acknowledgement", () => {
+  useEnvSandbox(["WEB_SETTINGS_ENABLED", "WEB_SETTINGS_PUBLIC_URL"]);
+
   it("acknowledges panel entries before dispatcher I/O", async () => {
     const cooldownSpy = spyOn(cooldownRepository, "hasCommandCategoryCooldown");
     const replySpy = spyOn(interactionHelper, "replyInfoEmbed").mockResolvedValue(undefined);
@@ -264,6 +270,49 @@ describe("panel command acknowledgement", () => {
     } finally {
       cooldownSpy.mockRestore();
       replySpy.mockRestore();
+    }
+  });
+
+  it("defers /dashboard before loading the user and edits the private reply with the link", async () => {
+    await initializeLocalizer();
+    process.env.WEB_SETTINGS_ENABLED = "true";
+    process.env.WEB_SETTINGS_PUBLIC_URL = "https://example.test";
+
+    const { interaction, calls } = makeFakeInteraction();
+    interaction.user.id = "100000000000000001";
+    const command = Object.assign(interaction, {
+      commandName: "dashboard",
+      locale: "en-US",
+      isAutocomplete: () => false,
+      isChatInputCommand: () => true,
+      options: {
+        ...interaction.options,
+        getSubcommandGroup: () => null,
+        getSubcommand: () => null,
+      },
+    }) as unknown as ChatInputCommandInteraction;
+    const user = createUserRow({ user_disc_id: interaction.user.id });
+    let deferredBeforeLookup = false;
+    const loadUser = spyOn(userRepository, "loadByDiscordId").mockImplementation(async () => {
+      deferredBeforeLookup = interaction.deferred;
+      return user;
+    });
+    const checkCooldown = spyOn(cooldownRepository, "hasCommandCategoryCooldown").mockResolvedValue(false);
+    const setCooldown = spyOn(cooldownRepository, "setCommandCategoryCooldown").mockResolvedValue(undefined);
+    try {
+      await handler({} as Client, command);
+      expect(deferredBeforeLookup).toBe(true);
+      expect(calls.map((call) => call.method)).toEqual(["deferReply", "editReply"]);
+      expect(calls[0]?.args[0]).toEqual({ flags: MessageFlags.Ephemeral });
+      const card = calls[1]?.args[0];
+      expect(card).toMatchObject({ flags: MessageFlags.IsComponentsV2 });
+      expect(JSON.stringify(card)).toContain(
+        localizedCopy("en-US", "general.dashboard.command_open", { url: "https://example.test/settings" }),
+      );
+    } finally {
+      loadUser.mockRestore();
+      checkCooldown.mockRestore();
+      setCooldown.mockRestore();
     }
   });
 });

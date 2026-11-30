@@ -6,7 +6,6 @@ import {
   ChannelType,
   Collection,
   DiscordAPIError,
-  MessageFlags,
   PermissionFlagsBits,
   PermissionsBitField,
   RESTJSONErrorCodes,
@@ -63,7 +62,6 @@ import * as moderation from "@/utils/moderation/moderationOperations";
 import { presetRepository } from "@/utils/db/repositories/PresetRepository";
 import { serverRepository } from "@/utils/db/repositories/ServerRepository";
 import { appendDashboardSetupLink } from "@/web/dashboard/setupLinks";
-import { execute as openDashboard } from "@/commands/dashboard";
 import { PRESET_EXPORT_VERSION, presetExportSchema } from "@/types/preset/presetExport";
 import { embedMetadataInPNG, extractMetadataFromPNG } from "@/utils/image/pngMetadata";
 import * as avatarStorage from "@/utils/storage/avatarStorage";
@@ -141,7 +139,7 @@ describe("dashboard setup entry", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("links Discord notices to the needed scope and renders a private dashboard card", async () => {
+  it("links Discord setup notices to the needed scope", () => {
     process.env.WEB_SETTINGS_ENABLED = "true";
     process.env.WEB_SETTINGS_PUBLIC_URL = "https://example.test";
     for (const [key, context, scope] of [
@@ -155,15 +153,6 @@ describe("dashboard setup entry", () => {
         `https://example.test/settings/setup?${scope}`,
       );
     }
-    const reply = mock(async (_payload: unknown) => {});
-    await openDashboard(fakeClient, { reply } as never, createUserRow(), "en-US");
-    const card = reply.mock.calls[0]?.[0];
-    expect(JSON.stringify(card)).toContain(
-      localizedCopy("en-US", "general.dashboard.command_open", {
-        url: "https://example.test/settings",
-      }),
-    );
-    expect(card).toMatchObject({ flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
   });
 });
 

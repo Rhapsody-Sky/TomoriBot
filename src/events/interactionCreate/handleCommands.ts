@@ -164,7 +164,7 @@ const runChatInputCommand = async (client: Client, interaction: ChatInputCommand
   try {
     // These entry points render ephemeral panels, so acknowledge before dispatcher database work.
     if (
-      ["help", "config", "setup"].includes(interaction.commandName) &&
+      ["help", "config", "setup", "dashboard"].includes(interaction.commandName) &&
       !interaction.deferred &&
       !interaction.replied
     ) {
