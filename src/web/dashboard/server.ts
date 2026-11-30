@@ -194,6 +194,8 @@ const dashboardAssets = {
   "persona-art-nerine.png": { path: "src/web/dashboard/assets/persona-art-nerine.png", contentType: "image/png" },
   "persona-art-aphel.png": { path: "src/web/dashboard/assets/persona-art-aphel.png", contentType: "image/png" },
   "persona-art-lilya.png": { path: "src/web/dashboard/assets/persona-art-lilya.png", contentType: "image/png" },
+  "zaya-login.mp4": { path: "src/web/dashboard/assets/zaya-login.mp4", contentType: "video/mp4" },
+  "zaya-login-poster.webp": { path: "src/web/dashboard/assets/zaya-login-poster.webp", contentType: "image/webp" },
   "navigation-icons.svg": { path: "src/web/dashboard/assets/navigation-icons.svg", contentType: "image/svg+xml" },
   "tomoribot_logo.png": { path: "src/web/assets/tomoribot_logo.png", contentType: "image/png" },
   "tomori_companion_logo.svg": {
@@ -866,6 +868,25 @@ export function createDashboardApp(client: Client) {
         ? "no-cache"
         : "public, max-age=86400",
     );
+    if (assetName === "zaya-login.mp4") {
+      const size = file.size;
+      context.header("Accept-Ranges", "bytes");
+      const bytes = /^bytes=(\d*)-(\d*)$/i.exec(context.req.header("Range") ?? "");
+      if (bytes && (bytes[1] || bytes[2])) {
+        const [, first, last] = bytes;
+        const start = first ? Number(first) : Math.max(0, size - Number(last));
+        const end = first && last ? Math.min(Number(last), size - 1) : size - 1;
+        if (start > end) {
+          context.header("Content-Range", `bytes */${size}`);
+          return context.body(null, 416);
+        }
+        context.header("Content-Range", `bytes ${start}-${end}/${size}`);
+        context.header("Content-Length", String(end - start + 1));
+        return context.body(file.slice(start, end + 1).stream(), 206);
+      }
+      context.header("Content-Length", String(size));
+      return context.body(file.stream());
+    }
     return context.body(await file.arrayBuffer());
   });
 

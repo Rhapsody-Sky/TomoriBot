@@ -225,6 +225,8 @@ describe("dashboard HTTP shell", () => {
       ["fx.js", "application/javascript"],
       ["navigation-icons.svg", "image/svg+xml"],
       ["persona-art-tomori.png", "image/png"],
+      ["zaya-login.mp4", "video/mp4"],
+      ["zaya-login-poster.webp", "image/webp"],
       ["tomoribot_logo.png", "image/png"],
       ["tomori_companion_logo.svg", "image/svg+xml"],
       ["tomori_texture5.png", "image/png"],
@@ -236,6 +238,24 @@ describe("dashboard HTTP shell", () => {
       expect(response.headers.get("content-type")).toContain(contentType);
       expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(100);
     }
+  });
+
+  it("serves byte ranges of the login video for inline browser playback", async () => {
+    const url = "/settings/assets/zaya-login.mp4";
+    const video = Bun.file("src/web/dashboard/assets/zaya-login.mp4");
+    const first = await app.request(url, { headers: { Range: "bytes=0-1" } });
+    expect(first.status).toBe(206);
+    expect(first.headers.get("accept-ranges")).toBe("bytes");
+    expect(first.headers.get("content-range")).toBe(`bytes 0-1/${video.size}`);
+    expect(await first.arrayBuffer()).toEqual(await video.slice(0, 2).arrayBuffer());
+
+    const suffix = await app.request(url, { headers: { Range: "bytes=-8" } });
+    expect(suffix.status).toBe(206);
+    expect(await suffix.arrayBuffer()).toEqual(await video.slice(-8).arrayBuffer());
+
+    const pastEnd = await app.request(url, { headers: { Range: `bytes=${video.size}-` } });
+    expect(pastEnd.status).toBe(416);
+    expect(pastEnd.headers.get("content-range")).toBe(`bytes */${video.size}`);
   });
 
   it("revalidates the navigation sprite so added icons do not remain missing after an update", async () => {

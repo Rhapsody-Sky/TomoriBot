@@ -583,8 +583,42 @@ body[data-theme="dark"] .topbar-logo {
   filter: invert(1);
 }
 
+[data-dashboard-entry="login"] {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-dashboard-entry="login"] [data-entry-backdrop] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+[data-dashboard-entry="login"] video {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: 76% center;
+}
+
+[data-dashboard-entry="login"] [data-entry-backdrop]::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: linear-gradient(
+    to right,
+    var(--paper),
+    color-mix(in oklch, var(--paper) 89%, transparent) 39%,
+    transparent 66%
+  );
+}
+
 [data-dashboard-entry="login"] [data-entry-layout] {
   inline-size: min(100%, calc(var(--boxed) / 2));
+  justify-self: start;
   justify-items: center;
   gap: var(--space-6);
   text-align: center;
@@ -615,6 +649,31 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
 
 [data-dashboard-entry="login"] .row {
   justify-content: center;
+}
+
+@media (max-width: 800px) {
+  .app-main[data-dashboard-entry="login"] {
+    align-content: end;
+    padding-block: var(--space-8);
+  }
+
+  [data-dashboard-entry="login"] [data-entry-layout] {
+    justify-self: center;
+  }
+
+  [data-dashboard-entry="login"] video {
+    block-size: 80%;
+    object-position: 87% center;
+  }
+
+  [data-dashboard-entry="login"] [data-entry-backdrop]::after {
+    background: linear-gradient(
+      to top,
+      var(--paper) 20%,
+      color-mix(in oklch, var(--paper) 90%, transparent) 39%,
+      transparent 73%
+    );
+  }
 }
 
 @media (max-width: 800px) {

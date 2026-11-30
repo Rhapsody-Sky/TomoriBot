@@ -743,6 +743,9 @@
       ui("entry_sign_in_hint") || "Sign in with Discord to manage your own Tomori data and the servers you administer.",
     );
     app.innerHTML = `<main class="app-main" data-dashboard-entry="login">
+      <div data-entry-backdrop aria-hidden="true">
+        <video data-entry-video muted playsinline loop preload="none" poster="/settings/assets/zaya-login-poster.webp"></video>
+      </div>
       <div class="stack" data-entry-layout>
         <img src="/settings/assets/tomori_companion_logo.svg" alt="" data-entry-logo>
         <header class="stack">
@@ -753,10 +756,49 @@
         <div class="row">
           <button class="button icon" type="button" data-entry-greeting data-fx="spark" aria-label="${greetingLabel}">${navigationIcon("message-circle")}</button>
           <a class="button primary" href="/settings/login">${signIn}</a>
+          <button class="button icon" type="button" data-entry-motion hidden></button>
         </div>
         ${renderPublicLinks()}
       </div>
     </main>`;
+    const video = app.querySelector("[data-entry-video]");
+    const motionButton = app.querySelector("[data-entry-motion]");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updateMotionButton = () => {
+      const label = video.paused
+        ? ui("entry_play_background") || "Play background video"
+        : ui("entry_pause_background") || "Pause background video";
+      motionButton.setAttribute("aria-label", label);
+      motionButton.innerHTML = navigationIcon(video.paused ? "play" : "pause");
+    };
+    const playVideo = () => video.play().catch(updateMotionButton);
+    const syncBackgroundMotion = () => {
+      if (reducedMotion.matches || document.body.dataset.motion !== "full") {
+        motionButton.hidden = true;
+        if (video.hasAttribute("src")) {
+          video.removeAttribute("src");
+          video.load();
+        }
+        return;
+      }
+      video.src = "/settings/assets/zaya-login.mp4";
+      updateMotionButton();
+      motionButton.hidden = false;
+      void playVideo();
+    };
+    video.addEventListener("play", updateMotionButton);
+    video.addEventListener("pause", updateMotionButton);
+    video.addEventListener("error", () => {
+      video.removeAttribute("src");
+      video.load();
+      motionButton.hidden = true;
+    });
+    motionButton.addEventListener("click", () => {
+      if (video.paused) void playVideo();
+      else video.pause();
+    });
+    reducedMotion.addEventListener("change", syncBackgroundMotion);
+    syncBackgroundMotion();
     window.TomoriControls?.enhance(app);
     window.TomoriFX?.enhance(app);
     app.querySelector("[data-entry-greeting]").addEventListener("click", () => {

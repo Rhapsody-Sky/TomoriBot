@@ -122,6 +122,8 @@ export default {
       interface_entry_sign_in_hint:
         "Sign in with Discord to manage your own Tomori data and the servers you administer.",
       interface_entry_another_greeting: "Another greeting from Tomori",
+      interface_entry_play_background: "Play background video",
+      interface_entry_pause_background: "Pause background video",
       interface_entry_no_shared_servers: "No shared servers",
       interface_entry_no_shared_servers_hint: "TomoriBot is not in one of your servers yet.",
       interface_entry_sign_out: "Sign out",
