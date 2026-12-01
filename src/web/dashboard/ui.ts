@@ -42,6 +42,7 @@ export function renderDashboardHtml(
         <span class="heart">✧</span><span class="heart teal">♡</span>
       </div>`
       }
+      ${content === undefined ? '<video data-dashboard-backdrop muted playsinline loop preload="none" hidden></video>' : ""}
     </div>
     ${
       standalone

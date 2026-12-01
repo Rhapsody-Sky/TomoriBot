@@ -37,8 +37,38 @@
   ];
   let loginMessage = loginMessages[Math.floor(Math.random() * loginMessages.length)];
 
-  const { palettes, designStorageKey, appearance, applyAppearance, remembered } = window.TomoriDesign;
+  const { palettes, backgrounds, designStorageKey, appearance, applyAppearance, remembered } = window.TomoriDesign;
+  const dashboardBackdrop = document.querySelector("[data-dashboard-backdrop]");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let rememberDesign = remembered;
+
+  function syncDashboardBackground() {
+    const background = app.querySelector("[data-dashboard-view]") && backgrounds[appearance.background];
+    const poster = background?.poster ?? null;
+    if (poster) {
+      if (dashboardBackdrop.getAttribute("poster") !== poster) dashboardBackdrop.poster = poster;
+    } else {
+      dashboardBackdrop.removeAttribute("poster");
+    }
+    dashboardBackdrop.hidden = !background;
+
+    const source = appearance.motion === "full" && !reducedMotion.matches ? (background?.video ?? null) : null;
+    if (dashboardBackdrop.getAttribute("src") === source) return;
+    if (source) {
+      dashboardBackdrop.src = source;
+      void dashboardBackdrop.play().catch(() => {});
+    } else {
+      dashboardBackdrop.removeAttribute("src");
+      dashboardBackdrop.load();
+    }
+  }
+
+  dashboardBackdrop.addEventListener("error", () => {
+    if (!dashboardBackdrop.hasAttribute("src")) return;
+    dashboardBackdrop.removeAttribute("src");
+    dashboardBackdrop.load();
+  });
+  reducedMotion.addEventListener("change", syncDashboardBackground);
 
   function setRememberDesign(remember) {
     try {
@@ -52,6 +82,7 @@
 
   const saveAppearance = () => {
     applyAppearance();
+    syncDashboardBackground();
     const persona = state.overview?.personas.find((entry) => entry.personaId === state.personaId);
     if (persona)
       document.querySelectorAll("[data-persona-banner], .chat-fab, .chat-dock").forEach((region) => {
@@ -84,8 +115,9 @@
       button.setAttribute("aria-checked", String(selected));
       button.tabIndex = selected ? 0 : -1;
     });
-    const motion = document.querySelector('[data-design-setting="motion"]');
-    if (motion) motion.value = appearance.motion;
+    document.querySelectorAll("select[data-design-setting]").forEach((select) => {
+      select.value = appearance[select.dataset.designSetting];
+    });
     const light = appearance.lighting[appearance.theme];
     for (const key of ["angle", "spread", "intensity"]) {
       const input = document.querySelector(`[data-light-setting="${key}"]`);
@@ -419,7 +451,6 @@
   const drafts = new Map();
   const formBaselines = new WeakMap();
   const panelSizes = new Map();
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   reducedMotion.addEventListener("change", stopReducedPanelMotion);
   const panelObserver = new MutationObserver((records) => {
     const changed = new Set();
@@ -732,6 +763,7 @@
         </section>
       </div>
     </main>`;
+    syncDashboardBackground();
     window.TomoriControls?.enhance(app);
     window.TomoriFX?.enhance(app);
   }
@@ -744,7 +776,7 @@
     );
     app.innerHTML = `<main class="app-main" data-dashboard-entry="login">
       <div data-entry-backdrop aria-hidden="true">
-        <video data-entry-video muted playsinline loop preload="none" poster="/settings/assets/zaya-login-poster.webp"></video>
+        <video data-entry-video muted playsinline loop preload="none" poster="${backgrounds.zaya.poster}"></video>
       </div>
       <div class="stack" data-entry-layout>
         <img src="/settings/assets/tomori_companion_logo.svg" alt="" data-entry-logo>
@@ -761,9 +793,9 @@
         ${renderPublicLinks()}
       </div>
     </main>`;
+    syncDashboardBackground();
     const video = app.querySelector("[data-entry-video]");
     const motionButton = app.querySelector("[data-entry-motion]");
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const updateMotionButton = () => {
       const label = video.paused
         ? ui("entry_play_background") || "Play background video"
@@ -781,7 +813,7 @@
         }
         return;
       }
-      video.src = "/settings/assets/zaya-login.mp4";
+      video.src = backgrounds.zaya.video;
       updateMotionButton();
       motionButton.hidden = false;
       void playVideo();
@@ -1085,6 +1117,7 @@
         </form>
       </dialog>`;
     renderView();
+    syncDashboardBackground();
     syncAppearanceControls();
     enhanceDashboard(app);
   }
@@ -1119,6 +1152,11 @@
         ["boxed", "design_layout_boxed"],
         ["full", "design_layout_full"],
       ])}
+      <label class="field">${fieldLabel(ui("design_background"))}<select data-design-setting="background">${Object.keys(
+        backgrounds,
+      )
+        .map((key) => `<option value="${key}">${escapeHtml(ui(`design_background_${key}`))}</option>`)
+        .join("")}</select></label>
       <label class="field">${fieldLabel(ui("design_motion"))}<select data-design-setting="motion">${["full", "subtle", "off"].map((value) => `<option value="${value}">${escapeHtml(ui(`design_motion_${value}`))}</option>`).join("")}</select></label>
       <label class="toggle">${fieldLabel(ui("design_remember"), ui("design_remember_hint"))}<input type="checkbox" role="switch" data-design-remember${rememberDesign ? " checked" : ""}></label></div>
       <div class="actions form-actions"><button class="button " type="button" data-design-reset>${escapeHtml(ui("design_reset"))}</button></div>
@@ -9745,6 +9783,7 @@
         palette: "tomori",
         surface: "glass",
         colorMode: "colorful",
+        background: "default",
         motion: "full",
         layout: "boxed",
         personaColors: true,

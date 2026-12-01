@@ -8,6 +8,13 @@
     { id: "locke", label: "Locke", color: "oklch(.43 .16 20)" },
     { id: "temari", label: "Temari", color: "oklch(.55 .17 250)" },
   ];
+  const backgrounds = {
+    default: null,
+    zaya: {
+      video: "/settings/assets/zaya-login.mp4",
+      poster: "/settings/assets/zaya-login-poster.webp",
+    },
+  };
   const designStorageKey = "tomoribot.dashboard.rememberedDesign";
   let storedDesign = null;
   try {
@@ -21,6 +28,10 @@
     theme: storedDesign?.theme === "light" ? "light" : "dark",
     surface: storedDesign?.surface === "solid" ? "solid" : "glass",
     colorMode: storedDesign?.colorMode === "reduced" ? "reduced" : "colorful",
+    background:
+      typeof storedDesign?.background === "string" && Object.hasOwn(backgrounds, storedDesign.background)
+        ? storedDesign.background
+        : "default",
     motion: ["subtle", "off"].includes(storedDesign?.motion) ? storedDesign.motion : "full",
     layout: storedDesign?.layout === "full" ? "full" : "boxed",
     personaColors: storedDesign?.personaColors !== false,
@@ -53,5 +64,12 @@
   };
 
   applyAppearance();
-  window.TomoriDesign = { palettes, designStorageKey, appearance, applyAppearance, remembered: rememberDesign };
+  window.TomoriDesign = {
+    palettes,
+    backgrounds,
+    designStorageKey,
+    appearance,
+    applyAppearance,
+    remembered: rememberDesign,
+  };
 })();

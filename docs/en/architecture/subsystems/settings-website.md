@@ -62,9 +62,10 @@ The login navigation and `/settings/pages/:pageId` require no sign-in. Sidebar-o
 links are returned only to signed-in users. The `/settings/api/site-admin/*` routes require
 a configured global administrator; mutations also require the session CSRF token.
 The editor assets are served locally and loaded only when opening administration.
-Design changes apply to the open page. The design menu stores them in the browser
-only when the user turns on **Remember design on this device**. Turning it off clears
-the saved design and leaves sign-in cookies untouched.
+Design changes, including the dashboard background, apply to the open page.
+The design menu stores them in the browser only when the user turns on
+**Remember design on this device**. Turning it off clears the saved design
+and leaves sign-in cookies untouched.
 
 Every shared server member can:
 

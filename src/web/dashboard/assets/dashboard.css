@@ -547,6 +547,28 @@ body[data-theme="dark"] .topbar-logo {
   }
 }
 
+.bg-field:has(> [data-dashboard-backdrop]:not([hidden])) > :not([data-dashboard-backdrop]) {
+  display: none;
+}
+
+.bg-field > [data-dashboard-backdrop] {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: 76% center;
+  opacity: 0.4;
+}
+
+body[data-theme="light"] .bg-field > [data-dashboard-backdrop] {
+  opacity: 0.29;
+}
+
+@media (max-width: 800px) {
+  .bg-field > [data-dashboard-backdrop] {
+    object-position: 85% center;
+  }
+}
+
 .app-main:is([data-dashboard-entry], [data-public-page]) {
   display: grid;
   block-size: auto;

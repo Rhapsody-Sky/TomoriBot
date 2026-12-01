@@ -258,6 +258,24 @@ describe("dashboard HTTP shell", () => {
     expect(pastEnd.headers.get("content-range")).toBe(`bytes */${video.size}`);
   });
 
+  it("uses the standard backdrop unless a supported background was saved", async () => {
+    const source = await (await app.request("/settings/assets/design.js")).text();
+    for (const [saved, expected] of [
+      [null, "default"],
+      [{ theme: "light" }, "default"],
+      [{ background: "unknown" }, "default"],
+      [{ background: "zaya" }, "zaya"],
+    ] as const) {
+      const browser: { TomoriDesign?: { appearance: { background: string } } } = {};
+      runInNewContext(source, {
+        window: browser,
+        localStorage: { getItem: () => (saved ? JSON.stringify(saved) : null) },
+        document: { body: { dataset: {}, style: { setProperty: () => {} } } },
+      });
+      expect(browser.TomoriDesign?.appearance.background).toBe(expected);
+    }
+  });
+
   it("revalidates the navigation sprite so added icons do not remain missing after an update", async () => {
     for (const suffix of ["", "?v=2"]) {
       const response = await app.request(`/settings/assets/navigation-icons.svg${suffix}`);

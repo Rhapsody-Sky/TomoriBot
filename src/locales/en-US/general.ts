@@ -71,7 +71,7 @@ export default {
       site_data_protection: "Data protection",
       site_cookies: "Cookie notice",
       site_cookie_notice_content:
-        "<h2>Sign-in cookies</h2><p>TomoriBot sets these cookies on the dashboard domain when you sign in. They are needed to verify your login and keep you signed in.</p><ul><li><strong>{oauthCookie}</strong> checks that the return from Discord matches the login you started. It lasts up to {oauthMinutes} minutes and is cleared when you return from Discord.</li><li><strong>{sessionCookie}</strong> holds a signed session ID after you sign in. It lasts up to {sessionHours} hours and is cleared when you log out.</li></ul><p>You can read public pages without cookies. Blocking these cookies prevents you from signing in or staying signed in.</p><h2>Remembering your design</h2><p>If you turn on <strong>Remember design on this device</strong> under <strong>Your design</strong>, your theme, palette, surface, color mode, lighting and motion settings are stored in this browser, without an automatic expiry. Turn the switch off to remove the saved design, or clear this site's data in your browser. Leaving it off does not affect sign-in.</p><h2>Discord</h2><p>When you sign in, you go to Discord. Discord manages its own cookies there. See <a href=\"https://discord.com/terms/cookie-policy\">Discord's Cookie Policy</a>.</p>",
+        "<h2>Sign-in cookies</h2><p>TomoriBot sets these cookies on the dashboard domain when you sign in. They are needed to verify your login and keep you signed in.</p><ul><li><strong>{oauthCookie}</strong> checks that the return from Discord matches the login you started. It lasts up to {oauthMinutes} minutes and is cleared when you return from Discord.</li><li><strong>{sessionCookie}</strong> holds a signed session ID after you sign in. It lasts up to {sessionHours} hours and is cleared when you log out.</li></ul><p>You can read public pages without cookies. Blocking these cookies prevents you from signing in or staying signed in.</p><h2>Remembering your design</h2><p>If you turn on <strong>Remember design on this device</strong> under <strong>Your design</strong>, your theme, palette, surface, color mode, background, lighting and motion settings are stored in this browser, without an automatic expiry. Turn the switch off to remove the saved design, or clear this site's data in your browser. Leaving it off does not affect sign-in.</p><h2>Discord</h2><p>When you sign in, you go to Discord. Discord manages its own cookies there. See <a href=\"https://discord.com/terms/cookie-policy\">Discord's Cookie Policy</a>.</p>",
       site_visible: "Visible to everyone",
       site_visible_hint:
         "Show this page below the login and in the sidebar. Hiding it also disables its public address.",
@@ -1186,6 +1186,9 @@ export default {
       interface_design_angle_hint: "0° top · 90° right · 180° bottom · 270° left",
       interface_design_spread: "Light spread",
       interface_design_intensity: "Light intensity",
+      interface_design_background: "Background",
+      interface_design_background_default: "Default",
+      interface_design_background_zaya: "Zaya",
       interface_design_motion: "Motion",
       interface_design_motion_full: "Full character",
       interface_design_motion_subtle: "Subtle background",
