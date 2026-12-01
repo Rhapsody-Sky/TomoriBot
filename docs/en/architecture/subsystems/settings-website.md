@@ -195,6 +195,9 @@ its search filters. Each quota type saves independently.
 remember them on that device. Stored settings apply before the dashboard paints.
 Persona colors affect the persona banner and test chat.
 
+The character prompt under `Character` > `Identity` provides instructions for chat.
+`Appearance` > `Images` shows appearance attributes alongside the image generation tags and
+character reference. Edit the underlying attributes in `Identity`.
 Persona attributes and sample dialogues open in place. Sprite tiles open an
 editor dialog. Click the image preview or drop a file on it to stage a new image
 until Save. A hold button deletes the sprite. A failed write keeps the editor

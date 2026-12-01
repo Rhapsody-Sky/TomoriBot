@@ -1073,7 +1073,7 @@
             <label class="field">${fieldLabel("Name", "The display name and first trigger word.")}<input name="nickname" maxlength="100" required></label>
             <label class="field">${fieldLabel("Trigger words", "Additional comma-separated names or phrases.")}<input name="triggerWords" placeholder="nickname, alias"></label>
             <label class="field span-all">${fieldLabel("Description", "A concise identity attribute used in conversation context.")}<textarea name="description" rows="3" required></textarea></label>
-            <label class="field span-all">${fieldLabel("Visual character prompt", "Optional visual description used when generating images of this persona.")}<textarea name="personaPrompt" rows="5"></textarea></label>
+            <label class="field span-all">${fieldLabel(ui("persona_character_prompt"), ui("persona_character_prompt_hint"))}<textarea name="personaPrompt" rows="5"></textarea></label>
             <label class="field">${fieldLabel("Sample user message", "Optional first half of an example exchange.")}<textarea name="sampleInput" rows="3"></textarea></label>
             <label class="field">${fieldLabel("Sample persona reply", "Required when a sample user message is provided.")}<textarea name="sampleOutput" rows="3"></textarea></label>
           </div>
@@ -4798,6 +4798,11 @@
         </section>
 
       </div><div class="col">
+        <form class="card" data-fx="track" data-persona-id="${persona.personaId}" data-persona-section="prompt">
+          ${personaCardHead(ui("persona_character_prompt"), ui("persona_character_prompt_hint"))}
+          <label class="field"><span class="field-label sr-only">${escapeHtml(ui("persona_character_prompt"))}</span><textarea name="personaPrompt" rows="5">${escapeHtml(persona.personaPrompt || "")}</textarea></label>
+          ${cardSaveActions(ui("persona_save"))}
+        </form>
         ${renderPersonaNamingHabits(persona)}
         ${state.overview.personaGuildSettings ? personaSettingsPanel("persona_preset_title", "persona_preset_hint", "data-persona-preset-panel") : ""}
         ${
@@ -4966,6 +4971,11 @@
   function renderPersonaAppearance(persona) {
     const saveActions = cardSaveActions(ui("persona_save"));
     const tags = persona.physicalAppearanceTags || [];
+    const appearanceLabel =
+      /^(?:\{bot\}'s Appearance|Apariencia de \{bot\}|Ngoại hình của \{bot\}|[^:：\r\n]+の外見)[ \t]*[:：]\s*([\s\S]*)$/u;
+    const descriptions = (persona.attributes || [])
+      .map(({ text }) => text.match(appearanceLabel)?.[1]?.trim())
+      .filter(Boolean);
     return `<div class="split">
       <section class="card" data-persona-id="${persona.personaId}" data-persona-reference="${persona.personaId}">${renderPersonaReference(persona)}</section>
       <div class="col">
@@ -4974,11 +4984,14 @@
           ${renderPersonaChipEditor("physicalAppearanceTags", tags, "persona_appearance_add")}
           ${saveActions}
         </form>
-        <form class="card" data-fx="track" data-persona-id="${persona.personaId}" data-persona-section="prompt">
-          ${personaCardHead(ui("persona_visual_prompt"), ui("persona_visual_prompt_hint"))}
-          <label class="field"><span class="field-label sr-only">${escapeHtml(ui("persona_visual_description"))}</span><textarea name="personaPrompt" rows="5">${escapeHtml(persona.personaPrompt || "")}</textarea></label>
-          ${saveActions}
-        </form>
+        ${
+          descriptions.length
+            ? `<section class="card">
+          ${personaCardHead(ui("persona_visual_description"))}
+          ${descriptions.map((description) => `<p dir="auto">${escapeHtml(description.replaceAll("{bot}", () => persona.nickname))}</p>`).join("")}
+        </section>`
+            : ""
+        }
       </div>
     </div>`;
   }

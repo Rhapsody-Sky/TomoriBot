@@ -289,8 +289,6 @@ describe("dashboard HTTP shell", () => {
     const response = await app.request("/settings/assets/app.js");
     const source = await response.text();
 
-    expect(source).toContain('ui("persona_visual_prompt")');
-    expect(source).toContain('ui("persona_visual_prompt_hint")');
     expect(source).toContain("data-auto-grow");
     expect(source).toContain("resizeAutoGrowTextarea");
     expect(source).not.toContain("Core identity, behavior, speaking style, and boundaries");
@@ -355,6 +353,64 @@ describe("dashboard HTTP shell", () => {
         message: "Sign in required.",
       },
     });
+  });
+
+  it("renders persona prompts in Identity and only appearance attributes in Images", async () => {
+    const source = await Bun.file("src/web/dashboard/assets/app.js").text();
+    const ast = ts.createSourceFile("app.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const declarations: string[] = [];
+    const walk = (node: ts.Node) => {
+      if (
+        ts.isFunctionDeclaration(node) &&
+        ["renderPersonaIdentity", "renderPersonaAppearance"].includes(node.name?.text ?? "")
+      ) {
+        declarations.push(node.getText(ast));
+      }
+      ts.forEachChild(node, walk);
+    };
+    walk(ast);
+    const { renderPersonaIdentity, renderPersonaAppearance } = runInNewContext(
+      `${declarations.join("\n")}\n({ renderPersonaIdentity, renderPersonaAppearance })`,
+      {
+        state: { overview: {} },
+        ui: (key: string) => key,
+        escapeHtml: (value: string) => value,
+        personaCardHead: (title: string) => `<h3>${title}</h3>`,
+        fieldLabel: () => "",
+        cardSaveActions: () => "",
+        navigationIcon: () => "",
+        personaEntryDrafts: new Map(),
+        personaEntryKey: () => "",
+        renderPersonaEntry: (_persona: unknown, _kind: string, _index: number, attribute: { text: string }) =>
+          `<p>${attribute.text}</p>`,
+        renderPersonaNamingHabits: () => "",
+        renderPersonaReference: () => "",
+        renderPersonaChipEditor: () => "",
+      },
+    ) as { renderPersonaIdentity: (persona: unknown) => string; renderPersonaAppearance: (persona: unknown) => string };
+    const persona = { personaId: 7, nickname: "Juno", personaPrompt: "Speak in short sentences." };
+    const introduction = "{bot}'s Description: An apprentice cartographer.";
+    const description = "Silver hair and a green coat.";
+    for (const label of [
+      "{bot}'s Appearance:",
+      "Apariencia de {bot}:",
+      "Ngoại hình của {bot}:",
+      "{bot}の外見:",
+      "ネリネの外見：",
+    ]) {
+      const withAttributes = { ...persona, attributes: [{ text: introduction }, { text: `${label} ${description}` }] };
+      const identity = renderPersonaIdentity(withAttributes);
+      const images = renderPersonaAppearance(withAttributes);
+      expect(identity).toContain(`name="personaPrompt" rows="5">${persona.personaPrompt}</textarea>`);
+      expect(identity).toContain(introduction);
+      expect(identity.indexOf(introduction)).toBeLessThan(identity.indexOf(description));
+      expect(images).toContain(`<p dir="auto">${description}</p>`);
+      expect(images).not.toContain(persona.personaPrompt);
+      expect(images).not.toContain(introduction);
+    }
+    const images = renderPersonaAppearance({ ...persona, attributes: [{ text: introduction }] });
+    expect(images).not.toContain("persona_visual_description");
+    expect(images).not.toContain(persona.personaPrompt);
   });
 
   it("fills daily gaps and groups long periods without losing tokens or the highest-usage day", async () => {

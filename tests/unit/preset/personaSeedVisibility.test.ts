@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import { seedPersonasFromCatalog } from "@/db/seed/catalog/personaSeed";
 import { personaSections } from "@/db/seed/catalog/personas";
 import { PRESET_NATURAL_NUDGE_DEFAULTS } from "@/db/seed/catalog/personas/naturalNudges";
+import { str, textArray } from "@/db/seed/catalog/sql";
 import type { CatalogSection, PersonaInput } from "@/db/seed/catalog/types";
 
 describe("catalog attribute visibility", () => {
@@ -81,6 +82,27 @@ describe("catalog attribute visibility", () => {
     preset.attributePublicFlags = [false, false];
     await seedPersonasFromCatalog(client);
     expect(fixtureRow()).toContain("ARRAY[false, false]::BOOLEAN[]");
+  });
+
+  it("seeds Zaya's private introduction first and her public appearance second in each locale", async () => {
+    await seedPersonasFromCatalog(client);
+    const seed = statements.find((statement) => statement.startsWith("INSERT INTO persona_presets"));
+    for (const [language, introLabel, appearanceLabel] of [
+      ["en-US", "{bot}'s Description: ", "{bot}'s Appearance: "],
+      ["ja", "{bot}の説明: ", "{bot}の外見: "],
+    ] as const) {
+      const zaya = personaSections
+        .flatMap(({ rows }) => rows)
+        .find((row) => row.lineageId === 1337 && row.language === language);
+      if (!zaya) throw new Error(`Missing Zaya preset for ${language}`);
+      const [intro, appearance] = zaya.attributes;
+      expect(intro).toBe(`${introLabel}${zaya.desc}`);
+      expect(appearance).toStartWith(appearanceLabel);
+      expect(appearance.slice(appearanceLabel.length)).not.toBe(zaya.desc);
+      expect(seed).toContain(
+        `(${str(zaya.name)}, ${str(zaya.desc)}, ${textArray(zaya.attributes)}, ARRAY[false, true,`,
+      );
+    }
   });
 
   it("rejects misaligned visibility before issuing any database writes", async () => {
