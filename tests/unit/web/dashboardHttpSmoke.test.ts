@@ -2858,6 +2858,147 @@ describe("dashboard memory and naming authorization", () => {
     expect(importCard).not.toHaveBeenCalled();
   });
 
+  it("replaces a selected persona in place only after an administrator reviews the source and lorebook", async () => {
+    const { app, headers } = setup(true);
+    const guildId = "123456789012345678";
+    const path = `/settings/api/guilds/${guildId}/personas/9/replacement`;
+    let permission: bigint = PermissionFlagsBits.ManageGuild;
+    spyOn(fakeClient.guilds.cache, "get").mockReturnValue({
+      members: { fetch: async () => ({ permissions: new PermissionsBitField(permission) }) },
+    } as unknown as Guild);
+    const snapshot = await new TomoriDashboardCore().loadGuildSnapshot(guildId);
+    if (!snapshot) throw new Error("Expected guild fixture");
+    const target = snapshot.rawPersonas[0];
+    Object.assign(target, { is_alter: true });
+    const lineage = Number(target.persona_lineage_id);
+    snapshot.rawPersonas.push(
+      createPersona({
+        server_id: 42,
+        persona_id: 10,
+        persona_lineage_id: lineage,
+        persona_nickname: "Juno",
+      }),
+    );
+    const preset = {
+      persona_preset_id: 13,
+      persona_preset_name: "Bau",
+      persona_preset_desc: "Catalog description",
+      preset_lineage_id: 88,
+      preset_language: "en-US",
+      preset_attribute_list: [],
+      preset_attribute_public_flags: [],
+      preset_sample_dialogues_in: [],
+      preset_sample_dialogues_out: [],
+      preset_trigger_words: [],
+      preset_naming_config: EMPTY_PERSONA_NAMING_CONFIG,
+      is_nsfw: false,
+      natural_nudge_interests: [],
+      natural_nudge_talkativeness: 2,
+      natural_nudge_idle_nudges: [],
+    } satisfies TomoriPresetRow;
+    spyOn(configRepository, "loadPresetRowsByLocale").mockResolvedValue([preset]);
+    spyOn(presetRepository, "findMatchingOfficialPresetForImport").mockResolvedValue(null);
+    spyOn(personaSpriteRepository, "listForPersona").mockResolvedValue([]);
+    const apply = spyOn(personaRepository, "applyPresetPointerToPersona").mockResolvedValue(target);
+    const writeCard = spyOn(personaRepository, "replaceCharacterFromCard").mockResolvedValue({
+      personaId: 9,
+      personaLineageId: lineage,
+      wasMain: false,
+      previousAvatarUrl: null,
+    });
+    const entryData = {
+      title: "Place",
+      content: "Old details",
+      keys: ["place"],
+      secondary_keys: [],
+      selective_logic: 0,
+      scan_depth: 5,
+      trigger_chance: 100,
+      insertion_order: 100,
+      placement: 0,
+      constant: false,
+      enabled: true,
+      channel_disc_ids: [],
+    };
+    const old = lorebookEntryRowSchema.parse({ ...entryData, entry_id: 5, server_id: 42, persona_lineage_id: lineage });
+    const book = spyOn(lorebookRepository, "listScope").mockResolvedValue({ status: "fresh", entries: [old] });
+    const incoming = { ...entryData, content: "New details" };
+    const card = presetExportSchema.parse({
+      type: "preset",
+      version: PRESET_EXPORT_VERSION,
+      exported_at: new Date(0).toISOString(),
+      data: {
+        tomori_nickname: "Bau",
+        persona_lineage_id: 88,
+        attribute_list: [],
+        sample_dialogues_in: [],
+        sample_dialogues_out: [],
+        trigger_words: [],
+        lorebook_entries: [incoming],
+      },
+    });
+    const request = (
+      method: "POST" | "PUT",
+      selection: Record<string, string | File>,
+      revision?: string,
+      csrf = headers["X-CSRF-Token"],
+    ) => {
+      const body = new FormData();
+      for (const [key, value] of Object.entries(selection)) body.set(key, value);
+      if (revision) body.set("revision", revision);
+      return app.request(path, { method, headers: { Cookie: headers.Cookie, "X-CSRF-Token": csrf }, body });
+    };
+    const presetSelection = { source: "preset", presetId: "13" };
+    expect((await request("POST", presetSelection)).status).toBe(403);
+    permission = PermissionFlagsBits.Administrator;
+    expect((await request("PUT", presetSelection)).status).toBe(409);
+    expect((await request("POST", { ...presetSelection, lorebookMode: "import" })).status).toBe(422);
+    const presetPlan = await (await request("POST", presetSelection)).json();
+    expect(presetPlan).toMatchObject({ currentLineageId: lineage, incomingLoreCount: null });
+    expect(apply).not.toHaveBeenCalled();
+    expect(book).not.toHaveBeenCalled();
+    expect((await request("PUT", presetSelection, presetPlan.revision, "invalid")).status).toBe(403);
+    permission = PermissionFlagsBits.ManageGuild;
+    expect((await request("PUT", presetSelection, presetPlan.revision)).status).toBe(403);
+    permission = PermissionFlagsBits.Administrator;
+    expect((await request("PUT", presetSelection, presetPlan.revision)).status).toBe(200);
+    expect(apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personaId: 9,
+        personaLineageId: lineage,
+        expectedServerId: 42,
+        expectedLineageId: lineage,
+        lorebookEntries: undefined,
+        replaceCharacterConfig: true,
+      }),
+    );
+
+    const file = new File([JSON.stringify(card)], "persona.json", { type: "application/json" });
+    const cardSelection = { source: "card", file, lorebookMode: "import" };
+    const cardPlan = await (await request("POST", cardSelection)).json();
+    expect(cardPlan).toMatchObject({
+      currentLineageId: lineage,
+      existingLoreCount: 1,
+      incomingLoreCount: 1,
+      sharedPersonas: ["Juno"],
+    });
+    const edited = { ...old, content: "Edited since review" };
+    book.mockResolvedValue({ status: "fresh", entries: [edited] });
+    expect((await request("PUT", cardSelection, cardPlan.revision)).status).toBe(409);
+    expect(writeCard).not.toHaveBeenCalled();
+    const freshPlan = await (await request("POST", cardSelection)).json();
+    expect((await request("PUT", cardSelection, freshPlan.revision)).status).toBe(200);
+    expect(writeCard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personaId: 9,
+        serverId: 42,
+        expectedLineageId: lineage,
+        expectedLorebookEntries: [edited],
+        lorebookEntries: [expect.objectContaining({ title: incoming.title, content: incoming.content })],
+      }),
+    );
+  });
+
   it("requires a fresh review before a card can replace a shared lineage lorebook", async () => {
     const { app, headers } = setup(true);
     const guildId = "123456789012345678";

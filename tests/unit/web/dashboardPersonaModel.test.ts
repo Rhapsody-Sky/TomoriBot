@@ -15,6 +15,64 @@ async function dashboardFunction(name: string): Promise<string> {
   return result;
 }
 
+describe("dashboard persona actions", () => {
+  it("confirms banner deletion and protects the main persona while retaining hold-to-delete", async () => {
+    const source = await Promise.all(["handleDashboardAction", "removePersona"].map(dashboardFunction));
+    const requests: string[] = [];
+    const confirmations: string[] = [];
+    const state = {
+      guildId: "42",
+      personaId: 7,
+      personaTestChats: {},
+      overview: {
+        canManage: true,
+        personas: [
+          { personaId: 3, nickname: "Mirri", isAlter: false },
+          { personaId: 7, nickname: "Juno", isAlter: true },
+        ],
+      },
+    };
+    let confirmed = false;
+    const action = runInNewContext(`${source.join("\n")}\nhandleDashboardAction`, {
+      state,
+      document: { querySelector: () => null },
+      savingForms: 0,
+      ui: (key: string) => (key === "persona_delete_title" ? "{name}" : key),
+      confirmAction: async (title: string) => {
+        confirmations.push(title);
+        return confirmed;
+      },
+      api: async (path: string, request: { method: string }) => requests.push(`${request.method} ${path}`),
+      refreshPersonas: async () => {},
+    }) as (event: object) => Promise<void>;
+    const dispatch = (type: string, personaId: number, hold = false) => {
+      const button = {
+        hasAttribute: (name: string) => name === "data-hold" && hold,
+        closest: (selector: string) => (selector === "[data-persona-id]" ? { dataset: { personaId } } : null),
+      };
+      return action({
+        type,
+        target: {
+          matches: (selector: string) => selector.includes("[data-persona-delete]"),
+          closest: (selector: string) => (selector === "[data-persona-delete]" ? button : null),
+        },
+      });
+    };
+    await dispatch("click", 3);
+    await dispatch("click", 7, true);
+    expect(confirmations).toEqual([]);
+    await dispatch("click", 7);
+    expect(confirmations).toEqual(["Juno"]);
+    expect(requests).toEqual([]);
+    confirmed = true;
+    await dispatch("click", 7);
+    expect(requests).toEqual(["DELETE /guilds/42/personas/7"]);
+    await dispatch("holdcomplete", 7, true);
+    expect(confirmations).toEqual(["Juno", "Juno"]);
+    expect(requests).toEqual(["DELETE /guilds/42/personas/7", "DELETE /guilds/42/personas/7"]);
+  });
+});
+
 describe("dashboard persona text model", () => {
   it("does not label the test chat with the server primary model", async () => {
     const source = await dashboardFunction("renderPersonaTestChat");

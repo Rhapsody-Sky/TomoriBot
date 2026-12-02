@@ -141,6 +141,10 @@ defaults to preserving the existing book, including when the new card carries lo
 requires a character card with `lorebook_entries`; a missing field is rejected and an empty array
 clears the book. The clear choice removes the target lineage's book without requiring a card.
 
+In the dashboard, select a persona and open `Replace persona` from the banner's actions menu.
+The dashboard uses the same Administrator permission and applies the replacement to the selected
+persona ID and memory lineage. Its review shows the lorebook action before confirmation.
+
 PNG and JSON cards replace the prompt, attributes, examples, triggers, naming, voice description,
 Natural Nudges, image-generation metadata, and text-generation metadata. Missing optional card fields
 use the import defaults. Local voice assignments are cleared and generated voice bindings are retired;

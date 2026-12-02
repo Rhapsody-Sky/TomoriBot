@@ -510,7 +510,11 @@ export function createDashboardApp(client: Client) {
     return { guild, serverId: result.snapshot.serverId };
   };
 
-  const requirePersonaManager = async (context: Context, allowDirectMessages: boolean) => {
+  const requirePersonaManager = async (
+    context: Context,
+    allowDirectMessages: boolean,
+    permission: bigint = PermissionFlagsBits.ManageGuild,
+  ) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
     if (context.req.method !== "GET") {
@@ -520,12 +524,12 @@ export function createDashboardApp(client: Client) {
     if (result.guild.isDirectMessage && allowDirectMessages) return result;
     const guild = result.guild.isDirectMessage ? undefined : client.guilds.cache.get(result.guild.id);
     const member = guild && (await fetchDashboardGuildMember(guild, result.actor.discordId));
-    if (!member?.permissions.has(PermissionFlagsBits.ManageGuild)) {
-      throw new DashboardServiceError(
-        "persona_manager_required",
-        403,
-        localizer("en-US", "general.dashboard.persona_manager_required"),
-      );
+    if (!member?.permissions.has(permission)) {
+      const code =
+        permission === PermissionFlagsBits.Administrator
+          ? "persona_replace_admin_required"
+          : "persona_manager_required";
+      throw new DashboardServiceError(code, 403, localizer("en-US", `general.dashboard.${code}`));
     }
     return result;
   };
@@ -982,6 +986,7 @@ export function createDashboardApp(client: Client) {
       guild: result.guild,
       setupComplete: true,
       canManage: result.actor.canManage,
+      canReplacePersona: result.actor.canManage && Boolean(member?.permissions.has(PermissionFlagsBits.Administrator)),
       interfaceCopy: Object.fromEntries(
         [
           "direct_messages_owner",
@@ -1373,6 +1378,7 @@ export function createDashboardApp(client: Client) {
           "persona_save",
           "persona_edit",
           "persona_delete_entry",
+          "persona_delete_action",
           "persona_choose",
           "persona_search",
           "persona_delete_attribute_detail",
@@ -1456,6 +1462,18 @@ export function createDashboardApp(client: Client) {
           "persona_main_card_media",
           "persona_main_changed",
           "persona_main_sync_warning",
+          "persona_replace_action",
+          "persona_replace_lorebook",
+          "persona_replace_lore_preserve",
+          "persona_replace_lore_import",
+          "persona_replace_lore_clear",
+          "persona_replace_summary",
+          "persona_replace_keeps_lineage",
+          "persona_replace_lore_preserved",
+          "persona_replace_lore_imported",
+          "persona_replace_lore_cleared",
+          "persona_replaced",
+          "persona_replace_sync_warning",
           "sprite_empty",
           "sprite_retry",
           "sprite_loading",
@@ -3635,6 +3653,34 @@ export function createDashboardApp(client: Client) {
         await personas.replaceMainPersona(
           result.guild.id,
           Boolean(result.guild.isDirectMessage),
+          result.actor.discordId,
+          locale,
+          selection,
+          revision,
+        ),
+      );
+    },
+  );
+
+  app.on(
+    ["POST", "PUT"],
+    `${BASE_PATH}/api/guilds/:guildId/personas/:personaId/replacement`,
+    bodyLimit({ maxSize: PERSONA_IMPORT_MAX_BYTES + 65536 }),
+    async (context) => {
+      const result = await requirePersonaManager(context, false, PermissionFlagsBits.Administrator);
+      if (result instanceof Response) return result;
+      const personaId = parsePositiveInt(context.req.param("personaId"));
+      if (!personaId) throw new DashboardServiceError("invalid_persona", 422, "Invalid persona.");
+      const { revision, ...selection } = await context.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+      const locale = result.actor.user.language_pref;
+      context.header("Cache-Control", "private, no-store");
+      if (context.req.method === "POST") {
+        return context.json(await personas.previewCharacterReplacement(result.snapshot, personaId, locale, selection));
+      }
+      return context.json(
+        await personas.replaceCharacter(
+          result.guild.id,
+          personaId,
           result.actor.discordId,
           locale,
           selection,

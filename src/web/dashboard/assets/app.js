@@ -4808,7 +4808,7 @@
         ${
           persona.isAlter
             ? `<section class="card" data-persona-id="${persona.personaId}">
-                ${personaCardHead(ui("persona_delete_alter"), ui("persona_delete_alter_hint"), `<div class="actions"><button class="button danger hold-button" type="button" data-hold data-persona-delete="${persona.personaId}" data-confirm-title="${escapeHtml(ui("persona_delete_title").replace("{name}", () => persona.nickname))}" data-confirm-description="${escapeHtml(ui("persona_delete_description"))}" aria-label="${escapeHtml(ui("persona_delete_title").replace("{name}", () => persona.nickname))}"><span>${escapeHtml(ui("control_hold_delete"))}</span></button></div>`)}
+                ${personaCardHead(ui("persona_delete_alter"), ui("persona_delete_alter_hint"), `<div class="actions"><button class="button danger hold-button" type="button" data-hold data-persona-delete data-confirm-title="${escapeHtml(ui("persona_delete_title").replace("{name}", () => persona.nickname))}" data-confirm-description="${escapeHtml(ui("persona_delete_description"))}" aria-label="${escapeHtml(ui("persona_delete_title").replace("{name}", () => persona.nickname))}"><span>${escapeHtml(ui("control_hold_delete"))}</span></button></div>`)}
               </section>`
             : ""
         }
@@ -5258,7 +5258,10 @@
           <div id="persona-actions-menu" class="action-menu" popover aria-label="${escapeHtml(ui("persona_actions"))}">
             <button class="button" type="button" data-persona-export-format="png">${navigationIcon("download")}${escapeHtml(ui("persona_export_png"))}</button>
             <button class="button" type="button" data-persona-export-format="json">${navigationIcon("download")}${escapeHtml(ui("persona_export_json"))}</button>
-            <hr data-persona-main-only><button class="button" type="button" data-persona-main-change data-persona-main-only aria-haspopup="dialog">${escapeHtml(ui("persona_main_change"))}</button>
+            <hr>
+            <button class="button" type="button" data-persona-main-change data-persona-main-only aria-haspopup="dialog">${escapeHtml(ui("persona_main_change"))}</button>
+            ${state.overview.canReplacePersona ? `<button class="button" type="button" data-persona-replace aria-haspopup="dialog">${escapeHtml(ui("persona_replace_action"))}</button>` : ""}
+            <button class="button danger" type="button" data-persona-delete data-persona-alter-only aria-haspopup="dialog" hidden>${escapeHtml(ui("persona_delete_action"))}</button>
           </div>
         </div>`
             : ""
@@ -5300,6 +5303,9 @@
       );
       banner.querySelectorAll("[data-persona-main-only]").forEach((action) => {
         action.hidden = persona.isAlter;
+      });
+      banner.querySelectorAll("[data-persona-alter-only]").forEach((action) => {
+        action.hidden = !persona.isAlter;
       });
       const description = banner.querySelector("[data-persona-description]");
       description.textContent = persona.attributes?.find((attribute) => attribute.isPublic)?.text || "";
@@ -5373,7 +5379,7 @@
     const canAdd = state.overview.canManage && !state.overview.guild.isDirectMessage;
     const persona = personas.find((entry) => entry.personaId === state.personaId) || personas[0];
     const sections = personaSections();
-    const mountKey = JSON.stringify([canAdd, sections]);
+    const mountKey = JSON.stringify([canAdd, state.overview.canReplacePersona, sections]);
     const banner = workspace.querySelector("[data-persona-banner]");
     if (!persona || !banner || workspace.dataset.personaMount !== mountKey) {
       mountPersonaPage(workspace, personas, persona, sections, canAdd);
@@ -8539,6 +8545,25 @@
       <p class="hint">${escapeHtml(ui(source === "preset" ? "persona_main_preset_media" : "persona_main_card_media"))}</p>`;
   }
 
+  function renderCharacterReplacementReview(review, source) {
+    const format = (key, values) =>
+      escapeHtml(ui(key).replace(/\{(\w+)\}/g, (token, field) => String(values[field] ?? token)));
+    const loreKey =
+      review.incomingLoreCount === null
+        ? "persona_replace_lore_preserved"
+        : review.incomingLoreCount === 0
+          ? "persona_replace_lore_cleared"
+          : "persona_replace_lore_imported";
+    return `
+      <strong>${format("persona_replace_summary", { current: review.currentName, replacement: review.nextName })}</strong>
+      <p>${format("persona_replace_keeps_lineage", { lineage: review.currentLineageId })}</p>
+      <div class="heading"><h3>${escapeHtml(ui("persona_replace_lorebook"))}</h3>
+        <p>${format(loreKey, { existing: review.existingLoreCount, incoming: review.incomingLoreCount })}</p>
+        ${review.sharedPersonas.length ? `<p class="notice warning">${format("persona_main_shared", { names: review.sharedPersonas.join(", ") })}</p>` : ""}
+      </div>
+      <p class="hint">${escapeHtml(ui(source === "preset" ? "persona_main_preset_media" : "persona_main_card_media"))}</p>`;
+  }
+
   function setPersonaImportSource(preset) {
     const dialog = document.querySelector("#persona-import-dialog");
     dialog.querySelector("#persona-import-form").hidden = preset;
@@ -8578,18 +8603,23 @@
     }
   }
 
-  async function openMainPersonaChange(button) {
+  async function openPersonaReplacement(button) {
     const guildId = state.guildId;
-    const path = `/guilds/${guildId}/personas/main/replacement`;
+    const inPlace = button.hasAttribute("data-persona-replace");
+    const persona = state.overview.personas.find((entry) => entry.personaId === state.personaId);
+    if (inPlace && (!state.overview.canReplacePersona || !persona)) return;
+    const root = `/guilds/${guildId}/personas`;
+    const path = `${root}/${inPlace ? persona.personaId : "main"}/replacement`;
     const { dialog, form, fields, save } = openDashboardEditor(
       button,
-      "persona_main_change",
-      true,
+      inPlace ? "persona_replace_action" : "persona_main_change",
+      !inPlace,
       "persona_main_label",
     );
+    if (inPlace) form.querySelector("[data-editor-context]").textContent = persona.nickname;
     try {
-      const { presets } = await api(path);
-      if (!dialog.open) return;
+      const { presets } = await api(inPlace ? `${root}/presets` : path);
+      if (!dialog.open || state.guildId !== guildId) return;
       fields.innerHTML = `
         <div class="stack" data-main-selection>
         <label class="field">${fieldLabel(ui("persona_main_source"))}<select name="source">
@@ -8603,13 +8633,26 @@
         </select></label>
         <div class="stack" data-main-card>
           <label class="field">${fieldLabel(ui("persona_main_file"))}<input type="file" name="file" accept=".png,.json,image/png,application/json" required></label>
-          <label class="field">${fieldLabel(ui("persona_main_identity"))}<select name="identityMode">
+          ${
+            inPlace
+              ? ""
+              : `<label class="field">${fieldLabel(ui("persona_main_identity"))}<select name="identityMode">
             <option value="fork">${escapeHtml(ui("persona_main_identity_fork"))}</option>
             <option value="preserve">${escapeHtml(ui("persona_main_identity_preserve"))}</option>
-          </select></label>
+          </select></label>`
+          }
         </div>
+        ${
+          inPlace
+            ? `<label class="field">${fieldLabel(ui("persona_replace_lorebook"))}<select name="lorebookMode">
+          <option value="preserve">${escapeHtml(ui("persona_replace_lore_preserve"))}</option>
+          <option value="import">${escapeHtml(ui("persona_replace_lore_import"))}</option>
+          <option value="clear">${escapeHtml(ui("persona_replace_lore_clear"))}</option>
+        </select></label>`
+            : ""
+        }
         </div>
-        <section class="subsection" data-main-review tabindex="-1" hidden></section>`;
+        <section class="stack" data-main-review tabindex="-1" hidden></section>`;
       const selectionPanel = fields.querySelector("[data-main-selection]");
       const reviewPanel = fields.querySelector("[data-main-review]");
       const presetField = fields.querySelector("[data-main-preset]");
@@ -8641,13 +8684,19 @@
         cardFields.hidden = isPreset;
         form.elements.presetId.disabled = !isPreset;
         form.elements.file.disabled = isPreset;
-        form.elements.identityMode.disabled = isPreset;
+        if (inPlace) {
+          const mode = form.elements.lorebookMode;
+          mode.querySelector('[value="import"]').disabled = isPreset;
+          if (isPreset && mode.value === "import") mode.value = "preserve";
+        } else {
+          form.elements.identityMode.disabled = isPreset;
+        }
         resetReview();
         form.querySelector("[data-form-error]")?.remove();
+        enhanceDashboard(fields);
       };
       form.addEventListener("change", sync);
       sync();
-      enhanceDashboard(fields);
       save.hidden = false;
       form.onsubmit = async (event) => {
         event.preventDefault();
@@ -8657,15 +8706,17 @@
         try {
           if (!reviewed) {
             reviewed = await withBusyForm(form, () => api(path, { method: "POST", body }));
-            if (!dialog.open) return;
-            reviewPanel.innerHTML = renderMainPersonaReview(reviewed, body.get("source"));
+            if (!dialog.open || state.guildId !== guildId) return;
+            reviewPanel.innerHTML = inPlace
+              ? renderCharacterReplacementReview(reviewed, body.get("source"))
+              : renderMainPersonaReview(reviewed, body.get("source"));
             selectionPanel.hidden = true;
             reviewPanel.hidden = false;
             back.hidden = false;
             dialog.scrollTop = 0;
             reviewPanel.focus({ preventScroll: true });
-            save.textContent = ui("persona_main_confirm");
-            if (reviewed.incomingLoreCount !== null && reviewed.existingLoreCount > 0) {
+            save.textContent = ui(inPlace ? "persona_replace_action" : "persona_main_confirm");
+            if (inPlace || (reviewed.incomingLoreCount !== null && reviewed.existingLoreCount > 0)) {
               save.classList.remove("primary");
               save.classList.add("danger");
             }
@@ -8675,7 +8726,15 @@
           const result = await withBusyForm(form, () => api(path, { method: "PUT", body }));
           dialog.close();
           toast(
-            ui(result.synchronized ? "persona_main_changed" : "persona_main_sync_warning"),
+            ui(
+              inPlace
+                ? result.synchronized
+                  ? "persona_replaced"
+                  : "persona_replace_sync_warning"
+                : result.synchronized
+                  ? "persona_main_changed"
+                  : "persona_main_sync_warning",
+            ),
             result.synchronized ? "success" : "warning",
           );
           if (state.guildId === guildId) await refreshPersonas(result.personaId);
@@ -9149,11 +9208,23 @@
     }
   }
 
-  async function removePersona(personaId) {
-    const persona = state.overview.personas.find((entry) => entry.personaId === personaId);
-    if (!persona) return;
+  async function removePersona(personaId, requireConfirmation) {
+    const { guildId, overview } = state;
+    const persona = overview.personas.find((entry) => entry.personaId === personaId);
+    if (!overview.canManage || !persona?.isAlter) return;
+    if (
+      requireConfirmation &&
+      !(await confirmAction(
+        ui("persona_delete_title").replace("{name}", () => persona.nickname),
+        ui("persona_delete_description"),
+        ui("persona_delete_action"),
+      ))
+    )
+      return;
+    if (state.guildId !== guildId) return;
     try {
-      await api(`/guilds/${state.guildId}/personas/${personaId}`, { method: "DELETE" });
+      await api(`/guilds/${guildId}/personas/${personaId}`, { method: "DELETE" });
+      if (state.guildId !== guildId) return;
       delete state.personaTestChats[personaId];
       state.personaId = 0;
       await refreshPersonas(0, "Persona deleted");
@@ -9892,9 +9963,9 @@
       setPersonaImportSource(false).querySelector("[data-persona-preset-open]").focus();
       return;
     }
-    const mainPersonaChange = event.target.closest("[data-main-persona-change]");
-    if (mainPersonaChange) {
-      void openMainPersonaChange(mainPersonaChange);
+    const personaReplacement = event.target.closest("[data-persona-main-change], [data-persona-replace]");
+    if (personaReplacement) {
+      void openPersonaReplacement(personaReplacement);
       return;
     }
     const personaExport = event.target.closest("[data-persona-export-format]");
@@ -9925,8 +9996,9 @@
     }
     const personaDelete = event.target.closest("[data-persona-delete]");
     if (personaDelete) {
-      if (event.type !== "holdcomplete") return;
-      await removePersona(Number(personaDelete.dataset.personaDelete));
+      const requireConfirmation = !personaDelete.hasAttribute("data-hold");
+      if (event.type !== (requireConfirmation ? "click" : "holdcomplete")) return;
+      await removePersona(Number(personaDelete.closest("[data-persona-id]")?.dataset.personaId), requireConfirmation);
       return;
     }
     if (event.target.closest("[data-test-chat-open], [data-test-chat-close]")) {

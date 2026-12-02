@@ -13,39 +13,25 @@ import { AttachmentBuilder, ButtonStyle, EmbedBuilder, MessageFlags } from "disc
 import { lorebookRepository } from "@/modules/lorebooks/db/repositories";
 import type { LorebookEntryRow } from "@/modules/lorebooks/db/types";
 import { promptWithConfirmation } from "@/utils/discord/ui/confirmation";
-import type { TomoriPresetRow, UserRow } from "@/types/db/schema";
+import type { TomoriState, UserRow } from "@/types/db/schema";
 import type { SelectOption } from "@/types/discord/modal";
-import { invalidatePersonaSpriteCache } from "@/utils/cache/personaSpriteCache";
-import { invalidateTomoriStateCache } from "@/utils/cache/tomoriStateCache";
-import { configRepository, personaRepository, personaSpriteRepository } from "@/utils/db/repositories";
+import { configRepository, personaRepository } from "@/utils/db/repositories";
 import { replyInfoEmbed } from "@/utils/discord/ui/embeds";
 import { promptWithPaginatedModal, safeSelectOptionText } from "@/utils/discord/ui/modals";
 import { getPresetAvatarBuffer } from "@/utils/image/avatarHelper";
-import { convertToPNG } from "@/utils/image/imageProcessor";
 import { ColorCode, log } from "@/utils/misc/logger";
 import { IMPORT_LIMITS, memoryGuard, reserveImportQuota } from "@/utils/security/rateLimiter";
 import { safeDownload } from "@/utils/security/safeDownload";
-import {
-  deletePersonaAvatarFromStorage,
-  deletePersonaSpriteFromStorage,
-  uploadPersonaAvatarToStorage,
-} from "@/utils/storage/avatarStorage";
-import { getBaseTriggerWords, localizer } from "@/utils/text/localizer";
-import { dedupeTriggerWords } from "@/utils/text/triggerWords";
+import { localizer } from "@/utils/text/localizer";
 import { resolvePersonaCardFile, type PersonaCardResolution } from "@/utils/persona/resolvePersonaCardFile";
 import { isNsfwPersonaImport } from "@/commands/persona/import";
-import { setGuildBotAvatar, setGuildBotNickname } from "@/utils/discord/guildIdentity";
+import { replacePersonaCharacter, type PersonaReplacementSource } from "@/utils/persona/replacePersonaCharacter";
 
 const MODAL_CUSTOM_ID = "persona_replace_modal";
 const SOURCE_SELECT_ID = "source_persona";
 const PRESET_SELECT_ID = "replacement_preset";
 const MAX_FILE_SIZE = IMPORT_LIMITS.MAX_PERSONA_IMPORT_SIZE_MB * 1024 * 1024;
 const MAX_DEBUG_BYTES = 1_000_000;
-
-type IdentitySyncResult = {
-  nicknameUpdated: boolean;
-  avatarUpdated: boolean;
-};
 
 export const configureSubcommand = (subcommand: SlashCommandSubcommandBuilder) =>
   subcommand
@@ -67,11 +53,6 @@ export const configureSubcommand = (subcommand: SlashCommandSubcommandBuilder) =
           { name: localizer("en-US", "commands.persona.replace.clear_option"), value: "clear" },
         ),
     );
-
-function presetTriggerWords(preset: TomoriPresetRow, locale: string): string[] {
-  const configured = preset.preset_trigger_words ?? [];
-  return dedupeTriggerWords(configured.length > 0 ? configured : getBaseTriggerWords(locale), { lowercase: false });
-}
 
 function localizeImportError(locale: string, error: string): string {
   const [key, ...parts] = error.split("|");
@@ -138,27 +119,6 @@ async function replyCardError(
     description,
     color: ColorCode.ERROR,
   });
-}
-
-async function syncMainIdentity(
-  interaction: ChatInputCommandInteraction,
-  nickname: string,
-  avatarBuffer: Buffer | null | undefined,
-): Promise<IdentitySyncResult> {
-  const guildId = interaction.guildId;
-  if (!guildId) return { nicknameUpdated: false, avatarUpdated: false };
-  const nicknameResult = await setGuildBotNickname(guildId, nickname);
-  const avatarResult =
-    avatarBuffer === undefined
-      ? null
-      : await setGuildBotAvatar(
-          guildId,
-          avatarBuffer ? `data:image/png;base64,${(await convertToPNG(avatarBuffer)).toString("base64")}` : null,
-        );
-  return {
-    nicknameUpdated: nicknameResult.success,
-    avatarUpdated: avatarResult?.success ?? avatarBuffer === undefined,
-  };
 }
 
 export async function execute(
@@ -310,11 +270,8 @@ export async function execute(
     }
 
     let replacementName: string;
-    let replacementAvatar: Buffer | null | undefined;
-    let replacementKind: "preset" | "file";
-    let uploadedAvatarUrl: string | null | undefined;
-    let previousAvatarUrl: string | null = null;
-    let previousSprites: Awaited<ReturnType<typeof personaSpriteRepository.listForPersona>> = [];
+    let replacement: PersonaReplacementSource;
+    let currentPersona: TomoriState | undefined;
     const replacementSource = sourcePersona;
     const guild = interaction.guild;
     let confirmedLorebook: LorebookEntryRow[] | undefined;
@@ -386,8 +343,7 @@ export async function execute(
         });
         return false;
       }
-      previousAvatarUrl = current.webhook_avatar_url ?? null;
-      previousSprites = await personaSpriteRepository.listForPersona(sourcePersonaId);
+      currentPersona = current;
       return true;
     }
 
@@ -433,8 +389,7 @@ export async function execute(
         return;
       }
       replacementName = resolved.presetData.tomori_nickname;
-      replacementAvatar = resolved.avatarImageBuffer;
-      replacementKind = "file";
+      replacement = { kind: "card", card: resolved.presetData, avatar: resolved.avatarImageBuffer };
       if (await isNsfwPersonaImport(resolved.presetData)) {
         await replyInfoEmbed(modalInteraction, locale, {
           titleKey: "commands.persona.replace.invalid_file_title",
@@ -469,45 +424,6 @@ export async function execute(
       }
 
       if (!(await confirmReplacement(replacementName, resolved.presetData.lorebook_entries?.length ?? 0))) return;
-
-      if (replacementAvatar) {
-        uploadedAvatarUrl = await uploadPersonaAvatarToStorage({
-          personaId: sourcePersonaId,
-          serverDiscId: interaction.guild.id,
-          label: "persona replacement",
-          buffer: await convertToPNG(replacementAvatar),
-        });
-        if (!uploadedAvatarUrl) {
-          await replyInfoEmbed(modalInteraction, locale, {
-            titleKey: "general.errors.update_failed_title",
-            descriptionKey: "general.errors.update_failed_description",
-            color: ColorCode.ERROR,
-          });
-          return;
-        }
-      }
-
-      const replaced = await personaRepository.replaceCharacterFromCard({
-        personaId: sourcePersonaId,
-        serverId: sourcePersona.server_id,
-        card: resolved.presetData,
-        locale,
-        expectedLineageId: Number(sourcePersona.persona_lineage_id),
-        expectedLorebookEntries: confirmedLorebook,
-        lorebookEntries:
-          lorebookMode === "clear" ? [] : lorebookMode === "import" ? resolved.presetData.lorebook_entries : undefined,
-        avatarUrl: uploadedAvatarUrl,
-      });
-      if (!replaced) {
-        if (uploadedAvatarUrl) await deletePersonaAvatarFromStorage(uploadedAvatarUrl);
-        await replyInfoEmbed(modalInteraction, locale, {
-          titleKey: "general.errors.update_failed_title",
-          descriptionKey: "general.errors.update_failed_description",
-          color: ColorCode.ERROR,
-        });
-        return;
-      }
-      previousAvatarUrl = replaced.previousAvatarUrl;
     } else {
       const presetId = Number(modalResult.values?.[PRESET_SELECT_ID]);
       const selectedPreset = presets.find((preset) => preset.persona_preset_id === presetId);
@@ -520,8 +436,8 @@ export async function execute(
         return;
       }
       replacementName = selectedPreset.persona_preset_name;
-      replacementAvatar = await getPresetAvatarBuffer(selectedPreset);
-      replacementKind = "preset";
+      const replacementAvatar = await getPresetAvatarBuffer(selectedPreset);
+      replacement = { kind: "preset", preset: selectedPreset, avatar: replacementAvatar };
       if (
         !replacementAvatar &&
         (selectedPreset.preset_avatar_path?.trim() || selectedPreset.preset_avatar_shared_url)
@@ -551,61 +467,31 @@ export async function execute(
       }
 
       if (!(await confirmReplacement(replacementName, 0))) return;
+    }
 
-      const lineageId = Number(sourcePersona.persona_lineage_id);
-      if (!Number.isSafeInteger(lineageId) || lineageId <= 0) {
-        await replyInfoEmbed(modalInteraction, locale, {
-          titleKey: "general.errors.update_failed_title",
-          descriptionKey: "general.errors.update_failed_description",
-          color: ColorCode.ERROR,
-        });
-        return;
-      }
-      const replaced = await personaRepository.applyPresetPointerToPersona({
-        personaId: sourcePersonaId,
-        replaceCharacterConfig: true,
-        nickname: replacementName,
-        preset: selectedPreset,
-        personaLineageId: lineageId,
-        expectedServerId: sourcePersona.server_id,
-        expectedLineageId: lineageId,
-        expectedLorebookEntries: confirmedLorebook,
-        lorebookEntries: lorebookMode === "clear" ? [] : undefined,
-        triggerWords: presetTriggerWords(selectedPreset, locale),
-        personaPrompt: selectedPreset.persona_preset_desc,
+    if (!currentPersona) return;
+    const result = await replacePersonaCharacter({
+      persona: currentPersona,
+      guildId: guild.id,
+      locale,
+      source: replacement,
+      expectedLorebookEntries: confirmedLorebook,
+      lorebookEntries:
+        lorebookMode === "clear"
+          ? []
+          : replacement.kind === "card" && lorebookMode === "import"
+            ? replacement.card.lorebook_entries
+            : undefined,
+    });
+    if (!result) {
+      await replyInfoEmbed(modalInteraction, locale, {
+        titleKey: "general.errors.update_failed_title",
+        descriptionKey: "general.errors.update_failed_description",
+        color: ColorCode.ERROR,
       });
-      if (!replaced) {
-        await replyInfoEmbed(modalInteraction, locale, {
-          titleKey: "general.errors.update_failed_title",
-          descriptionKey: "general.errors.update_failed_description",
-          color: ColorCode.ERROR,
-        });
-        return;
-      }
+      return;
     }
-
-    await Promise.all(previousSprites.map((sprite) => deletePersonaSpriteFromStorage(sprite.avatar_url)));
-    if (
-      previousAvatarUrl &&
-      (replacementKind === "preset" || (uploadedAvatarUrl !== undefined && uploadedAvatarUrl !== previousAvatarUrl))
-    ) {
-      await deletePersonaAvatarFromStorage(previousAvatarUrl);
-    }
-
-    invalidateTomoriStateCache(interaction.guild.id);
-    invalidatePersonaSpriteCache(sourcePersonaId);
-
-    let identitySync: IdentitySyncResult | null = null;
-    if (!sourcePersona.is_alter) {
-      identitySync = await syncMainIdentity(
-        interaction,
-        replacementName,
-        replacementKind === "file" && replacementAvatar === null ? undefined : replacementAvatar,
-      );
-      if (replacementKind === "preset" && identitySync.avatarUpdated) {
-        await personaRepository.markServerMainAvatarSynced(interaction.guild.id);
-      }
-    }
+    const { identitySync } = result;
 
     const descriptionLines = [
       localizer(locale, "commands.persona.replace.success_description", {
@@ -615,9 +501,9 @@ export async function execute(
       localizer(locale, "commands.persona.replace.identity_preserved_description"),
       localizer(locale, `commands.persona.replace.lorebook_${lorebookMode}_success`),
     ];
-    if (replacementKind === "file") {
+    if (replacement.kind === "card") {
       descriptionLines.push(localizer(locale, "commands.persona.replace.file_sprites_removed_description"));
-      if (replacementAvatar === null) {
+      if (replacement.avatar === null) {
         descriptionLines.push(localizer(locale, "commands.persona.replace.avatar_preserved_description"));
       }
     }
@@ -635,7 +521,7 @@ export async function execute(
     });
 
     log.success(
-      `Replaced character definition for persona ${sourcePersonaId} in guild ${interaction.guild.id} with ${replacementKind} "${replacementName}" while preserving lineage ${sourcePersona.persona_lineage_id}`,
+      `Replaced character definition for persona ${sourcePersonaId} in guild ${interaction.guild.id} with ${replacement.kind} "${replacementName}" while preserving lineage ${sourcePersona.persona_lineage_id}`,
     );
   } catch (error) {
     log.error("Error executing persona replace command:", error, {

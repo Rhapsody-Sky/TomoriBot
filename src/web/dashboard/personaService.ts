@@ -34,6 +34,7 @@ import {
 } from "@/utils/image/avatarHelper";
 import { getMemoryLimits, validateAttribute, validateSampleDialogue } from "@/utils/misc/memoryLimits";
 import { importAlterPreset } from "@/utils/persona/importAlterPreset";
+import { replacePersonaCharacter, type PersonaReplacementSource } from "@/utils/persona/replacePersonaCharacter";
 import {
   cleanupMainPersonaSpritesAfterImport,
   snapshotMainPersonaSprites,
@@ -107,6 +108,19 @@ const presetResyncSchema = z.strictObject({ revision: z.string().regex(/^[a-f0-9
 const mainReplacementSchema = z.discriminatedUnion("source", [
   z.strictObject({ source: z.literal("preset"), presetId: z.string().regex(/^[1-9]\d{0,14}$/) }),
   z.strictObject({ source: z.literal("card"), file: z.instanceof(File), identityMode: z.enum(["preserve", "fork"]) }),
+]);
+
+const characterReplacementSchema = z.discriminatedUnion("source", [
+  z.strictObject({
+    source: z.literal("preset"),
+    presetId: z.string().regex(/^[1-9]\d{0,14}$/),
+    lorebookMode: z.enum(["preserve", "clear"]).default("preserve"),
+  }),
+  z.strictObject({
+    source: z.literal("card"),
+    file: z.instanceof(File),
+    lorebookMode: z.enum(["preserve", "import", "clear"]).default("preserve"),
+  }),
 ]);
 
 type MainReplacement =
@@ -251,7 +265,7 @@ function getPersona(snapshot: DashboardGuildSnapshot, personaId: number) {
 }
 
 export class DashboardPersonaService {
-  private readonly mainReplacements = new Set<string>();
+  private readonly personaReplacements = new Set<string>();
 
   constructor(
     private readonly core: TomoriDashboardCore,
@@ -465,6 +479,169 @@ export class DashboardPersonaService {
     return (await this.prepareMainReplacement(snapshot, locale, value)).review;
   }
 
+  private async prepareCharacterReplacement(
+    snapshot: DashboardGuildSnapshot,
+    personaId: number,
+    locale: string,
+    value: unknown,
+  ) {
+    const parsed = characterReplacementSchema.safeParse(value);
+    if (!parsed.success) throw personaSettingsError("persona_replace_selection_invalid", 422);
+    const selection = parsed.data;
+    const persona = getPersona(snapshot, personaId);
+    const lineageId = Number(persona.persona_lineage_id);
+    if (!Number.isSafeInteger(lineageId) || lineageId <= 0) {
+      throw personaSettingsError("persona_replace_selection_invalid", 422);
+    }
+
+    let source: PersonaReplacementSource;
+    let replacementName: string;
+    let sourceRevision: unknown;
+    if (selection.source === "preset") {
+      const presets = await configRepository.loadPresetRowsByLocale(locale, { nsfw: false });
+      const preset = presets?.find((entry) => String(entry.persona_preset_id) === selection.presetId);
+      if (!preset || preset.is_nsfw || !resolvePresetLineageId(preset)) {
+        throw personaSettingsError("persona_main_preset_unavailable", 422);
+      }
+      replacementName = preset.persona_preset_name;
+      sourceRevision = preset;
+      source = { kind: "preset", preset, avatar: null };
+    } else {
+      validatePresetUpload(selection.file);
+      this.assertMemoryAvailable();
+      const bytes = Buffer.from(await selection.file.arrayBuffer());
+      const { presetData, avatar } = parsePresetImport(selection.file, bytes);
+      const official = await presetRepository.findMatchingOfficialPresetForImport(presetData);
+      if (presetData.is_nsfw || official?.is_nsfw) throw personaSettingsError("persona_main_nsfw", 422);
+      if (selection.lorebookMode === "import" && presetData.lorebook_entries === undefined) {
+        throw personaSettingsError("persona_replace_lore_missing", 422);
+      }
+      replacementName = presetData.tomori_nickname;
+      sourceRevision = createHash("sha256").update(bytes).digest("hex");
+      source = { kind: "card", card: presetData, avatar };
+    }
+
+    const otherPersonas = snapshot.rawPersonas.filter((entry) => entry.persona_id !== personaId);
+    if (
+      otherPersonas.some(
+        (entry) => entry.persona_nickname.trim().toLowerCase() === replacementName.trim().toLowerCase(),
+      )
+    ) {
+      throw personaSettingsError("persona_replace_name_taken", 409);
+    }
+    const lorebookEntries =
+      selection.lorebookMode === "clear"
+        ? []
+        : selection.lorebookMode === "import" && source.kind === "card"
+          ? source.card.lorebook_entries
+          : undefined;
+    const book =
+      lorebookEntries === undefined ? null : await lorebookRepository.listScope(snapshot.serverId, lineageId);
+    if (book && book.status !== "fresh") throw personaSettingsError("persona_main_lore_unavailable", 503);
+    const shared = book ? otherPersonas.filter((entry) => Number(entry.persona_lineage_id) === lineageId) : [];
+    const impact = {
+      currentName: persona.persona_nickname,
+      nextName: replacementName,
+      currentLineageId: lineageId,
+      existingLoreCount: book?.entries.length ?? 0,
+      incomingLoreCount: lorebookEntries?.length ?? null,
+      sharedPersonas: shared.map((entry) => entry.persona_nickname),
+    };
+    const revision = createHash("sha256")
+      .update(
+        JSON.stringify(
+          [
+            snapshot.serverDiscordId,
+            personaId,
+            persona.is_alter,
+            persona.updated_at,
+            persona.webhook_avatar_url,
+            persona.is_pointer,
+            persona.preset_lineage_id,
+            persona.preset_language,
+            persona.persona_prompt,
+            persona.attribute_list,
+            persona.sample_dialogues_in,
+            persona.sample_dialogues_out,
+            persona.trigger_words,
+            persona.persona_attributes,
+            persona.char_ref_url,
+            locale,
+            source.kind,
+            sourceRevision,
+            selection.lorebookMode,
+            impact,
+            book?.entries,
+            shared.map((entry) => entry.persona_id),
+          ],
+          (_key, value) => (typeof value === "bigint" ? String(value) : value),
+        ),
+      )
+      .digest("hex");
+
+    return {
+      persona,
+      source,
+      lorebookEntries,
+      expectedLorebookEntries: book?.entries,
+      review: { ...impact, revision },
+    };
+  }
+
+  async previewCharacterReplacement(
+    snapshot: DashboardGuildSnapshot,
+    personaId: number,
+    locale: string,
+    value: unknown,
+  ) {
+    return (await this.prepareCharacterReplacement(snapshot, personaId, locale, value)).review;
+  }
+
+  async replaceCharacter(
+    guildId: string,
+    personaId: number,
+    actorDiscordId: string,
+    locale: string,
+    value: unknown,
+    revision: unknown,
+  ) {
+    if (typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision) || this.personaReplacements.has(guildId)) {
+      throw personaSettingsError("persona_replace_review_changed", 409);
+    }
+    this.personaReplacements.add(guildId);
+    try {
+      const snapshot = await this.core.loadGuildSnapshot(guildId);
+      if (!snapshot) throw personaSettingsError("persona_replace_review_changed", 409);
+      const prepared = await this.prepareCharacterReplacement(snapshot, personaId, locale, value);
+      if (revision !== prepared.review.revision) throw personaSettingsError("persona_replace_review_changed", 409);
+      const { persona, source, lorebookEntries, expectedLorebookEntries } = prepared;
+      if (source.kind === "preset") {
+        source.avatar = await getPresetAvatarBuffer(source.preset);
+        if (!source.avatar && (source.preset.preset_avatar_path?.trim() || source.preset.preset_avatar_shared_url)) {
+          throw personaSettingsError("persona_main_avatar_invalid", 422);
+        }
+      } else {
+        this.assertQuota(reserveImportQuota(actorDiscordId));
+      }
+      const result = await replacePersonaCharacter({
+        persona,
+        source,
+        guildId,
+        locale,
+        lorebookEntries,
+        expectedLorebookEntries,
+      });
+      if (!result) throw personaSettingsError("persona_replace_failed", 409);
+      return {
+        personaId: result.personaId,
+        synchronized:
+          !result.identitySync || (result.identitySync.nicknameUpdated && result.identitySync.avatarUpdated),
+      };
+    } finally {
+      this.personaReplacements.delete(guildId);
+    }
+  }
+
   async replaceMainPersona(
     serverDiscId: string,
     isDirectMessage: boolean,
@@ -473,10 +650,14 @@ export class DashboardPersonaService {
     value: unknown,
     revision: unknown,
   ) {
-    if (typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision) || this.mainReplacements.has(serverDiscId)) {
+    if (
+      typeof revision !== "string" ||
+      !/^[a-f0-9]{64}$/.test(revision) ||
+      this.personaReplacements.has(serverDiscId)
+    ) {
       throw personaSettingsError("persona_main_review_changed", 409);
     }
-    this.mainReplacements.add(serverDiscId);
+    this.personaReplacements.add(serverDiscId);
     try {
       const snapshot = await this.core.loadGuildSnapshot(serverDiscId);
       if (!snapshot) throw personaSettingsError("persona_main_missing", 409);
@@ -584,7 +765,7 @@ export class DashboardPersonaService {
       }
       return { personaId, synchronized: spritesCleaned && mediaSaved && discordSynced };
     } finally {
-      this.mainReplacements.delete(serverDiscId);
+      this.personaReplacements.delete(serverDiscId);
     }
   }
 
