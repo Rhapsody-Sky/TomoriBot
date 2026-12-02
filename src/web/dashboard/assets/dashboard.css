@@ -180,6 +180,12 @@ body[data-theme="dark"] .topbar-logo {
   gap: var(--space-3);
 }
 
+[data-persona-chips] .chip {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 [data-settings-summary] .crumb {
   flex-wrap: wrap;
 }

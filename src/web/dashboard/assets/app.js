@@ -5253,7 +5253,7 @@
             <p class="crumb">${escapeHtml(ui("personas_title"))} <span class="kind" data-persona-kind></span></p>
             <h1 id="persona-name"></h1>
             <p class="banner-text" data-persona-description hidden></p>
-            <div class="chips" data-persona-chips hidden></div>
+            <div class="row chips" data-persona-chips hidden></div>
           </div>
           <div class="quickbar">
             <div class="quick" data-fx="indicator" role="radiogroup" aria-label="${escapeHtml(ui("persona_choose"))}"></div>
@@ -5306,6 +5306,13 @@
       ${renderPersonaPicker(personas, persona.personaId, pickerActions)}`;
   }
 
+  function renderPersonaTriggerSummary(words) {
+    if (!words.length) return "";
+    return `<span class="hint">${escapeHtml(ui("persona_answers_to"))}</span> ${words
+      .map((word) => `<span class="chip tone">${escapeHtml(word)}</span>`)
+      .join(" ")}`;
+  }
+
   function updatePersonaBanner(workspace, persona, personas) {
     const banner = workspace.querySelector("[data-persona-banner]");
     const personaChanged = banner.dataset.personaId !== String(persona.personaId);
@@ -5331,12 +5338,6 @@
       const description = banner.querySelector("[data-persona-description]");
       description.textContent = persona.attributes?.find((attribute) => attribute.isPublic)?.text || "";
       description.hidden = !description.textContent;
-      const chips = banner.querySelector("[data-persona-chips]");
-      const trigger = persona.triggerWords?.at(-1);
-      chips.innerHTML = trigger
-        ? `<span class="chip tone">${escapeHtml(ui("persona_trigger_chip").replace("{trigger}", () => trigger))}</span>`
-        : "";
-      chips.hidden = !trigger;
       const art = banner.querySelector("[data-persona-art]");
       const portrait = art.querySelector("[data-persona-portrait]");
       portrait.outerHTML = renderPersonaArt(persona);
@@ -5349,6 +5350,9 @@
       }
       syncPersonaChat(workspace, persona);
     }
+    const chips = banner.querySelector("[data-persona-chips]");
+    chips.innerHTML = renderPersonaTriggerSummary(persona.triggerWords);
+    chips.hidden = !persona.triggerWords.length;
     const quick = banner.querySelector(".quick");
     const currentButtons = [...quick.querySelectorAll("button[data-persona-select]")];
     const main = personas.find((entry) => !entry.isAlter);

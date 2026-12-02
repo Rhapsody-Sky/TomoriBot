@@ -28,6 +28,26 @@ async function dashboardFunction(name: string): Promise<string> {
   return result;
 }
 
+describe("Persona banner", () => {
+  it("shows each saved trigger in order and omits the summary for an empty list", async () => {
+    const render = runInNewContext(`(${await dashboardFunction("renderPersonaTriggerSummary")})`, {
+      escapeHtml: Bun.escapeHTML,
+      ui: (key: string) => key,
+    }) as (words: string[]) => string;
+    const chips: string[] = [];
+    await new HTMLRewriter()
+      .on(".chip", {
+        text: (chunk) => {
+          if (chunk.text) chips.push(chunk.text);
+        },
+      })
+      .transform(new Response(render(["rose", "Tomori"])))
+      .text();
+    expect(chips).toEqual(["rose", "Tomori"]);
+    expect(render([])).toBe("");
+  });
+});
+
 describe("Persona section navigation", () => {
   it("keeps a tracked card draft when navigation is canceled and clears it on discard", async () => {
     const source = await dashboardFunction("confirmPersonaSectionChange");

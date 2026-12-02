@@ -1607,7 +1607,7 @@ export function createDashboardApp(client: Client) {
           "persona_visual_prompt",
           "persona_visual_prompt_hint",
           "persona_visual_description",
-          "persona_trigger_chip",
+          "persona_answers_to",
           "persona_memories_search",
           "persona_memories_no_matches",
           "persona_memory_actions",

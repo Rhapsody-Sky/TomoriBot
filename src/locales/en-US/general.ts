@@ -880,7 +880,7 @@ export default {
       interface_persona_character_prompt: "Character prompt",
       interface_persona_character_prompt_hint: "Instructions for how this persona acts and speaks in chat.",
       interface_persona_visual_description: "Visual description",
-      interface_persona_trigger_chip: "Answers to “{trigger}”",
+      interface_persona_answers_to: "Answers to",
       interface_persona_memories_search: "Search memories",
       interface_persona_memories_no_matches: "No matching memories.",
       interface_persona_memory_actions: "More memory actions",
