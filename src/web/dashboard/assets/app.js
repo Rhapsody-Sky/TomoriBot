@@ -701,7 +701,9 @@
     message.dataset.formError = "";
     message.setAttribute("role", "alert");
     message.textContent =
-      !partial && error.status === 403 ? error.message : `${error.message} ${ui(partial ? "partial" : "retry")}`;
+      !partial && (error.status === 403 || error.code === "persona_trigger_conflict")
+        ? error.message
+        : `${error.message} ${ui(partial ? "partial" : "retry")}`;
     const actions = form.querySelector(".form-actions, .actions:has([data-edit-action]), [data-form-actions]");
     if (actions) actions.before(message);
     else form.append(message);
@@ -11119,6 +11121,9 @@
       const values = personaForm.elements;
       const personaId = Number(card.dataset.personaId);
       const currentPersona = state.overview.personas.find((persona) => persona.personaId === personaId);
+      const pendingTrigger =
+        section === "prompt" && values.triggerWords && personaForm.querySelector("[data-persona-chip-add]");
+      if (pendingTrigger?.value?.trim()) editPersonaChips(pendingTrigger);
       const payload =
         section === "identity"
           ? { nickname: values.nickname.value }
@@ -11151,12 +11156,12 @@
                 : { physicalAppearanceTags: JSON.parse(values.physicalAppearanceTags.value) };
       try {
         await withBusyForm(personaForm, async () => {
-          await api(`/guilds/${state.guildId}/personas/${personaId}/${section}`, {
+          const result = await api(`/guilds/${state.guildId}/personas/${personaId}/${section}`, {
             method: "PATCH",
             body: JSON.stringify(payload),
           });
           completeFormSave(personaForm);
-          await refreshPersonas(null, ui("persona_saved"));
+          await refreshPersonas(null, result.notice || ui("persona_saved"));
         });
       } catch (error) {
         if (personaForm.isConnected) showFormError(personaForm, error);

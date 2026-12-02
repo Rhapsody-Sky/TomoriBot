@@ -5,6 +5,7 @@ import { addressingStyleSchema, USER_IDENTITY_FIELD_MAX_LENGTH, USER_NICKNAME_MA
 import { z } from "zod";
 import { getMemoryLimits } from "@/utils/misc/memoryLimits";
 import { normalizeTriggerWord } from "@/utils/text/triggerWords";
+import { PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
 import { slugifyLabel } from "@/utils/text/slugifyLabel";
 import { PERSONA_NAMING_VALUE_MAX_LENGTH } from "@/types/personaNaming";
 import { presetExportDataSchema } from "@/types/preset/presetExport";
@@ -359,7 +360,8 @@ export class DashboardSettingsService {
     personaId: number,
     section: z.infer<typeof personaSettingsSectionSchema>,
     value: unknown,
-  ): Promise<void> {
+    locale = "en-US",
+  ): Promise<string | undefined> {
     let updated = false;
     switch (section) {
       case "identity": {
@@ -380,10 +382,18 @@ export class DashboardSettingsService {
             (triggerWord) => normalizeTriggerWord(triggerWord) === nicknameKey,
           );
           if (persona && !hasNicknameTrigger && persona.triggerWords.length < personaLimits.maxTriggerWords) {
-            await this.core.updatePersonaPrompt(snapshot, personaId, {
-              triggerWords: [...persona.triggerWords, parsed.data.nickname],
-              personaPrompt: persona.personaPrompt,
-            });
+            try {
+              await this.core.updatePersonaPrompt(snapshot, personaId, {
+                triggerWords: [...persona.triggerWords, parsed.data.nickname],
+                personaPrompt: persona.personaPrompt,
+              });
+            } catch (error) {
+              if (!(error instanceof PersonaTriggerConflictError)) throw error;
+              return localizer(locale, "general.dashboard.persona_renamed_trigger_conflict", {
+                word: error.word,
+                owner: error.owner,
+              });
+            }
           }
         }
         break;
@@ -391,7 +401,16 @@ export class DashboardSettingsService {
       case "prompt": {
         const parsed = personaPromptSchema.safeParse(value);
         if (!parsed.success) throw new DashboardServiceError("invalid_persona", 422, "Invalid persona prompt.");
-        updated = await this.core.updatePersonaPrompt(snapshot, personaId, parsed.data as PersonaPromptPatch);
+        try {
+          updated = await this.core.updatePersonaPrompt(snapshot, personaId, parsed.data as PersonaPromptPatch);
+        } catch (error) {
+          if (!(error instanceof PersonaTriggerConflictError)) throw error;
+          throw new DashboardServiceError(
+            "persona_trigger_conflict",
+            409,
+            localizer(locale, "general.dashboard.persona_trigger_conflict", { word: error.word, owner: error.owner }),
+          );
+        }
         break;
       }
       case "context": {

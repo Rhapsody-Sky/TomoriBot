@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   resolveAlterPersonaName,
   resolveAvailablePersonaName,
+  resolvePresetAlterIdentity,
   resolvePresetLineageId,
   resolvePresetTriggerWords,
 } from "@/commands/persona/default";
@@ -138,5 +139,17 @@ describe("resolveAlterPersonaName", () => {
 
   it("falls back to the default name when every trigger is claimed", () => {
     expect(resolveAlterPersonaName("Tomori", ["tomori", "locke"], [], ["Mirri"])).toBe("Tomori");
+  });
+});
+
+describe("resolvePresetAlterIdentity", () => {
+  it("keeps an unclaimed default trigger and drops a trigger owned by another persona", () => {
+    expect(
+      resolvePresetAlterIdentity(
+        "Tomori",
+        ["tomori", "locke"],
+        [{ persona_nickname: "Mirri", trigger_words: ["LOCKE"] }],
+      ),
+    ).toEqual({ nickname: "Tomori", triggerWords: ["tomori"] });
   });
 });

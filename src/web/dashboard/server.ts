@@ -4012,7 +4012,13 @@ export function createDashboardApp(client: Client) {
     try {
       const body = await context.req.json().catch(() => null);
       const section = parsedSection.data;
-      await settings.updatePersona(result.snapshot, personaId, section, body);
+      const notice = await settings.updatePersona(
+        result.snapshot,
+        personaId,
+        section,
+        body,
+        result.actor.user.language_pref,
+      );
       const editedPersona = result.snapshot.personas.find((persona) => persona.personaId === personaId);
       if (
         section === "identity" &&
@@ -4032,7 +4038,10 @@ export function createDashboardApp(client: Client) {
         }
       }
       const snapshot = await core.loadGuildSnapshot(result.guild.id);
-      return context.json({ persona: snapshot?.personas.find((persona) => persona.personaId === personaId) ?? null });
+      return context.json({
+        persona: snapshot?.personas.find((persona) => persona.personaId === personaId) ?? null,
+        notice,
+      });
     } catch (error) {
       return jsonError(context, error instanceof DashboardServiceError ? error : "Persona update failed.");
     }

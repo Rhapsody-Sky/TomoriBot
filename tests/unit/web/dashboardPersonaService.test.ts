@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it, mock } from "bun:test";
 import { initializeLocalizer } from "@/utils/text/localizer";
+import { PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
+import { localizedCopy } from "../../helpers/localeCases";
 import type { Client } from "discord.js";
 import type { TomoriDashboardCore } from "@/web/dashboard/core";
 import { DashboardPersonaService } from "@/web/dashboard/personaService";
@@ -389,5 +391,28 @@ describe("dashboard persona identity rules", () => {
       triggerWords: ["Tomori", "Mizuki"],
       personaPrompt: null,
     });
+  });
+
+  it("reports the owner of a claimed trigger and distinguishes an already saved rename", async () => {
+    const core = {
+      hasPersonaNicknameConflict: mock(async () => false),
+      updatePersonaIdentity: mock(async () => true),
+      updatePersonaPrompt: mock(async () => {
+        throw new PersonaTriggerConflictError("Rose", "Juno");
+      }),
+    };
+    const service = new DashboardSettingsService(core as unknown as DashboardSettingsCore);
+    const snapshot = createSnapshot();
+    const conflict = { word: "Rose", owner: "Juno" };
+    await expect(
+      service.updatePersona(snapshot, 9, "prompt", { triggerWords: ["Rose"], personaPrompt: null }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "persona_trigger_conflict",
+      message: localizedCopy("en-US", "general.dashboard.persona_trigger_conflict", conflict),
+    });
+    expect(await service.updatePersona(snapshot, 9, "identity", { nickname: "Rose" })).toBe(
+      localizedCopy("en-US", "general.dashboard.persona_renamed_trigger_conflict", conflict),
+    );
   });
 });

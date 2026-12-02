@@ -830,6 +830,8 @@ export default {
       persona_conditioning_changed: "This conditioning entry has changed. Refresh the list before removing it.",
       persona_conditioning_failed: "The conditioning entry could not be removed. Refresh the list and try again.",
       persona_humanizer_invalid: "The persona's Humanizer settings are invalid.",
+      persona_trigger_conflict: "“{word}” already triggers {owner}. Remove it from that persona to use it here.",
+      persona_renamed_trigger_conflict: "Name saved. “{word}” already triggers {owner}.",
       persona_humanizer_not_found: "This persona is no longer available in the workspace.",
       speech_transcripts_label: "Post speech transcripts in Discord",
       speech_transcripts_hint:

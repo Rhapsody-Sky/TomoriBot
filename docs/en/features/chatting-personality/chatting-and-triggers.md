@@ -50,6 +50,8 @@ again. An accepted Retry or Continue, a newer persona reply, or `/refresh` retir
 
 Server managers use `/config` > `Persona` > `Triggers` to add or remove trigger words for a persona. Members without `Manage Server` can view existing triggers in read-only mode.
 
+Each trigger word belongs to one persona in the server. An alter can use a default trigger like `tomori` when no other persona uses it.
+
 :::tip
 Trigger words ignore case and allow repeated letters, so `Mirri` also catches `Mirrriii`. Short or
 common words can fire by accident; choose distinctive triggers, or use Deliberate Trigger Mode when

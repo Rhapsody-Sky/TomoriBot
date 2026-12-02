@@ -9,8 +9,6 @@ import { presetRepository } from "@/utils/db/repositories/PresetRepository";
 import { getMemoryLimits } from "@/utils/misc/memoryLimits";
 import { log } from "@/utils/misc/logger";
 import { resolvePersonaAvatarPublicUrl, uploadPersonaAvatarToStorage } from "@/utils/storage/avatarStorage";
-import { getAllBaseTriggerWords } from "@/utils/text/localizer";
-import { selectUnclaimedTriggerWords } from "@/utils/text/triggerWords";
 import type { PresetImportMode, PresetExportData } from "@/types/preset/presetExport";
 import { EMPTY_PERSONA_NAMING_CONFIG } from "@/types/personaNaming";
 import { naturalNudgeRepository } from "@/modules/natural-nudges/db/repositories";
@@ -91,20 +89,9 @@ export async function importAlterPreset(params: ImportAlterPresetParams): Promis
     return { ok: false, reason: "name_conflict", name: presetData.tomori_nickname };
   }
 
-  // Reserve base trigger words alongside existing alters' triggers because the loader keeps them on main.
-  const claimedTriggerWords = [
-    ...getAllBaseTriggerWords(),
-    ...allPersonas.flatMap((persona) => persona.trigger_words ?? []),
-  ];
-
-  // Persist only unclaimed triggers so custom and pointer alter imports match loader ownership at read time.
-  const importTriggers = presetData.trigger_words ?? [];
-  const uniqueTriggers = selectUnclaimedTriggerWords(importTriggers, claimedTriggerWords, { lowercase: false });
   const matchingOfficialPreset =
     importMode === "bundle" ? null : await presetRepository.findMatchingOfficialPresetForImport(presetData);
   const createdAsPointer = matchingOfficialPreset !== null;
-  const displayedTriggers = uniqueTriggers;
-  const hasNoTriggers = displayedTriggers.length === 0;
 
   // Alters copy structural config from the main persona, so it must exist.
   const mainPersona = allPersonas.find((persona) => !persona.is_alter);
@@ -125,25 +112,27 @@ export async function importAlterPreset(params: ImportAlterPresetParams): Promis
     null;
 
   const importedLineageId = presetData.persona_lineage_id ?? null;
-  let newAlterRow: { persona_id?: number; persona_lineage_id?: number | string | bigint } | undefined;
+  const personaPrompt = typeof presetData.persona_prompt === "string" ? presetData.persona_prompt : null;
+  let newAlterRow: Awaited<ReturnType<typeof personaRepository.createAlterPersona>>;
   try {
     newAlterRow = matchingOfficialPreset
-      ? ((await personaRepository.createPresetPointerAlterPersona({
+      ? await personaRepository.createPresetPointerAlterPersona({
           serverId: mainPersona.server_id,
           nickname: presetData.tomori_nickname,
           preset: matchingOfficialPreset,
           personaLineageId: identityMode === "preserve" ? importedLineageId : null,
           useFreshLineage: identityMode === "fork",
-          triggerWords: uniqueTriggers,
-          personaPrompt: typeof presetData.persona_prompt === "string" ? presetData.persona_prompt : null,
-        })) ?? undefined)
-      : ((await personaRepository.createAlterPersona({
+          personaPrompt,
+        })
+      : await personaRepository.createAlterPersona({
           serverId: mainPersona.server_id,
           nickname: presetData.tomori_nickname,
           attributes: presetData.attribute_list,
           attributePublicFlags: presetData.attribute_public_flags,
           sampleDialoguesIn: presetData.sample_dialogues_in,
           sampleDialoguesOut: presetData.sample_dialogues_out,
+          triggerWords: presetData.trigger_words ?? [],
+          personaPrompt,
           personaLineageId: identityMode === "preserve" ? importedLineageId : null,
           presetLineageId: importMode === "bundle" ? (presetData.preset_lineage_id ?? null) : null,
           namingConfig: importMode === "bundle" ? (presetData.naming_config ?? EMPTY_PERSONA_NAMING_CONFIG) : undefined,
@@ -155,7 +144,7 @@ export async function importAlterPreset(params: ImportAlterPresetParams): Promis
           naiAttgGenre: presetData.nai_attg_genre ?? null,
           naiAttgStars: presetData.nai_attg_stars ?? null,
           isNsfw: presetData.is_nsfw === true,
-        })) ?? undefined);
+        });
   } catch (error) {
     if (error instanceof PersonaCapacityError) {
       return { ok: false, reason: "limit_reached", current: error.current, max: error.max };
@@ -171,18 +160,9 @@ export async function importAlterPreset(params: ImportAlterPresetParams): Promis
     return { ok: false, reason: "insert_failed" };
   }
   const newTomoriId = newAlterRow.persona_id;
+  const displayedTriggers = newAlterRow.trigger_words;
 
-  // Skip persona config writes for pointer rows because they inherit prompts and nudges from the official preset.
-  const importedPersonaPrompt = typeof presetData.persona_prompt === "string" ? presetData.persona_prompt : null;
   if (!createdAsPointer) {
-    const personaConfigUpdated = await personaRepository.setPersonaConfig(
-      newTomoriId,
-      uniqueTriggers,
-      importedPersonaPrompt,
-    );
-    if (!personaConfigUpdated) {
-      return { ok: false, reason: "config_failed" };
-    }
     if (
       !(await naturalNudgeRepository.savePersonaConfig(newTomoriId, {
         talkativeness: presetData.natural_nudge_talkativeness ?? DEFAULT_NATURAL_NUDGE_TALKATIVENESS,
@@ -256,7 +236,7 @@ export async function importAlterPreset(params: ImportAlterPresetParams): Promis
   invalidateTomoriStateCache(serverDiscId);
 
   log.success(
-    `Successfully imported alter persona "${presetData.tomori_nickname}" with ${uniqueTriggers.length} triggers for ${serverDiscId}`,
+    `Successfully imported alter persona "${presetData.tomori_nickname}" with ${displayedTriggers.length} triggers for ${serverDiscId}`,
   );
 
   return {
@@ -264,9 +244,9 @@ export async function importAlterPreset(params: ImportAlterPresetParams): Promis
     personaId: newTomoriId,
     nickname: presetData.tomori_nickname,
     displayedTriggers,
-    uniqueTriggerCount: uniqueTriggers.length,
+    uniqueTriggerCount: displayedTriggers.length,
     usedMainAvatarFallback,
-    hasNoTriggers,
+    hasNoTriggers: displayedTriggers.length === 0,
     mainPersonaNickname: mainPersona.persona_nickname,
     fallbackAvatarDisplayUrl,
   };

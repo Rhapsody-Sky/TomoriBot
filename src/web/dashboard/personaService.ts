@@ -340,8 +340,7 @@ export class DashboardPersonaService {
         localizer(locale, "commands.persona.import.alter_limit_description", { current, max: maxPersonas }),
       );
     if (allPersonas.length >= max) throw capacityError(allPersonas.length, max);
-    const { nickname, triggerWords } = resolvePresetAlterIdentity(
-      locale,
+    const { nickname } = resolvePresetAlterIdentity(
       getDefaultBotName(locale),
       resolvePresetTriggerWords(preset, locale),
       allPersonas,
@@ -355,7 +354,6 @@ export class DashboardPersonaService {
         nickname,
         preset,
         personaLineageId: lineageId,
-        triggerWords,
         personaPrompt: preset.persona_preset_desc || null,
       });
       if (!added?.persona_id) throw personaSettingsError("persona_preset_add_failed", 500);

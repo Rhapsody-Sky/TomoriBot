@@ -109,14 +109,13 @@ export function resolveAlterPersonaName(
 }
 
 export function resolvePresetAlterIdentity(
-  locale: string,
   defaultName: string,
   presetTriggerWords: string[],
   personas: readonly Pick<TomoriState, "persona_nickname" | "trigger_words">[],
 ) {
   const triggerWords = selectUnclaimedTriggerWords(
     presetTriggerWords,
-    [...getBaseTriggerWords(locale), ...personas.flatMap((persona) => persona.trigger_words ?? [])],
+    personas.flatMap((persona) => persona.trigger_words ?? []),
     { lowercase: false },
   );
   const nickname = resolveAlterPersonaName(
@@ -538,13 +537,7 @@ export async function applyPresetDefault(
       return;
     }
 
-    const { nickname: resolvedAlterName, triggerWords: uniqueAlterTriggers } = resolvePresetAlterIdentity(
-      locale,
-      defaultBotName,
-      presetTriggerWords,
-      allPersonas,
-    );
-    const hasNoTriggers = uniqueAlterTriggers.length === 0;
+    const { nickname: resolvedAlterName } = resolvePresetAlterIdentity(defaultBotName, presetTriggerWords, allPersonas);
     if (!resolvedAlterName) {
       await replyInfoEmbed(modalSubmitInteraction, locale, {
         titleKey: "commands.persona.name_conflict_title",
@@ -560,7 +553,6 @@ export async function applyPresetDefault(
       nickname: resolvedAlterName,
       preset: selectedPreset,
       personaLineageId: shouldUseResolvedLineageId ? resolvedLineageId : null,
-      triggerWords: uniqueAlterTriggers,
       personaPrompt: presetPersonaPrompt,
     });
     invalidateTomoriStateCache(serverDiscId);
@@ -594,7 +586,7 @@ export async function applyPresetDefault(
     }
 
     const newAlterId = insertedValidation.data.persona_id;
-    if (!newAlterId) {
+    if (!newAlterId || !insertedAlterRow) {
       await replyInfoEmbed(modalSubmitInteraction, locale, {
         titleKey: "general.errors.update_failed_title",
         descriptionKey: "general.errors.update_failed_description",
@@ -603,6 +595,8 @@ export async function applyPresetDefault(
       return;
     }
 
+    const uniqueAlterTriggers = insertedAlterRow.trigger_words;
+    const hasNoTriggers = uniqueAlterTriggers.length === 0;
     const descriptionParts = [
       localizer(locale, "commands.persona.import.alter_success_description", {
         nickname: resolvedAlterName,

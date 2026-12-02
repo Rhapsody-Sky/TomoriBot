@@ -176,7 +176,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Preset import - regression", () => {
 
   it("keeps official-preset alter bundles independent and preserves filtered triggers after media restore", async () => {
     const presetLineageId = 900_612;
-    const uniqueTrigger = "_rt_bundle_unique";
+    const uniqueTrigger = "tomori";
     const naming = { prefixes: { neutral: "Dear" }, suffixes: {}, addressTerms: {} };
     await insertCardPreset("_rt_bundle_alter_preset", presetLineageId, []);
     await testSql`UPDATE persona_presets SET preset_trigger_words = ARRAY[${CARD_PRESET_TRIGGER}, ${uniqueTrigger}]::text[],
@@ -213,6 +213,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Preset import - regression", () => {
           (p) => p.persona_id === alterId,
         );
         if (!target) throw new Error("Expected imported alter");
+        expect(target.trigger_words).toEqual(imported.displayedTriggers);
         expect(
           await restorePersonaBundleAssets({ persona: target, serverDiscId: FIXTURE_IDS.serverDiscId, bundle }),
         ).toBe(true);
@@ -231,6 +232,55 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Preset import - regression", () => {
     } finally {
       upload.mockRestore();
       if (alterId) await personaRepository.removePersona(alterId);
+      await testSql`DELETE FROM persona_presets WHERE preset_lineage_id = ${presetLineageId}`;
+      await resetMainPersona(refs.personaId);
+    }
+  });
+
+  it("gives a live preset's default trigger to the oldest alter when the main does not use it", async () => {
+    const presetLineageId = 900_614;
+    const presetTriggers = ["tomori", CARD_PRESET_TRIGGER];
+    const createdPersonaIds: number[] = [];
+    try {
+      await resetMainPersona(refs.personaId);
+      expect(await personaRepository.setPersonaConfig(refs.personaId, [CARD_PRESET_TRIGGER], null)).toBe(true);
+      await insertCardPreset("_rt_alter_trigger_preset", presetLineageId, []);
+      await testSql`
+        UPDATE persona_presets SET preset_trigger_words = ${testSql.array(presetTriggers, "TEXT")}
+        WHERE preset_lineage_id = ${presetLineageId}
+      `;
+
+      for (const nickname of ["_rt_older_alter", "_rt_newer_alter"]) {
+        const imported = await importAlterPreset({
+          client: {} as Client,
+          guild: null,
+          serverDiscId: FIXTURE_IDS.serverDiscId,
+          presetData: cardData(nickname, { preset_lineage_id: presetLineageId, trigger_words: presetTriggers }),
+          identityMode: "fork",
+          avatarImageBuffer: null,
+        });
+        if (!imported.ok) throw new Error("Expected alter card import");
+        createdPersonaIds.push(imported.personaId);
+        expect(imported.displayedTriggers).toEqual(createdPersonaIds.length === 1 ? ["tomori"] : []);
+      }
+
+      const personas = await personaRepository.loadAllForServer(FIXTURE_IDS.serverDiscId);
+      const [olderId, newerId] = createdPersonaIds;
+      expect(personas.find((persona) => persona.persona_id === refs.personaId)?.trigger_words).toEqual([
+        CARD_PRESET_TRIGGER,
+      ]);
+      expect(personas.find((persona) => persona.persona_id === olderId)).toMatchObject({
+        is_pointer: true,
+        trigger_words: ["tomori"],
+      });
+      expect(personas.find((persona) => persona.persona_id === newerId)).toMatchObject({
+        is_pointer: true,
+        trigger_words: [],
+      });
+    } finally {
+      for (const personaId of createdPersonaIds) {
+        await personaRepository.removePersona(personaId);
+      }
       await testSql`DELETE FROM persona_presets WHERE preset_lineage_id = ${presetLineageId}`;
       await resetMainPersona(refs.personaId);
     }
