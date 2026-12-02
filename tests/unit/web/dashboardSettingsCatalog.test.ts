@@ -5,6 +5,8 @@ import { shortTermMemoryRepository } from "@/utils/db/repositories/ShortTermMemo
 import { userNamingRepository } from "@/utils/db/repositories/UserNamingRepository";
 import { personalConfigOperations } from "@/utils/discord/interactions/personalConfigOperations";
 import { createPersona, createServerConfig } from "../../helpers/fixtures";
+import { useEnvSandbox } from "../../helpers/env";
+import { readMotionViewerSettings } from "@/types/motionViewer";
 import { getSettingsCatalog, parseSettingsPatch, serializeSettingsValues } from "@/web/dashboard/settingsCatalog";
 import { initializeLocalizer } from "@/utils/text/localizer";
 import { localizedCopy } from "../../helpers/localeCases";
@@ -14,6 +16,7 @@ import ts from "typescript";
 import { runInNewContext } from "node:vm";
 
 describe("dashboard settings catalog", () => {
+  useEnvSandbox(["MAX_GIF_SIZE_MB"]);
   beforeAll(() => initializeLocalizer());
   afterEach(() => mock.restore());
 
@@ -216,6 +219,44 @@ describe("dashboard settings catalog", () => {
     expect(parseSettingsPatch("stm", { summarizer_instructions_override: "x".repeat(4001) })).toBeNull();
     expect(parseSettingsPatch("stm", { tool_description_override: "" })).toBeNull();
   });
+  it("validates partial Motion Viewer edits independently of the tool switch", () => {
+    const partial = { motion_viewer_gif_mode: "grid", motion_viewer_grid_resolution: 2048 };
+    expect(parseSettingsPatch("motionViewer", partial)).toEqual(partial);
+    expect(parseSettingsPatch("motionViewer", { motion_viewer_enabled: true })).toBeNull();
+    expect(parseSettingsPatch("capabilities", { motion_viewer_enabled: false })).toEqual({
+      motion_viewer_enabled: false,
+    });
+    for (const invalid of [
+      { motion_viewer_gif_mode: "video" },
+      { motion_viewer_max_input_mb: 0 },
+      { motion_viewer_grid_resolution: 2049 },
+      { motion_viewer_frames_per_grid: 1.5 },
+      { motion_viewer_max_grids: 5 },
+    ])
+      expect(parseSettingsPatch("motionViewer", invalid)).toBeNull();
+  });
+
+  it("inherits host changes across servers and rejects overrides above the current limit", () => {
+    const config = createServerConfig();
+    const effective = (override: number | null) =>
+      readMotionViewerSettings({ ...config, motion_viewer_max_input_mb: override }).maxInputMb;
+    delete process.env.MAX_GIF_SIZE_MB;
+    expect([effective(null), effective(80)]).toEqual([25, 50]);
+    process.env.MAX_GIF_SIZE_MB = "12";
+    const field = getSettingsCatalog()
+      .find((section) => section.id === "motionViewer")
+      ?.fields.find((entry) => entry.key === "motion_viewer_max_input_mb");
+    expect(field).toMatchObject({ max: 12, inheritedValue: 12, nullable: true });
+    expect([effective(null), effective(8), effective(80)]).toEqual([12, 8, 12]);
+    expect(parseSettingsPatch("motionViewer", { motion_viewer_max_input_mb: 13 })).toBeNull();
+    const inherit = { motion_viewer_max_input_mb: null };
+    expect(parseSettingsPatch("motionViewer", inherit)).toEqual(inherit);
+    process.env.MAX_GIF_SIZE_MB = "40";
+    expect([effective(null), effective(8), effective(80)]).toEqual([40, 8, 40]);
+    process.env.MAX_GIF_SIZE_MB = "0";
+    expect(effective(8)).toBe(0);
+  });
+
   it("keeps each settings request inside its declared config domain", () => {
     expect(parseSettingsPatch("memory", { memory_tagging_enabled: true })).toEqual({
       memory_tagging_enabled: true,

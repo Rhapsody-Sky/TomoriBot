@@ -76,6 +76,7 @@ export type StructuredContextItem = {
   role: "system" | "user" | "model";
   parts: ContextPart[];
   mediaDescriptors?: MediaDescriptor[];
+  motionAttachments?: Array<Pick<MediaDescriptor, "mediaId" | "kind" | "uri"> & { index: number }>;
   metadataTag?: ContextItemTag;
   mcpToolSchemaFraction?: number;
   messageId?: string;

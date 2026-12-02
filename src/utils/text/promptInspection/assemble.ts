@@ -330,6 +330,7 @@ async function fetchProviderTools(
       conditioning_interactions_enabled: persona.config.conditioning_interactions_enabled,
       dice_rolling_enabled: persona.config.dice_rolling_enabled,
       danbooru_enabled: persona.config.danbooru_enabled,
+      motion_viewer_enabled: persona.config.motion_viewer_enabled,
     },
   };
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getMotionViewerFilePolicy, MOTION_VIEWER_NUMBER_FIELDS, motionViewerEditSchema } from "@/types/motionViewer";
 import { DEFAULT_HUMANIZER_SETTINGS } from "@/constants/humanizer";
 import { createHumanizerCheckboxGroups } from "@/utils/discord/humanizerOptions";
 import { NOTICE_VERBOSITY_LEVELS, TOOL_NOTICE_DEFINITIONS, TOOL_NOTICE_KEYS } from "@/constants/toolNotices";
@@ -20,6 +21,7 @@ export const SETTINGS_SECTION_IDS = [
   "sampling",
   "triggers",
   "capabilities",
+  "motionViewer",
   "memberPermissions",
   "notices",
   "memory",
@@ -54,6 +56,7 @@ export interface SettingsFieldDefinition {
   max?: number;
   step?: number;
   nullable?: boolean;
+  inheritedValue?: number;
   options?: Array<{ value: string | number; label: string; description?: string }>;
 }
 
@@ -163,6 +166,7 @@ const capabilitiesSchema = z
     thread_creation_enabled: z.boolean().optional(),
     imagegen_enabled: z.boolean().optional(),
     videogen_enabled: z.boolean().optional(),
+    motion_viewer_enabled: z.boolean().optional(),
     voice_message_enabled: z.boolean().optional(),
     user_blocking_enabled: z.boolean().optional(),
     time_awareness_enabled: z.boolean().optional(),
@@ -276,6 +280,7 @@ export const SETTINGS_SECTION_SCHEMAS = {
   sampling: samplingSchema,
   triggers: triggersSchema,
   capabilities: capabilitiesSchema,
+  motionViewer: motionViewerEditSchema.partial(),
   memberPermissions: memberPermissionsSchema,
   notices: noticesSchema,
   memory: memorySchema,
@@ -391,7 +396,7 @@ const number = (
   label: string,
   min: number,
   max: number,
-  options: Pick<SettingsFieldDefinition, "step" | "nullable" | "hint"> = {},
+  options: Pick<SettingsFieldDefinition, "step" | "nullable" | "hint" | "inheritedValue"> = {},
 ): SettingsFieldDefinition => ({ key, label, type: "number", min, max, ...options });
 
 const getSettingsCatalogSource = (): SettingsSectionDefinition[] => [
@@ -537,6 +542,37 @@ const getSettingsCatalogSource = (): SettingsSectionDefinition[] => [
     ],
   },
   {
+    id: "motionViewer",
+    eyebrow: localizer("en-US", "commands.config.panel.category_plugins"),
+    title: localizer("en-US", "commands.capabilities.manage.motionviewer_option"),
+    description: localizer("en-US", "commands.config.panel.motion_viewer_description"),
+    fields: [
+      {
+        key: "motion_viewer_gif_mode",
+        label: localizer("en-US", "commands.config.panel.motion_viewer_gif_mode"),
+        hint: localizer("en-US", "commands.config.panel.motion_viewer_gif_mode_hint"),
+        type: "select",
+        options: motionViewerEditSchema.shape.motion_viewer_gif_mode.options.map((value) => ({
+          value,
+          label: localizer("en-US", `commands.config.panel.motion_viewer_mode_${value}`),
+        })),
+      },
+      ...MOTION_VIEWER_NUMBER_FIELDS.map(({ key, limits }) => {
+        const label = localizer("en-US", `commands.config.panel.${key}`);
+        const hintKey = `commands.config.panel.${key}_hint`;
+        if (key === "motion_viewer_max_input_mb") {
+          const policy = getMotionViewerFilePolicy();
+          return number(key, label, limits.min, policy.maxMb, {
+            nullable: true,
+            inheritedValue: policy.defaultMb,
+            hint: localizer("en-US", hintKey, policy),
+          });
+        }
+        return number(key, label, limits.min, limits.max, { hint: localizer("en-US", hintKey) });
+      }),
+    ],
+  },
+  {
     id: "capabilities",
     eyebrow: "Capabilities",
     title: "Tools and media",
@@ -548,6 +584,11 @@ const getSettingsCatalogSource = (): SettingsSectionDefinition[] => [
       toggle("thread_creation_enabled", "Thread creation"),
       toggle("imagegen_enabled", "Image generation"),
       toggle("videogen_enabled", "Video generation"),
+      toggle(
+        "motion_viewer_enabled",
+        localizer("en-US", "commands.capabilities.manage.motionviewer_option"),
+        localizer("en-US", "commands.capabilities.manage.motionviewer_desc"),
+      ),
       toggle("voice_message_enabled", "Voice messages"),
       toggle("emoji_usage_enabled", "Emoji use"),
       toggle("sticker_usage_enabled", "Sticker use"),

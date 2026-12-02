@@ -298,7 +298,7 @@ export async function buildChatTurnContext(turn: ChatTurn): Promise<ChatTurnCont
   const streamingContext: StreamingContext = {
     disableYouTubeProcessing: false,
     disableProfilePictureProcessing: false,
-    disableGifProcessing: false,
+    disableMotionViewer: false,
     disableCrossChannelMessage: false,
     disableMessageMetadataContext: false,
     forceReason: incoming.forceReason,

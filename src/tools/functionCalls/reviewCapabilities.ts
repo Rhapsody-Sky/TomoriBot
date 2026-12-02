@@ -74,6 +74,7 @@ function buildToolAssemblyState(context: ToolContext): ToolStateForContext {
       conditioning_interactions_enabled: config.conditioning_interactions_enabled,
       dice_rolling_enabled: config.dice_rolling_enabled,
       danbooru_enabled: config.danbooru_enabled,
+      motion_viewer_enabled: config.motion_viewer_enabled,
     },
   };
 }

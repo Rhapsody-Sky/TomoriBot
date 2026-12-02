@@ -2,6 +2,7 @@ import type { TomoriState } from "@/types/db/schema";
 import type { ContextPart, MediaDescriptor, StructuredContextItem } from "@/types/misc/context";
 import { getOpenRouterCapabilities, isOpenRouterCapabilityCacheReady } from "@/utils/cache/openrouterCapabilityCache";
 import { log } from "@/utils/misc/logger";
+import { providerUsesApiFamily } from "@/utils/provider/providerInfoRegistry";
 import { createToolPromptMacroResolverForState } from "@/utils/tools/toolPromptMacros";
 
 interface MediaCapabilities {
@@ -22,6 +23,7 @@ export async function resolveMediaForModel(
   const toolPromptMacroResolver = createToolPromptMacroResolverForState(tomoriState, deliberateToolAllowedNames);
   const capabilities = resolveEffectiveMediaCapabilities(tomoriState);
   const hasVisionTool = !!tomoriState.vision_llm && !capabilities.seesImages;
+  const motionIndices = new Map<string, number>();
   const resolvedItems: StructuredContextItem[] = [];
 
   for (const item of contextItems) {
@@ -34,9 +36,9 @@ export async function resolveMediaForModel(
       continue;
     }
 
-    const { mediaParts, systemParts } = await resolveItemMedia({
+    const { mediaParts, systemParts, motionAttachments } = await resolveItemMedia({
       descriptors,
-      tomoriState,
+      motionIndices,
       capabilities,
       hasVisionTool,
       expandToolMacros: (text) => toolPromptMacroResolver.expand(text),
@@ -49,6 +51,7 @@ export async function resolveMediaForModel(
           ...baseItem,
           role: "user",
           parts: systemParts,
+          ...(motionAttachments.length && { motionAttachments }),
         });
       }
 
@@ -67,6 +70,7 @@ export async function resolveMediaForModel(
       resolvedItems.push({
         ...baseItem,
         parts: resolvedParts,
+        ...(motionAttachments.length && { motionAttachments }),
       });
     }
   }
@@ -76,22 +80,54 @@ export async function resolveMediaForModel(
 
 async function resolveItemMedia(params: {
   descriptors: MediaDescriptor[];
-  tomoriState: TomoriState;
+  motionIndices: Map<string, number>;
   capabilities: MediaCapabilities;
   hasVisionTool: boolean;
   expandToolMacros: (text: string) => Promise<string>;
   messageId?: string;
-}): Promise<{ mediaParts: ContextPart[]; systemParts: ContextPart[] }> {
+}) {
+  const motionAttachments: NonNullable<StructuredContextItem["motionAttachments"]> = [];
   const mediaParts: ContextPart[] = [];
   const systemParts: ContextPart[] = [];
   const outsideWindow = params.descriptors.filter((descriptor) => !descriptor.withinWindow);
+  const usesViewer = (descriptor: MediaDescriptor) =>
+    params.capabilities.seesImages &&
+    (descriptor.kind === "image"
+      ? isGifDescriptor(descriptor)
+      : !descriptor.isYouTubeLink && !params.capabilities.seesVideos);
+  const viewer = params.descriptors.some(usesViewer)
+    ? await params.expandToolMacros("{{if tool:process_gif}}{motion_viewer_tool}{{/if}}")
+    : "";
 
   if (outsideWindow.length > 0) {
-    systemParts.push(resolveOutsideWindowNotice(outsideWindow, params.capabilities));
-    return { mediaParts, systemParts };
+    systemParts.push(
+      resolveOutsideWindowNotice(outsideWindow, params.capabilities, !!viewer && outsideWindow.some(usesViewer)),
+    );
+    return { mediaParts, systemParts, motionAttachments };
   }
 
-  const imageDescriptors = params.descriptors.filter((descriptor) => descriptor.kind === "image");
+  const remainingDescriptors: MediaDescriptor[] = [];
+  for (const descriptor of params.descriptors) {
+    if (!usesViewer(descriptor)) {
+      remainingDescriptors.push(descriptor);
+      continue;
+    }
+
+    const { mediaId, kind } = descriptor;
+    let instruction = "Its frames are unavailable.";
+    if (viewer) {
+      const index = (params.motionIndices.get(mediaId) ?? 0) + 1;
+      params.motionIndices.set(mediaId, index);
+      motionAttachments.push({ mediaId, kind, uri: descriptor.fallbackUri ?? descriptor.uri, index });
+      instruction = `Use ${viewer} with media_id ${mediaId} and attachment_index ${index} when you need its visual contents.`;
+    }
+    systemParts.push({
+      type: "text",
+      text: `[System: This message (ID: ${mediaId}) contains a ${kind === "image" ? "GIF" : "video"}. ${instruction}]`,
+    });
+  }
+
+  const imageDescriptors = remainingDescriptors.filter((descriptor) => descriptor.kind === "image");
   if (imageDescriptors.length > 0) {
     if (params.capabilities.seesImages) {
       mediaParts.push(...materializeImageParts(imageDescriptors, params.messageId));
@@ -110,7 +146,7 @@ async function resolveItemMedia(params: {
     }
   }
 
-  const videoDescriptors = params.descriptors.filter((descriptor) => descriptor.kind === "video");
+  const videoDescriptors = remainingDescriptors.filter((descriptor) => descriptor.kind === "video");
   if (videoDescriptors.length > 0) {
     if (params.capabilities.seesVideos) {
       mediaParts.push(...materializeVideoParts(videoDescriptors, params.messageId));
@@ -125,10 +161,14 @@ async function resolveItemMedia(params: {
     }
   }
 
-  return { mediaParts, systemParts };
+  return { mediaParts, systemParts, motionAttachments };
 }
 
-function resolveOutsideWindowNotice(descriptors: MediaDescriptor[], capabilities: MediaCapabilities): ContextPart {
+function resolveOutsideWindowNotice(
+  descriptors: MediaDescriptor[],
+  capabilities: MediaCapabilities,
+  hasMotionViewer: boolean,
+): ContextPart {
   const description = buildMediaDescriptionFromDescriptors(descriptors);
   const viewableOutsideWindow = descriptors.some((descriptor) =>
     descriptor.kind === "image" ? capabilities.seesImages : capabilities.seesVideos,
@@ -136,7 +176,7 @@ function resolveOutsideWindowNotice(descriptors: MediaDescriptor[], capabilities
 
   // Replying re-attaches a referenced message's media to the reply itself, which is always
   // inside the window, so it is the only way back to media this far up the history.
-  if (viewableOutsideWindow) {
+  if (viewableOutsideWindow || hasMotionViewer) {
     return {
       type: "text",
       text: `[System: This message (${buildMediaIdLabel(descriptors)}) contained ${description}, but it is outside the current media context window. Ask the user to reply to that message if you need to see it. The media ID can still be used with tools that accept media references.]`,
@@ -152,7 +192,8 @@ function resolveOutsideWindowNotice(descriptors: MediaDescriptor[], capabilities
 function resolveEffectiveMediaCapabilities(tomoriState: TomoriState): MediaCapabilities {
   const baseCapabilities = {
     seesImages: tomoriState.llm.sees_images,
-    seesVideos: tomoriState.llm.sees_videos,
+    seesVideos:
+      tomoriState.llm.sees_videos && !providerUsesApiFamily(tomoriState.llm.llm_provider, "openai-compatible"),
   };
 
   if (

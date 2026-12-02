@@ -92,6 +92,7 @@ function safeTestState(state: TomoriState): TomoriState {
       conditioning_interactions_enabled: false,
       dice_rolling_enabled: false,
       danbooru_enabled: false,
+      motion_viewer_enabled: false,
       user_info_updates_enabled: false,
     },
   };

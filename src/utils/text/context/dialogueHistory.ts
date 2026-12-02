@@ -380,6 +380,7 @@ function appendVideoDescriptors(params: Parameters<typeof appendMediaDescriptors
     params.mediaDescriptors.push({
       kind: "video",
       uri: attachment.isYouTubeLink ? attachment.url : attachment.proxyUrl,
+      ...(attachment.url !== attachment.proxyUrl && { fallbackUri: attachment.url }),
       mimeType: attachment.mimeType,
       mediaId,
       withinWindow: true,

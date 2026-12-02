@@ -80,7 +80,7 @@ export interface StreamingContext {
   speechToolState?: { userId?: number; selection?: string };
   disableYouTubeProcessing: boolean;
   disableProfilePictureProcessing?: boolean;
-  disableGifProcessing?: boolean;
+  disableMotionViewer?: boolean;
   disableConditioningInteraction?: boolean;
   disableCrossChannelMessage?: boolean;
   disableMessageMetadataContext?: boolean;
@@ -264,6 +264,7 @@ export interface ToolAssemblyState {
     conditioning_interactions_enabled: boolean;
     dice_rolling_enabled: boolean;
     danbooru_enabled: boolean;
+    motion_viewer_enabled: boolean;
   };
 }
 

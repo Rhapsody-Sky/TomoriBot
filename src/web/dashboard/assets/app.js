@@ -280,6 +280,7 @@
       panels: [
         {
           section: "capabilities",
+          mediaTab: "media_general",
           titleKey: "tools",
           descriptionKey: "tools_hint",
           fields: [
@@ -289,6 +290,7 @@
             "thread_creation_enabled",
             "imagegen_enabled",
             "videogen_enabled",
+            "motion_viewer_enabled",
             "user_blocking_enabled",
             "conditioning_interactions_enabled",
             "dice_rolling_enabled",
@@ -297,9 +299,11 @@
         },
         {
           section: "speech",
+          mediaTab: "media_voice",
           sources: [{ section: "capabilities", fields: ["voice_message_enabled"] }, { section: "speech" }],
         },
-        { section: "novelai" },
+        { section: "novelai", mediaTab: "media_novelai" },
+        { section: "motionViewer", mediaTab: "media_motion" },
       ],
     },
     {
@@ -352,6 +356,7 @@
     statsRangeEditing: false,
     statsHistoryModel: null,
     settingsGroup: "conversation",
+    mediaSection: "capabilities",
     loading: false,
   };
 
@@ -1623,11 +1628,24 @@
       for (const group of settingsGroups) {
         const route = { view: "settings", settingsGroup: group.id };
         const path = `${ui("nav_server_settings")} / ${ui(group.labelKey)}`;
-        for (const panel of group.panels) addMarkup(renderSettingsPanel(panel), route, path);
+        for (const panel of group.panels) {
+          if (panel.mediaTab) {
+            const title = ui(panel.mediaTab);
+            const destination = { ...route, mediaSection: panel.section };
+            page("settings", title, { ...destination, path });
+            addMarkup(renderSettingsPanel(panel), destination, `${path} / ${title}`);
+          } else addMarkup(renderSettingsPanel(panel), route, path);
+        }
         if (group.id === "conversation") addMarkup(renderDraftingPanel(), route, path);
         if (group.id === "models") addMarkup(renderLogitBiasPanel(), route, path);
         if (group.id === "memory") addMarkup(renderStmCategories(), route, path);
-        if (group.id === "media") page("settings", ui("tool_phrases"), { ...route, path, tag: "h3" });
+        if (group.id === "media")
+          page("settings", ui("tool_phrases"), {
+            ...route,
+            mediaSection: "capabilities",
+            path: `${path} / ${ui("media_general")}`,
+            tag: "h3",
+          });
         if (group.id === "channels" && !state.overview.guild?.isDirectMessage)
           page("settings", ui("random_schedules"), { ...route, path, tag: "h3" });
       }
@@ -6097,7 +6115,9 @@
     if (field.type === "number") {
       const legacyZero = field.key === "cooldown_length" && value === 0;
       const hint = legacyZero ? ui("cooldown_legacy_zero") : field.hint;
-      return `<label class="field">${fieldLabel(field.label, hint)}<input name="${escapeHtml(field.key)}" type="number" min="${field.min}" max="${field.max}" step="${field.step || 1}" value="${legacyZero ? "" : formatStoredParameterValue(value)}"${field.nullable || legacyZero ? "" : " required"}></label>`;
+      const inherits = field.inheritedValue !== undefined;
+      const displayValue = inherits && value != null ? Math.min(value, field.max) : value;
+      return `<label class="field">${fieldLabel(field.label, hint)}<input name="${escapeHtml(field.key)}" type="number" min="${field.min}" max="${field.max}" step="${field.step || 1}" value="${legacyZero ? "" : formatStoredParameterValue(displayValue)}"${inherits ? ` placeholder="${field.inheritedValue}"` : ""}${inherits && field.max === 0 ? " disabled" : ""}${field.nullable || legacyZero ? "" : " required"}></label>`;
     }
     return `<label class="field span-all">${fieldLabel(field.label, field.hint)}<input name="${escapeHtml(field.key)}" value="${escapeHtml(Array.isArray(value) ? value.join(", ") : (value ?? ""))}"></label>`;
   }
@@ -6739,6 +6759,51 @@
     });
   }
 
+  function showMotionPreview(form, preview) {
+    const seconds = new Intl.NumberFormat(undefined, {
+      style: "unit",
+      unit: "second",
+      unitDisplay: "narrow",
+      maximumSignificantDigits: 3,
+    });
+    const render = () => {
+      const fileLimit = form.elements.motion_viewer_max_input_mb;
+      if (fileLimit.max === "0") {
+        preview.textContent = ui("motion_host_disabled");
+        return;
+      }
+      if ([...form.querySelectorAll("input[type=number]")].some((input) => !input.validity.valid)) {
+        preview.textContent = ui("motion_preview_invalid");
+        return;
+      }
+      const fields = form.elements;
+      const inputBits = Number(fileLimit.value || fileLimit.placeholder) * 1024 * 1024 * 8;
+      const grids = fields.motion_viewer_max_grids.valueAsNumber;
+      const frames = grids * fields.motion_viewer_frames_per_grid.valueAsNumber;
+      const rows = [
+        ["720p", 3],
+        ["1080p", 6],
+        ["4K", 18],
+      ].map(([resolution, mbps]) => {
+        const duration = inputBits / (mbps * 1_000_000);
+        return `<tr><th scope="row">${resolution} <small>${mbps}&nbsp;Mbps</small></th><td class="num">${seconds.format(duration)}</td><td class="num">${frames === 1 ? escapeHtml(ui("motion_one_frame")) : seconds.format(duration / frames)}</td></tr>`;
+      });
+      preview.innerHTML = `<div class="stats">
+        <div><strong>${frames}</strong><small>${escapeHtml(ui("motion_frame_budget"))}</small></div>
+        <div><strong>${grids}</strong><small>${escapeHtml(ui("motion_sheets"))}</small></div>
+        <div><strong>${fields.motion_viewer_grid_resolution.valueAsNumber} px</strong><small>${escapeHtml(ui("motion_long_edge"))}</small></div>
+      </div>
+      <div class="table-wrap"><table aria-label="${escapeHtml(ui("motion_video_estimates"))}"><thead><tr>
+        <th scope="col">${escapeHtml(ui("motion_source"))}</th><th scope="col" class="num">${escapeHtml(ui("motion_duration"))}</th>
+        <th scope="col" class="num">${escapeHtml(ui("motion_interval"))}</th>
+      </tr></thead><tbody>${rows.join("")}</tbody></table></div>
+      <p class="hint">${escapeHtml(ui(fields.motion_viewer_gif_mode.value === "grid" ? "motion_gif_grid" : "motion_gif_individual"))}</p>`;
+    };
+    form.addEventListener("input", render);
+    form.addEventListener("change", render);
+    render();
+  }
+
   function renderSettings(workspace) {
     if (!state.overview.settings) {
       workspace.innerHTML = `<section class="card"><div class="empty-note"><strong>${escapeHtml(ui("settings_manage_required"))}</strong></div></section>`;
@@ -6759,10 +6824,19 @@
           ${settingsGroups.map((group) => `<button type="button" id="server-settings-${group.id}" role="tab" aria-controls="server-settings-stage" data-settings-group="${group.id}">${navigationIcon(group.icon)}${escapeHtml(ui(group.labelKey))}</button>`).join("")}
         </nav>
         <section id="server-settings-stage" class="stage" role="tabpanel">
-          <div class="toolbar"><div class="actions">
+          <div class="toolbar">
+            <nav class="segmented" data-fx="indicator" data-overflow role="tablist" aria-label="${escapeHtml(ui("tools"))}" data-media-tabs hidden>
+              ${settingsGroups
+                .find((group) => group.id === "media")
+                .panels.map(
+                  (panel) =>
+                    `<button type="button" id="media-tab-${panel.section}" role="tab" data-media-section="${panel.section}" aria-controls="server-settings-content">${escapeHtml(ui(panel.mediaTab))}</button>`,
+                )
+                .join("")}
+            </nav><div class="actions">
             <button class="button icon" type="button" data-overview-refresh aria-label="${escapeHtml(ui("refresh_all"))}">${navigationIcon("refresh-cw")}</button>
           </div></div>
-          <div class="card-columns" data-server-settings-content></div>
+          <div class="card-columns" id="server-settings-content" data-server-settings-content></div>
         </section>`;
     }
     const activeGroup = settingsGroups.find((group) => group.id === state.settingsGroup) || settingsGroups[0];
@@ -6776,14 +6850,35 @@
       .querySelector("#server-settings-stage")
       .setAttribute("aria-labelledby", `server-settings-${activeGroup.id}`);
     const content = workspace.querySelector("[data-server-settings-content]");
+    const media = activeGroup.id === "media";
+    const motion = media && state.mediaSection === "motionViewer";
+    workspace.querySelector("[data-media-tabs]").hidden = !media;
+    for (const tab of workspace.querySelectorAll("[data-media-section]")) {
+      const selected = tab.dataset.mediaSection === state.mediaSection;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    if (media) {
+      content.setAttribute("role", "tabpanel");
+      content.setAttribute("aria-labelledby", `media-tab-${state.mediaSection}`);
+    } else {
+      content.removeAttribute("role");
+      content.removeAttribute("aria-labelledby");
+    }
+    content.className = motion ? "split" : "card-columns";
     content.innerHTML = `
-      ${activeGroup.id === "media" ? '<section class="card" id="tool-phrase-panel"></section>' : ""}
-      ${activeGroup.panels.map((panel) => renderSettingsPanel(panel)).join("")}
+      ${media && state.mediaSection === "capabilities" ? '<section class="card" id="tool-phrase-panel"></section>' : ""}
+      ${activeGroup.panels
+        .filter((panel) => !media || panel.section === state.mediaSection)
+        .map(renderSettingsPanel)
+        .join("")}
+      ${motion ? `<aside class="card">${personaCardHead(ui("motion_video_estimates"), ui("motion_estimates_hint"))}<div class="stack" data-motion-preview aria-live="polite"></div></aside>` : ""}
       ${activeGroup.id === "conversation" ? '<div id="response-drafting-workspace" class="card"></div>' : ""}
       ${activeGroup.id === "models" ? renderLogitBiasPanel() : ""}
       ${activeGroup.id === "memory" ? renderStmCategories() : ""}
       ${activeGroup.id === "channels" && !state.overview.guild.isDirectMessage ? '<section class="card" id="random-schedule-panel"></section>' : ""}`;
     initDraftForms(content);
+    if (motion) showMotionPreview(content.querySelector("form"), content.querySelector("[data-motion-preview]"));
     enhanceDashboard(content);
     window.TomoriFX.stagger(content);
     resizeAutoGrowTextareas(content);
@@ -8268,6 +8363,11 @@
         continue;
       }
       if (!input) continue;
+      if (
+        field.inheritedValue !== undefined &&
+        formBaselines.get(form)?.find((entry) => entry.name === field.key)?.value === input.value
+      )
+        continue;
       if (field.key === "cooldown_type" || field.key === "cooldown_length") {
         const saved = state.overview.settings.values[section.id]?.[field.key];
         if (input.value !== "" && Number(input.value) !== saved) patch[field.key] = Number(input.value);
@@ -9296,7 +9396,7 @@
     }
     const group = event.target.closest?.(".quick, .dock, .segmented, .deck");
     const current = event.target.closest?.(
-      "[data-persona-select], [data-persona-panel], [data-design-choice], [data-history-timeframe], [data-profile-tab], [data-settings-group], [data-channel-tab][role=tab], [data-provider-panel][role=tab], [data-connection-select][role=tab], [data-moderation-tab][role=tab], [data-site-tab][role=tab], [data-site-page][role=tab], [data-nudge-tab][role=tab], [data-nudge-category][role=tab], .deck-card[aria-pressed]",
+      "[data-persona-select], [data-persona-panel], [data-design-choice], [data-history-timeframe], [data-profile-tab], [data-settings-group], [data-media-section], [data-channel-tab][role=tab], [data-provider-panel][role=tab], [data-connection-select][role=tab], [data-moderation-tab][role=tab], [data-site-tab][role=tab], [data-site-page][role=tab], [data-nudge-tab][role=tab], [data-nudge-category][role=tab], .deck-card[aria-pressed]",
     );
     if (group?.contains(current) && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
       const items = [...group.querySelectorAll(":scope > button:not([hidden], [disabled], .more-pill)")];
@@ -9472,6 +9572,7 @@
       if (entry.statsRangeEditing) state.statsRangeEditing = true;
       if (entry.profileTab) profileTab = entry.profileTab;
       if (entry.settingsGroup) state.settingsGroup = entry.settingsGroup;
+      if (entry.mediaSection) state.mediaSection = entry.mediaSection;
       if (entry.personaPanel) {
         state.personaPanel = entry.personaPanel;
         state.personaId = entry.personaId;
@@ -9766,7 +9867,7 @@
     if (
       savingForms &&
       event.target.closest(
-        "[data-nav], [data-persona-select], [data-persona-panel], [data-profile-tab], [data-settings-group], [data-provider-panel], [data-guild-select], [data-overview-refresh], [data-provider-refresh]",
+        "[data-nav], [data-persona-select], [data-persona-panel], [data-profile-tab], [data-settings-group], [data-media-section], [data-provider-panel], [data-guild-select], [data-overview-refresh], [data-provider-refresh]",
       )
     ) {
       toast(ui("saving"));
@@ -10125,12 +10226,13 @@
       profileSection.focus({ preventScroll: true });
       return;
     }
-    const settingsGroup = event.target.closest("[data-settings-group]");
-    if (settingsGroup) {
-      if (state.settingsGroup === settingsGroup.dataset.settingsGroup) return;
-      state.settingsGroup = settingsGroup.dataset.settingsGroup;
-      renderSettings(settingsGroup.closest("[data-dashboard-view]"));
-      settingsGroup.focus({ preventScroll: true });
+    const settingsTab = event.target.closest("[data-settings-group], [data-media-section]");
+    if (settingsTab) {
+      const key = settingsTab.hasAttribute("data-settings-group") ? "settingsGroup" : "mediaSection";
+      if (state[key] === settingsTab.dataset[key]) return;
+      state[key] = settingsTab.dataset[key];
+      renderSettings(settingsTab.closest("[data-dashboard-view]"));
+      settingsTab.focus({ preventScroll: true });
       return;
     }
     const nav = event.target.closest("[data-nav]");

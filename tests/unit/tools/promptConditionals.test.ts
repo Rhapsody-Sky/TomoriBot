@@ -68,6 +68,7 @@ const TOOL_STATE = {
     conditioning_interactions_enabled: false,
     dice_rolling_enabled: false,
     danbooru_enabled: true,
+    motion_viewer_enabled: true,
   },
 } satisfies ToolStateForContext;
 
@@ -422,6 +423,7 @@ describe("prompt macro resolver condition integration", () => {
         conditioning_interactions_enabled: false,
         dice_rolling_enabled: false,
         danbooru_enabled: true,
+        motion_viewer_enabled: true,
         imagegen_enabled: false,
         videogen_enabled: true,
         voice_message_enabled: false,

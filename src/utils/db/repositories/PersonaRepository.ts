@@ -2202,6 +2202,8 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
         -- 4. server_capabilities_configs
         scaps.emoji_usage_enabled, scaps.sticker_usage_enabled, scaps.web_search_enabled,
         scaps.manage_message_enabled, scaps.thread_creation_enabled, scaps.conditioning_interactions_enabled, scaps.dice_rolling_enabled, scaps.imagegen_enabled,
+        scaps.motion_viewer_enabled, scaps.motion_viewer_max_input_mb, scaps.motion_viewer_gif_mode,
+        scaps.motion_viewer_grid_resolution, scaps.motion_viewer_frames_per_grid, scaps.motion_viewer_max_grids,
         scaps.danbooru_enabled, scaps.videogen_enabled, scaps.voice_message_enabled, scaps.user_blocking_enabled,
         scaps.time_awareness_enabled,
         scaps.tool_use_enabled,
@@ -2316,6 +2318,8 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
         -- 4. server_capabilities_configs
         scaps.emoji_usage_enabled, scaps.sticker_usage_enabled, scaps.web_search_enabled,
         scaps.manage_message_enabled, scaps.thread_creation_enabled, scaps.conditioning_interactions_enabled, scaps.dice_rolling_enabled, scaps.imagegen_enabled,
+        scaps.motion_viewer_enabled, scaps.motion_viewer_max_input_mb, scaps.motion_viewer_gif_mode,
+        scaps.motion_viewer_grid_resolution, scaps.motion_viewer_frames_per_grid, scaps.motion_viewer_max_grids,
         scaps.danbooru_enabled, scaps.videogen_enabled, scaps.voice_message_enabled, scaps.user_blocking_enabled,
         scaps.time_awareness_enabled,
         scaps.tool_use_enabled,

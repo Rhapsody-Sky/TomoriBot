@@ -378,6 +378,7 @@ export class VertexProvider
           conditioning_interactions_enabled: tomoriState.config.conditioning_interactions_enabled,
           dice_rolling_enabled: tomoriState.config.dice_rolling_enabled,
           danbooru_enabled: tomoriState.config.danbooru_enabled,
+          motion_viewer_enabled: tomoriState.config.motion_viewer_enabled,
         },
       };
 

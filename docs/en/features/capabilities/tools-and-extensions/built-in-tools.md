@@ -28,12 +28,39 @@ whether the active model supports tool calling, which usually names the setting 
 | Read document | `{document_tool}` | - | Extract text from a PDF or any UTF-8 text file: source code (`.py`/`.ts`/`.rs`/…), `.json`, `.yaml`, `.md`, `.txt`, and any non-binary attachment. |
 | Reveal message metadata | `{message_metadata_tool}` | - | Annotate recent turns with handles and timestamps for precise targeting. |
 | Process YouTube video | `{youtube_tool}` | model with video support | Analyze a specific YouTube link on demand. |
+| Motion Viewer | `{motion_viewer_tool}` | `motion_viewer_enabled` + model with image support | Inspect an animated GIF or sample a video attachment as timestamped images. |
 | Analyze image | `{image_analysis_tool}` | configured `vision_llm` | Delegate image understanding to a separate vision model. |
 | Generate image / anime image | `{image_generation_tool}` / `{anime_image_generation_tool}` | `imagegen_enabled` + capable provider | Generate or edit images (see [Media Generation](/features/capabilities/media-generation/image-generation/)). |
 | Danbooru tag lookup | `{tag_search_tool}` | `danbooru_enabled` | Turn character names, nicknames, and tag guesses into exact Danbooru tags (see [Danbooru Tag Lookup](/features/capabilities/tools-and-extensions/danbooru/)). |
 | Danbooru art search | `{booru_post_search_tool}` | `danbooru_enabled` | Post up to 4 existing Danbooru images for 1 or 2 tags (see [Art Search and Post Reading](/features/capabilities/tools-and-extensions/danbooru/#art-search-and-post-reading)). |
 | Danbooru post read | - | `danbooru_enabled` | Read the grouped tags of one Danbooru post from its ID or link. |
 | Generate voice message | `{voice_message_tool}` | ElevenLabs key + persona voice + `voice_message_enabled` | Send a spoken Discord voice reply. |
+
+### Motion Viewer
+<!-- anchor: motion-viewer -->
+
+Attach a GIF or video and ask Tomori about the movement. Models with native video support keep their
+usual video input. For an image-capable model, Motion Viewer can sample the video and send contact
+sheets in chronological order. Each tile has a timestamp. The sheets contain pictures only, so they
+cannot tell Tomori what someone said. A brief action between two samples can be missed.
+
+With `Manage Server`, open `Server settings` > `Tools & media` > `Motion Viewer` in the dashboard,
+or open `/config` > `Plugins` > `Motion Viewer` in Discord. Both edit the same server settings.
+You can turn the tool on or off under `General` in the dashboard or `Available Tools` in Discord.
+
+| Setting | Default | Effect |
+|---|---|---|
+| Input file limit | Host default (normally 25 MB) | Largest GIF or video the viewer will open. Leave blank to follow the host default, or enter a size within the displayed host limit. |
+| GIF output | Individual frames | Sends up to 10 stills with their start and end times. Choose the grid to use the same image budget as videos. |
+| Grid resolution | 1280 px | Maximum length of the longest edge of a whole contact sheet. |
+| Frames per grid | 9 | Maximum number of tiles sharing one sheet. Fewer tiles leave more room for each picture. |
+| Grids per upload | 2 | Caps the number of sheets sent to the model for one attachment. |
+
+The default budget fits up to 18 video frames. The dashboard preview estimates how long a video
+could fit at the file limit and how far apart the samples would be. At 6 Mbps, 25 MB holds about
+35 seconds, with a sample about every 1.9 seconds. A recording at the same resolution can have a
+different bitrate and duration. If a clip exceeds the limit, upload a shorter excerpt or a
+smaller copy. Very large frame dimensions or a slow decode can also stop processing.
 
 ### Conditional prompt blocks
 <!-- anchor: conditional-prompt-blocks -->

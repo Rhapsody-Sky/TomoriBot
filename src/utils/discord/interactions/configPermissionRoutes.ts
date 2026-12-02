@@ -1,4 +1,5 @@
-import type { ModalSubmitInteraction } from "discord.js";
+import { ComponentType, type ModalSubmitInteraction } from "discord.js";
+import { MOTION_VIEWER_NUMBER_FIELDS, motionViewerConfigSchema, motionViewerEditSchema } from "@/types/motionViewer";
 import type { PanelAction } from "@/constants/panelActions";
 import type { TomoriState } from "@/types/db/schema";
 import {
@@ -22,6 +23,7 @@ import {
   CONFIG_PERMISSIONS_CHECKBOX_GROUP_PREFIX,
   CONFIG_PERMISSIONS_CHECKBOX_GROUP_SIZE,
   buildConfigPermissionsManageModal,
+  buildMotionViewerModal,
 } from "@/utils/discord/ui/configBehaviorModals";
 import { buildConfigModalFieldId } from "@/utils/discord/ui/configModals";
 import { configRepository } from "@/utils/db/repositories";
@@ -31,9 +33,13 @@ import { hasOptApiKey } from "@/utils/security/crypto";
 import { localizer } from "@/utils/text/localizer";
 import { replyPanelReceipt } from "@/utils/discord/ui/panel";
 
-export const CONFIG_PERMISSION_MODAL_OPEN_ACTIONS = new Set<ConfigPanelRoute["action"]>(["permissions-manage-open"]);
+export const CONFIG_PERMISSION_MODAL_OPEN_ACTIONS = new Set<ConfigPanelRoute["action"]>([
+  "permissions-manage-open",
+  "motion-viewer-open",
+]);
 
 export const CONFIG_PERMISSION_MODAL_SUBMIT_ACTIONS = new Set<ConfigPanelRoute["action"]>([
+  "motion-viewer-submit",
   "permissions-manage-submit",
 ]);
 
@@ -108,6 +114,54 @@ async function runPermissionWrite(
 ): Promise<PermissionWriteOutcome | null> {
   const state = stateFromScope(scope);
   if (!state) return null;
+
+  if (route.action === "motion-viewer-submit") {
+    const submitted = modal(interaction);
+    const numbers = MOTION_VIEWER_NUMBER_FIELDS.map(({ key }) => {
+      const field = submitted.fields.fields.get(buildConfigModalFieldId(key, route.nonce));
+      const raw =
+        field?.type === ComponentType.TextInput && typeof field.value === "string" ? field.value.trim() : undefined;
+      if (key === "motion_viewer_max_input_mb" && raw === "") return [key, null];
+      return [key, raw && /^\d+$/.test(raw) ? Number(raw) : undefined];
+    });
+    const modeId = buildConfigModalFieldId("motion_viewer_gif_mode", route.nonce);
+    const mode = dependencies.takeSelectValue(submitted.id, modeId);
+    const modeType = Number(submitted.fields.fields.get(modeId)?.type);
+    const parsed = motionViewerConfigSchema.safeParse({
+      ...Object.fromEntries(numbers),
+      motion_viewer_gif_mode: modeType === ComponentType.RadioGroup ? mode : undefined,
+    });
+    const size = parsed.data?.motion_viewer_max_input_mb;
+    const sizeChanged = size !== state.config.motion_viewer_max_input_mb;
+    if (
+      !parsed.success ||
+      (sizeChanged && !motionViewerEditSchema.shape.motion_viewer_max_input_mb.safeParse(size).success)
+    ) {
+      return {
+        receipt: receipt(
+          route.locale,
+          "warning",
+          "commands.config.panel.invalid_input_heading",
+          "commands.config.panel.motion_viewer_invalid",
+        ),
+      };
+    }
+    const { motion_viewer_max_input_mb, ...patch } = parsed.data;
+    const updated = await configRepository.updateCapabilitiesConfig(
+      state.server_id,
+      sizeChanged ? { ...patch, motion_viewer_max_input_mb } : patch,
+    );
+    if (!updated) return { receipt: writeFailed(route.locale) };
+    invalidateTomoriStateCache(scope.serverDiscId);
+    return {
+      receipt: receipt(
+        route.locale,
+        "success",
+        "commands.config.panel.state_updated_heading",
+        "commands.config.panel.state_updated_detail",
+      ),
+    };
+  }
 
   if (route.action === "permissions-tool-use-set") {
     const current = state.config.tool_use_enabled ?? true;
@@ -244,6 +298,14 @@ export async function handleConfigPermissionModalOpen(
     return true;
   }
 
+  if (route.action === "motion-viewer-open") {
+    await dependencies.showModal(
+      interaction,
+      buildMotionViewerModal(route.locale, dependencies.createNonce(), state.config),
+    );
+    return true;
+  }
+
   const view = await dependencies.loadPermissionsView(state);
   const manageRoute = route as ConfigPermissionManageRoute;
   await dependencies.showModal(
@@ -290,7 +352,9 @@ export async function handleConfigPermissionRoutes(context: ConfigPermissionRout
       ? "rules"
       : route.action === "permissions-manage-submit"
         ? route.page
-        : "available-tools";
+        : route.action === "motion-viewer-submit"
+          ? "motion-viewer"
+          : "available-tools";
   await repaint(interaction, {
     locale: route.locale,
     scope: refreshed,

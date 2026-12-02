@@ -289,10 +289,14 @@ export async function runHiddenImageTurn(params: HiddenImageTurnParams): Promise
     sees_images: true,
     ...(tomoriState.llm.llm_provider === "openrouter" ? { llm_codename: "other-model" } : {}),
   };
-  contextItems = await resolveMediaForModel(contextItems, {
-    ...tomoriState,
-    llm: mediaResolutionLlm,
-  });
+  contextItems = await resolveMediaForModel(
+    contextItems,
+    {
+      ...tomoriState,
+      llm: mediaResolutionLlm,
+    },
+    [],
+  );
 
   const targetToolName = backend === "current_provider" ? "generate_image" : "generate_image_nai";
 
@@ -303,7 +307,7 @@ export async function runHiddenImageTurn(params: HiddenImageTurnParams): Promise
     textCredentialSource: credentials.source,
     disableYouTubeProcessing: true,
     disableProfilePictureProcessing: true,
-    disableGifProcessing: true,
+    disableMotionViewer: true,
     suppressTextOutput: true,
     suppressUserErrors: true,
     isManuallyTriggered: true,

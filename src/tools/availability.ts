@@ -57,6 +57,12 @@ export async function refreshToolExecutionContext(context: ToolContext): Promise
           conditioning_interactions_enabled: current.config.conditioning_interactions_enabled,
           dice_rolling_enabled: current.config.dice_rolling_enabled,
           danbooru_enabled: current.config.danbooru_enabled,
+          motion_viewer_enabled: current.config.motion_viewer_enabled,
+          motion_viewer_max_input_mb: current.config.motion_viewer_max_input_mb,
+          motion_viewer_gif_mode: current.config.motion_viewer_gif_mode,
+          motion_viewer_grid_resolution: current.config.motion_viewer_grid_resolution,
+          motion_viewer_frames_per_grid: current.config.motion_viewer_frames_per_grid,
+          motion_viewer_max_grids: current.config.motion_viewer_max_grids,
         },
       },
     };

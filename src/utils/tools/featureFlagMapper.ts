@@ -12,6 +12,7 @@ export function configToFeatureFlags(config: {
   conditioning_interactions_enabled: boolean;
   dice_rolling_enabled: boolean;
   danbooru_enabled: boolean;
+  motion_viewer_enabled: boolean;
 }): Record<string, boolean> {
   return {
     sticker_usage: config.sticker_usage_enabled,
@@ -27,5 +28,6 @@ export function configToFeatureFlags(config: {
     conditioning_interactions: config.conditioning_interactions_enabled,
     dice_rolling: config.dice_rolling_enabled,
     danbooru: config.danbooru_enabled,
+    motion_viewer: config.motion_viewer_enabled,
   };
 }

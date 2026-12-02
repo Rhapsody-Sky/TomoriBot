@@ -1,3 +1,4 @@
+import { DEFAULT_MOTION_VIEWER_SETTINGS, motionViewerConfigSchema } from "@/types/motionViewer";
 import { RESPONSE_REVIEW_ITEM_VALUES, DEFAULT_RESPONSE_REVIEW_ITEMS } from "@/constants/responseReview";
 import { getDiscordTextLength } from "@/utils/text/discordTextLimits";
 import { StickerFormatType } from "discord.js";
@@ -908,6 +909,20 @@ const serverCapabilitiesConfigSchema = z.object({
   imagegen_enabled: z.boolean().default(true),
   danbooru_enabled: z.boolean().default(true),
   videogen_enabled: z.boolean().default(false),
+  motion_viewer_enabled: z.boolean().default(true),
+  motion_viewer_max_input_mb: motionViewerConfigSchema.shape.motion_viewer_max_input_mb.default(null),
+  motion_viewer_gif_mode: motionViewerConfigSchema.shape.motion_viewer_gif_mode.default(
+    DEFAULT_MOTION_VIEWER_SETTINGS.gifMode,
+  ),
+  motion_viewer_grid_resolution: motionViewerConfigSchema.shape.motion_viewer_grid_resolution.default(
+    DEFAULT_MOTION_VIEWER_SETTINGS.gridResolution,
+  ),
+  motion_viewer_frames_per_grid: motionViewerConfigSchema.shape.motion_viewer_frames_per_grid.default(
+    DEFAULT_MOTION_VIEWER_SETTINGS.framesPerGrid,
+  ),
+  motion_viewer_max_grids: motionViewerConfigSchema.shape.motion_viewer_max_grids.default(
+    DEFAULT_MOTION_VIEWER_SETTINGS.maxGrids,
+  ),
   voice_message_enabled: z.boolean().default(true),
   user_blocking_enabled: z.boolean().default(true),
   time_awareness_enabled: z.boolean().default(true),

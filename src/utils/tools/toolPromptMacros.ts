@@ -62,6 +62,7 @@ const STATIC_TOOL_PROMPT_MACROS: Record<string, string> = {
   "{message_metadata_tool}": "reveal_message_metadata",
   "{timestamp_refresh_tool}": "reveal_message_metadata",
   "{gif_tool}": "process_gif",
+  "{motion_viewer_tool}": "process_gif",
   "{youtube_tool}": "process_youtube_video",
   "{image_analysis_tool}": "analyze_image",
   "{image_generation_tool}": "generate_image",
@@ -406,6 +407,7 @@ export function createToolPromptMacroResolverForState(
               conditioning_interactions_enabled: tomoriState.config.conditioning_interactions_enabled,
               dice_rolling_enabled: tomoriState.config.dice_rolling_enabled,
               danbooru_enabled: tomoriState.config.danbooru_enabled,
+              motion_viewer_enabled: tomoriState.config.motion_viewer_enabled,
             },
           }
         : undefined,

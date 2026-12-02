@@ -1455,6 +1455,7 @@ export class TomoriDashboardCore {
         return configRepository.updateChatConfig(serverId, patch as Partial<ServerChatConfigRow>);
       case "triggers":
         return configRepository.updateTriggerBehaviorConfig(serverId, patch as Partial<ServerTriggerBehaviorConfigRow>);
+      case "motionViewer":
       case "capabilities":
         return configRepository.updateCapabilitiesConfig(serverId, patch as Partial<ServerCapabilitiesConfigRow>);
       case "memberPermissions":

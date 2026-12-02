@@ -1,3 +1,4 @@
+import { MotionViewerTool } from "@/tools/functionCalls/motionViewerTool";
 import { describe, expect, it, mock } from "bun:test";
 import { assembleToolsForContext } from "@/tools/assembly";
 import { ManageMessageTool } from "@/tools/functionCalls/manageMessageTool";
@@ -78,6 +79,7 @@ function createAssemblyState(overrides: Partial<ToolAssemblyState> = {}): ToolAs
       conditioning_interactions_enabled: false,
       dice_rolling_enabled: false,
       danbooru_enabled: true,
+      motion_viewer_enabled: true,
     },
     ...overrides,
   };
@@ -375,6 +377,23 @@ describe("tool schema assembly", () => {
     expect(tool).toBeDefined();
     expect(getPropertyNames(tool as Tool)).toContain("voice_instructions");
   });
+});
+
+it("requires both image support and Motion Viewer permission", () => {
+  const state = createAssemblyState();
+  const viewer = new MotionViewerTool();
+  for (const [vision, enabled, expected] of [
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+  ]) {
+    const tools = getAvailableToolsForContext([viewer], "google", {
+      ...state,
+      llm: { ...state.llm, sees_images: vision },
+      config: { ...state.config, motion_viewer_enabled: enabled },
+    });
+    expect(tools.includes(viewer)).toBe(expected);
+  }
 });
 
 describe("Danbooru Search toggle", () => {

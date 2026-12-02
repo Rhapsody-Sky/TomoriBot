@@ -284,6 +284,7 @@ describe("user info capability mapping", () => {
     conditioning_interactions_enabled: false,
     dice_rolling_enabled: false,
     danbooru_enabled: true,
+    motion_viewer_enabled: true,
   };
 
   it("maps the capability column straight through without a defaulting step", () => {

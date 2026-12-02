@@ -178,6 +178,7 @@ export async function buildContextNative(params: BuildContextParams): Promise<Na
               conditioning_interactions_enabled: tomoriConfig.conditioning_interactions_enabled,
               dice_rolling_enabled: tomoriConfig.dice_rolling_enabled,
               danbooru_enabled: tomoriConfig.danbooru_enabled,
+              motion_viewer_enabled: tomoriConfig.motion_viewer_enabled,
             },
           }
         : undefined,

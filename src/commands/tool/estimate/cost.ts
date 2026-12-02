@@ -255,6 +255,7 @@ function estimateToolSchemaTokens(): number {
         conditioning_interactions_enabled: false,
         dice_rolling_enabled: true,
         danbooru_enabled: true,
+        motion_viewer_enabled: true,
       },
     };
 
