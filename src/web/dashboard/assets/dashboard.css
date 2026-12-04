@@ -698,6 +698,10 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
     object-position: 70% center;
   }
 
+  :is([data-entry-video], [data-dashboard-backdrop])[poster$="/aphel-login-poster.webp"] {
+    object-position: 65% center;
+  }
+
   [data-dashboard-entry="login"] [data-entry-backdrop]::after {
     background: linear-gradient(
       to top,

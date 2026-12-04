@@ -240,7 +240,13 @@ describe("dashboard HTTP shell", () => {
     }
   });
 
-  it.each(["zaya", "tomori", "nerine", "ren"])("serves the %s poster and seekable login video", async (name) => {
+  it.each([
+    "zaya",
+    "tomori",
+    "nerine",
+    "ren",
+    "aphel",
+  ])("serves the %s poster and seekable login video", async (name) => {
     const poster = await app.request(`/settings/assets/${name}-login-poster.webp`);
     expect(poster.status).toBe(200);
     expect(poster.headers.get("content-type")).toBe("image/webp");
@@ -271,6 +277,7 @@ describe("dashboard HTTP shell", () => {
       [{ background: "tomori" }, "tomori"],
       [{ background: "nerine" }, "nerine"],
       [{ background: "ren" }, "ren"],
+      [{ background: "aphel" }, "aphel"],
     ] as const) {
       const browser: { TomoriDesign?: { appearance: { background: string } } } = {};
       runInNewContext(source, {

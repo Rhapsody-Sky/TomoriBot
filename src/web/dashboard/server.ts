@@ -202,6 +202,8 @@ const dashboardAssets = {
   "nerine-login-poster.webp": { path: "src/web/dashboard/assets/nerine-login-poster.webp", contentType: "image/webp" },
   "ren-login.mp4": { path: "src/web/dashboard/assets/ren-login.mp4", contentType: "video/mp4" },
   "ren-login-poster.webp": { path: "src/web/dashboard/assets/ren-login-poster.webp", contentType: "image/webp" },
+  "aphel-login.mp4": { path: "src/web/dashboard/assets/aphel-login.mp4", contentType: "video/mp4" },
+  "aphel-login-poster.webp": { path: "src/web/dashboard/assets/aphel-login-poster.webp", contentType: "image/webp" },
   "navigation-icons.svg": { path: "src/web/dashboard/assets/navigation-icons.svg", contentType: "image/svg+xml" },
   "tomoribot_logo.png": { path: "src/web/assets/tomoribot_logo.png", contentType: "image/png" },
   "tomori_companion_logo.svg": {
@@ -1353,6 +1355,7 @@ export function createDashboardApp(client: Client) {
           "design_background_tomori",
           "design_background_nerine",
           "design_background_ren",
+          "design_background_aphel",
           "design_motion",
           "design_motion_full",
           "design_motion_subtle",

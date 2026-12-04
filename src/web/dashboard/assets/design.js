@@ -9,7 +9,7 @@
     { id: "temari", label: "Temari", color: "oklch(.55 .17 250)" },
   ];
   const backgrounds = { default: null };
-  for (const name of ["zaya", "tomori", "nerine", "ren"]) {
+  for (const name of ["zaya", "tomori", "nerine", "ren", "aphel"]) {
     backgrounds[name] = {
       video: `/settings/assets/${name}-login.mp4`,
       poster: `/settings/assets/${name}-login-poster.webp`,
