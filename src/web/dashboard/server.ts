@@ -196,6 +196,12 @@ const dashboardAssets = {
   "persona-art-lilya.png": { path: "src/web/dashboard/assets/persona-art-lilya.png", contentType: "image/png" },
   "zaya-login.mp4": { path: "src/web/dashboard/assets/zaya-login.mp4", contentType: "video/mp4" },
   "zaya-login-poster.webp": { path: "src/web/dashboard/assets/zaya-login-poster.webp", contentType: "image/webp" },
+  "tomori-login.mp4": { path: "src/web/dashboard/assets/tomori-login.mp4", contentType: "video/mp4" },
+  "tomori-login-poster.webp": { path: "src/web/dashboard/assets/tomori-login-poster.webp", contentType: "image/webp" },
+  "nerine-login.mp4": { path: "src/web/dashboard/assets/nerine-login.mp4", contentType: "video/mp4" },
+  "nerine-login-poster.webp": { path: "src/web/dashboard/assets/nerine-login-poster.webp", contentType: "image/webp" },
+  "ren-login.mp4": { path: "src/web/dashboard/assets/ren-login.mp4", contentType: "video/mp4" },
+  "ren-login-poster.webp": { path: "src/web/dashboard/assets/ren-login-poster.webp", contentType: "image/webp" },
   "navigation-icons.svg": { path: "src/web/dashboard/assets/navigation-icons.svg", contentType: "image/svg+xml" },
   "tomoribot_logo.png": { path: "src/web/assets/tomoribot_logo.png", contentType: "image/png" },
   "tomori_companion_logo.svg": {
@@ -872,7 +878,7 @@ export function createDashboardApp(client: Client) {
         ? "no-cache"
         : "public, max-age=86400",
     );
-    if (assetName === "zaya-login.mp4") {
+    if (asset.contentType === "video/mp4") {
       const size = file.size;
       context.header("Accept-Ranges", "bytes");
       const bytes = /^bytes=(\d*)-(\d*)$/i.exec(context.req.header("Range") ?? "");
@@ -1344,6 +1350,9 @@ export function createDashboardApp(client: Client) {
           "design_background",
           "design_background_default",
           "design_background_zaya",
+          "design_background_tomori",
+          "design_background_nerine",
+          "design_background_ren",
           "design_motion",
           "design_motion_full",
           "design_motion_subtle",

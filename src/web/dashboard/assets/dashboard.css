@@ -694,6 +694,10 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
     object-position: 87% center;
   }
 
+  [data-dashboard-backdrop][poster$="/nerine-login-poster.webp"] {
+    object-position: 70% center;
+  }
+
   [data-dashboard-entry="login"] [data-entry-backdrop]::after {
     background: linear-gradient(
       to top,

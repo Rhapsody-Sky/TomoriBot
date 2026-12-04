@@ -776,6 +776,8 @@
   }
 
   function renderLoggedOut() {
+    const scenes = Object.values(backgrounds).filter(Boolean);
+    const scene = scenes[Math.floor(Math.random() * scenes.length)];
     const greetingLabel = escapeHtml(ui("entry_another_greeting") || "Another greeting from Tomori");
     const signIn = escapeHtml(ui("entry_sign_in") || "Continue with Discord");
     const signInHint = escapeHtml(
@@ -783,7 +785,7 @@
     );
     app.innerHTML = `<main class="app-main" data-dashboard-entry="login">
       <div data-entry-backdrop aria-hidden="true">
-        <video data-entry-video muted playsinline loop preload="none" poster="${backgrounds.zaya.poster}"></video>
+        <video data-entry-video muted playsinline loop preload="none" poster="${scene.poster}"></video>
       </div>
       <div class="stack" data-entry-layout>
         <img src="/settings/assets/tomori_companion_logo.svg" alt="" data-entry-logo>
@@ -820,7 +822,7 @@
         }
         return;
       }
-      video.src = backgrounds.zaya.video;
+      video.src = scene.video;
       updateMotionButton();
       motionButton.hidden = false;
       void playVideo();

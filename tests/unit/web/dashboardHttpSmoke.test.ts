@@ -240,9 +240,12 @@ describe("dashboard HTTP shell", () => {
     }
   });
 
-  it("serves byte ranges of the login video for inline browser playback", async () => {
-    const url = "/settings/assets/zaya-login.mp4";
-    const video = Bun.file("src/web/dashboard/assets/zaya-login.mp4");
+  it.each(["zaya", "tomori", "nerine", "ren"])("serves the %s poster and seekable login video", async (name) => {
+    const poster = await app.request(`/settings/assets/${name}-login-poster.webp`);
+    expect(poster.status).toBe(200);
+    expect(poster.headers.get("content-type")).toBe("image/webp");
+    const url = `/settings/assets/${name}-login.mp4`;
+    const video = Bun.file(`src/web/dashboard/assets/${name}-login.mp4`);
     const first = await app.request(url, { headers: { Range: "bytes=0-1" } });
     expect(first.status).toBe(206);
     expect(first.headers.get("accept-ranges")).toBe("bytes");
@@ -265,6 +268,9 @@ describe("dashboard HTTP shell", () => {
       [{ theme: "light" }, "default"],
       [{ background: "unknown" }, "default"],
       [{ background: "zaya" }, "zaya"],
+      [{ background: "tomori" }, "tomori"],
+      [{ background: "nerine" }, "nerine"],
+      [{ background: "ren" }, "ren"],
     ] as const) {
       const browser: { TomoriDesign?: { appearance: { background: string } } } = {};
       runInNewContext(source, {

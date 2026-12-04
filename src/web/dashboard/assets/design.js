@@ -8,13 +8,13 @@
     { id: "locke", label: "Locke", color: "oklch(.43 .16 20)" },
     { id: "temari", label: "Temari", color: "oklch(.55 .17 250)" },
   ];
-  const backgrounds = {
-    default: null,
-    zaya: {
-      video: "/settings/assets/zaya-login.mp4",
-      poster: "/settings/assets/zaya-login-poster.webp",
-    },
-  };
+  const backgrounds = { default: null };
+  for (const name of ["zaya", "tomori", "nerine", "ren"]) {
+    backgrounds[name] = {
+      video: `/settings/assets/${name}-login.mp4`,
+      poster: `/settings/assets/${name}-login-poster.webp`,
+    };
+  }
   const designStorageKey = "tomoribot.dashboard.rememberedDesign";
   let storedDesign = null;
   try {
