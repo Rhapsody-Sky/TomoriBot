@@ -246,6 +246,7 @@ describe("dashboard HTTP shell", () => {
     "nerine",
     "ren",
     "aphel",
+    "lilya",
   ])("serves the %s poster and seekable login video", async (name) => {
     const poster = await app.request(`/settings/assets/${name}-login-poster.webp`);
     expect(poster.status).toBe(200);
@@ -278,6 +279,7 @@ describe("dashboard HTTP shell", () => {
       [{ background: "nerine" }, "nerine"],
       [{ background: "ren" }, "ren"],
       [{ background: "aphel" }, "aphel"],
+      [{ background: "lilya" }, "lilya"],
     ] as const) {
       const browser: { TomoriDesign?: { appearance: { background: string } } } = {};
       runInNewContext(source, {
