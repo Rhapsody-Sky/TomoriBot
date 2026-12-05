@@ -4438,29 +4438,39 @@
   const namingHabitFields = [
     ["prefix", "prefixes", "persona_habits_prefix"],
     ["suffix", "suffixes", "persona_habits_suffix"],
-    ["addressTerm", "addressTerms", "persona_habits_term", "persona_habits_term_hint"],
+    ["addressTerm", "addressTerms", "persona_habits_term"],
   ];
 
   function renderPersonaNamingHabits(persona) {
     const habits = state.overview.personaNamingHabits;
     if (!habits) return "";
     const values = habits.values[persona.personaId];
-    return `<div data-persona-habits="${persona.personaId}">
+    return `<section class="stack" data-persona-habits="${persona.personaId}" aria-label="${escapeHtml(ui("persona_habits_title"))}">
+      <div class="card">
+        ${personaCardHead(ui("persona_habits_title"), ui("persona_habits_hint"))}
+        <div class="stack">
+          <p>${escapeHtml(ui("persona_habits_example"))}</p>
+          <p class="hint">${escapeHtml(ui("persona_habits_neutral_hint"))}</p>
+        </div>
+      </div>
       ${habits.styles
         .map(
           ({
             value: style,
-          }) => `<form class="card" data-fx="track" data-persona-habit-form="${escapeHtml(style)}" data-settings-key="persona-habits/${persona.personaId}/${escapeHtml(style)}"${style === "neutral" ? "" : " hidden"}>
-        ${personaCardHead(ui("persona_habits_title"), ui("persona_habits_hint"))}
-        <div class="stack">
-          <label class="field">${fieldLabel(ui("persona_habits_style"), ui("persona_habits_neutral_hint"))}<select data-persona-habit-style>${habits.styles.map(({ value, label }) => `<option value="${escapeHtml(value)}"${value === style ? " selected" : ""}>${escapeHtml(label)}</option>`).join("")}</select></label>
-          <div class="grid">${namingHabitFields.map(([name, group, label, hint]) => `<label class="field">${fieldLabel(ui(label), hint ? ui(hint) : undefined)}<input name="${name}" maxlength="${habits.maxLength}" value="${escapeHtml(values?.[group]?.[style] ?? "")}"></label>`).join("")}</div>
-        </div>
-        ${cardSaveActions(ui("save"))}
-      </form>`,
+            label,
+          }) => `<form class="card" data-fx="track" data-persona-habit-form="${escapeHtml(style)}" data-settings-key="persona-habits/${persona.personaId}/${escapeHtml(style)}">
+            ${personaCardHead(label)}
+            <div class="grid">${namingHabitFields
+              .map(
+                ([name, group, labelKey]) =>
+                  `<label class="field${name === "addressTerm" ? " span-all" : ""}">${fieldLabel(ui(labelKey))}<input name="${name}" maxlength="${habits.maxLength}" value="${escapeHtml(values?.[group]?.[style] ?? "")}"></label>`,
+              )
+              .join("")}</div>
+            ${cardSaveActions(ui("save"))}
+          </form>`,
         )
         .join("")}
-    </div>`;
+    </section>`;
   }
 
   async function savePersonaNamingHabits(form) {
@@ -10327,17 +10337,6 @@
     if (event.target.matches("[data-persona-picker-sort]")) sortPersonaPicker(event.target.closest("dialog"));
     if (event.target.matches("[data-memory-channel-limit]"))
       event.target.form.querySelector("[data-memory-channel-picker]").hidden = !event.target.checked;
-    if (event.target.matches("[data-persona-habit-style]")) {
-      const select = event.target;
-      const style = select.value;
-      select.value = select.form.dataset.personaHabitForm;
-      select.dispatchEvent(new Event("input"));
-      for (const form of select.closest("[data-persona-habits]").querySelectorAll("[data-persona-habit-form]")) {
-        form.hidden = form.dataset.personaHabitForm !== style;
-        if (!form.hidden) form.querySelector("[data-persona-habit-style]").focus({ preventScroll: true });
-      }
-      return;
-    }
     if (event.target.matches("[data-personal-capability]")) {
       await togglePersonalCapability(event.target);
       return;

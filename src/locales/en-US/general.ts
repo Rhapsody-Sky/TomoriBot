@@ -720,12 +720,12 @@ export default {
       interface_persona_humanizer_custom: "Use custom settings",
       interface_persona_habits_title: "Naming habits",
       interface_persona_habits_hint:
-        "How this persona addresses people by default. Members can override the prefix and suffix in their own preferences.",
-      interface_persona_habits_style: "Addressing style",
+        "Members choose an addressing style in My settings. Their own prefix and suffix take priority.",
+      interface_persona_habits_example:
+        "For example, enter “friend” under Neutral and “princess” under Feminine. Then “Hello, {user_term}!” becomes “Hello, princess!” for a member who chose Feminine and “Hello, friend!” for a member using Neutral.",
       interface_persona_habits_prefix: "Prefix",
       interface_persona_habits_suffix: "Suffix",
       interface_persona_habits_term: "Address term",
-      interface_persona_habits_term_hint: "The word used when persona text contains {user_term}.",
       interface_persona_habits_neutral_hint:
         "Blank masculine and feminine fields use the neutral values. Set a neutral address term before adding a masculine or feminine one.",
       interface_persona_habits_saved: "Naming habits saved",

@@ -119,8 +119,9 @@ Members with Manage Server or Administrator can additionally:
   sample dialogues, context note, and appearance data from the same persona
   workspace as its memories;
 - set a persona's default prefix, suffix, and address term for each addressing
-  style under `Character` > `Identity`. Individual members' affix overrides still
-  take precedence;
+  style under `Character` > `Identity`. Neutral, Masculine, and Feminine are
+  visible together and save independently. Members choose their style in
+  `My settings`, and their own prefix and suffix take precedence;
 - upload a persona's image-generation reference under `Appearance` > `Images`;
 - set NovelAI writing metadata under `Character` > `Behaviour` and resync a
   customized identity with its preset under `Identity`. Resync keeps the persona's lineage, including its
