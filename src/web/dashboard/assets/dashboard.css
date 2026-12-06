@@ -636,20 +636,34 @@ body[data-theme="light"] .bg-field > [data-dashboard-backdrop] {
   position: absolute;
   inset: 0;
   content: "";
-  background: linear-gradient(
+  background: var(--paper);
+  mask-image: linear-gradient(
     to right,
-    var(--paper),
-    color-mix(in oklch, var(--paper) 89%, transparent) 39%,
+    var(--ink),
+    color-mix(in oklch, var(--ink) 89%, transparent) 39%,
     transparent 66%
   );
+}
+
+body[data-color-mode="colorful"] [data-dashboard-entry="login"].tinted [data-entry-backdrop]::after {
+  background: var(--primary-soft);
 }
 
 [data-dashboard-entry="login"] [data-entry-layout] {
   inline-size: min(100%, calc(var(--boxed) / 2));
   justify-self: start;
   justify-items: center;
-  gap: var(--space-6);
+  gap: var(--space-3);
   text-align: center;
+}
+
+[data-dashboard-entry="login"] :is([data-entry-brand], [data-entry-content]) {
+  justify-items: center;
+  gap: var(--space-6);
+}
+
+[data-dashboard-entry="login"] [data-entry-content] {
+  inline-size: 100%;
 }
 
 [data-dashboard-entry="login"] [data-entry-logo] {
@@ -681,12 +695,39 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
 
 @media (max-width: 800px) {
   .app-main[data-dashboard-entry="login"] {
-    align-content: end;
-    padding-block: var(--space-8);
+    align-content: stretch;
+    padding-block: var(--space-4) var(--space-8);
   }
 
   [data-dashboard-entry="login"] [data-entry-layout] {
+    inline-size: 100%;
     justify-self: center;
+    align-content: space-between;
+    gap: var(--space-8);
+  }
+
+  [data-dashboard-entry="login"] [data-entry-brand] {
+    display: flex;
+    align-items: center;
+    justify-self: start;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--paper-2);
+  }
+
+  body[data-surface="glass"] [data-dashboard-entry="login"] [data-entry-brand] {
+    background: color-mix(in oklch, var(--paper-2) 66%, transparent);
+    backdrop-filter: blur(var(--surface-blur));
+  }
+
+  [data-dashboard-entry="login"] [data-entry-brand] .crumb {
+    color: var(--ink);
+    text-align: start;
+  }
+
+  [data-dashboard-entry="login"] [data-entry-logo] {
+    inline-size: var(--space-8);
   }
 
   [data-dashboard-entry="login"] video {
@@ -696,11 +737,14 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
 
   [data-dashboard-entry="login"] [data-entry-video][poster$="/locke-login-poster.webp"] {
     max-block-size: 96vw;
-    object-position: 60% center;
     mask-image: linear-gradient(var(--ink) 75%, transparent);
   }
 
-  [data-dashboard-entry="login"] [data-entry-video][poster$="/rina-login-poster.webp"] {
+  :is([data-entry-video], [data-dashboard-backdrop])[poster$="/locke-login-poster.webp"] {
+    object-position: 60% center;
+  }
+
+  :is([data-entry-video], [data-dashboard-backdrop])[poster$="/rina-login-poster.webp"] {
     object-position: 58% center;
   }
 
@@ -716,10 +760,10 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
   }
 
   [data-dashboard-entry="login"] [data-entry-backdrop]::after {
-    background: linear-gradient(
+    mask-image: linear-gradient(
       to top,
-      var(--paper) 20%,
-      color-mix(in oklch, var(--paper) 90%, transparent) 39%,
+      var(--ink) 20%,
+      color-mix(in oklch, var(--ink) 90%, transparent) 39%,
       transparent 73%
     );
   }

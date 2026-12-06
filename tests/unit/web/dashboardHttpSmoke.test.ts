@@ -282,6 +282,8 @@ describe("dashboard HTTP shell", () => {
       [{ background: "ren" }, "ren"],
       [{ background: "aphel" }, "aphel"],
       [{ background: "lilya" }, "lilya"],
+      [{ background: "locke" }, "locke"],
+      [{ background: "rina" }, "rina"],
     ] as const) {
       const browser: { TomoriDesign?: { appearance: { background: string } } } = {};
       runInNewContext(source, {

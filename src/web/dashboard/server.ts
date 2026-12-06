@@ -1363,6 +1363,8 @@ export function createDashboardApp(client: Client) {
           "design_background_ren",
           "design_background_aphel",
           "design_background_lilya",
+          "design_background_locke",
+          "design_background_rina",
           "design_motion",
           "design_motion_full",
           "design_motion_subtle",

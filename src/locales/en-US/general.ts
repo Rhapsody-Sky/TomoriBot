@@ -1216,6 +1216,8 @@ export default {
       interface_design_background_ren: "Ren",
       interface_design_background_aphel: "Aphel",
       interface_design_background_lilya: "Lilya",
+      interface_design_background_locke: "Locke",
+      interface_design_background_rina: "Rina",
       interface_design_motion: "Motion",
       interface_design_motion_full: "Full character",
       interface_design_motion_subtle: "Subtle background",

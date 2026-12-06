@@ -777,36 +777,35 @@
   }
 
   function renderLoggedOut() {
-    const scenes = [
-      ...Object.values(backgrounds).filter(Boolean),
-      ...["locke", "rina"].map((name) => ({
-        video: `/settings/assets/${name}-login.mp4`,
-        poster: `/settings/assets/${name}-login-poster.webp`,
-      })),
-    ];
+    const scenes = Object.values(backgrounds).filter(Boolean);
     const scene = scenes[Math.floor(Math.random() * scenes.length)];
+    const tint = appearance.personaColors ? scene.tint : "";
     const greetingLabel = escapeHtml(ui("entry_another_greeting") || "Another greeting from Tomori");
     const signIn = escapeHtml(ui("entry_sign_in") || "Continue with Discord");
     const signInHint = escapeHtml(
       ui("entry_sign_in_hint") || "Sign in with Discord to manage your own Tomori data and the servers you administer.",
     );
-    app.innerHTML = `<main class="app-main" data-dashboard-entry="login">
+    app.innerHTML = `<main class="app-main${tint ? " tinted" : ""}" data-dashboard-entry="login"${tint ? ` data-tint="${escapeHtml(tint)}"` : ""}>
       <div data-entry-backdrop aria-hidden="true">
         <video data-entry-video muted playsinline loop preload="none" poster="${scene.poster}"></video>
       </div>
       <div class="stack" data-entry-layout>
-        <img src="/settings/assets/tomori_companion_logo.svg" alt="" data-entry-logo>
-        <header class="stack">
+        <div class="stack" data-entry-brand>
+          <img src="/settings/assets/tomori_companion_logo.svg" alt="" data-entry-logo>
           <p class="crumb">TomoriBot Control</p>
-          <h1 id="entry-title" data-fx="split" aria-live="polite" aria-atomic="true">${escapeHtml(loginMessage)}</h1>
-          <p class="muted" data-entry-description>${signInHint}</p>
-        </header>
-        <div class="row">
-          <button class="button icon" type="button" data-entry-greeting data-fx="spark" aria-label="${greetingLabel}">${navigationIcon("message-circle")}</button>
-          <a class="button primary" href="/settings/login">${signIn}</a>
-          <button class="button icon" type="button" data-entry-motion hidden></button>
         </div>
-        ${renderPublicLinks()}
+        <div class="stack" data-entry-content>
+          <header class="stack">
+            <h1 id="entry-title" data-fx="split" aria-live="polite" aria-atomic="true">${escapeHtml(loginMessage)}</h1>
+            <p class="muted" data-entry-description>${signInHint}</p>
+          </header>
+          <div class="row">
+            <button class="button icon" type="button" data-entry-greeting data-fx="spark" aria-label="${greetingLabel}">${navigationIcon("message-circle")}</button>
+            <a class="button primary" href="/settings/login">${signIn}</a>
+            <button class="button icon" type="button" data-entry-motion hidden></button>
+          </div>
+          ${renderPublicLinks()}
+        </div>
       </div>
     </main>`;
     syncDashboardBackground();
