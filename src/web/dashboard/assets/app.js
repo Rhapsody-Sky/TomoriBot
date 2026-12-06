@@ -777,7 +777,13 @@
   }
 
   function renderLoggedOut() {
-    const scenes = Object.values(backgrounds).filter(Boolean);
+    const scenes = [
+      ...Object.values(backgrounds).filter(Boolean),
+      ...["locke", "rina"].map((name) => ({
+        video: `/settings/assets/${name}-login.mp4`,
+        poster: `/settings/assets/${name}-login-poster.webp`,
+      })),
+    ];
     const scene = scenes[Math.floor(Math.random() * scenes.length)];
     const greetingLabel = escapeHtml(ui("entry_another_greeting") || "Another greeting from Tomori");
     const signIn = escapeHtml(ui("entry_sign_in") || "Continue with Discord");

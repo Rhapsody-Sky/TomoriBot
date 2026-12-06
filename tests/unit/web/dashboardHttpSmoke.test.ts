@@ -247,6 +247,8 @@ describe("dashboard HTTP shell", () => {
     "ren",
     "aphel",
     "lilya",
+    "locke",
+    "rina",
   ])("serves the %s poster and seekable login video", async (name) => {
     const poster = await app.request(`/settings/assets/${name}-login-poster.webp`);
     expect(poster.status).toBe(200);

@@ -694,6 +694,16 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
     object-position: 87% center;
   }
 
+  [data-dashboard-entry="login"] [data-entry-video][poster$="/locke-login-poster.webp"] {
+    max-block-size: 96vw;
+    object-position: 60% center;
+    mask-image: linear-gradient(var(--ink) 75%, transparent);
+  }
+
+  [data-dashboard-entry="login"] [data-entry-video][poster$="/rina-login-poster.webp"] {
+    object-position: 58% center;
+  }
+
   [data-dashboard-backdrop][poster$="/nerine-login-poster.webp"] {
     object-position: 70% center;
   }

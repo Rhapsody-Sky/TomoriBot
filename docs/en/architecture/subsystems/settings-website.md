@@ -64,7 +64,7 @@ a configured global administrator; mutations also require the session CSRF token
 The editor assets are served locally and loaded only when opening administration.
 Design changes, including the dashboard background, apply to the open page.
 Each visit to the sign-in screen randomly selects a persona video.
-After sign-in, **Your design** offers the same videos alongside the default background.
+After sign-in, **Your design** offers a choice of persona backgrounds alongside the default.
 Reduced motion shows a still from the selected loop.
 The design menu stores them in the browser only when the user turns on
 **Remember design on this device**. Turning it off clears the saved design

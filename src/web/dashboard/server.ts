@@ -206,6 +206,10 @@ const dashboardAssets = {
   "aphel-login-poster.webp": { path: "src/web/dashboard/assets/aphel-login-poster.webp", contentType: "image/webp" },
   "lilya-login.mp4": { path: "src/web/dashboard/assets/lilya-login.mp4", contentType: "video/mp4" },
   "lilya-login-poster.webp": { path: "src/web/dashboard/assets/lilya-login-poster.webp", contentType: "image/webp" },
+  "locke-login.mp4": { path: "src/web/dashboard/assets/locke-login.mp4", contentType: "video/mp4" },
+  "locke-login-poster.webp": { path: "src/web/dashboard/assets/locke-login-poster.webp", contentType: "image/webp" },
+  "rina-login.mp4": { path: "src/web/dashboard/assets/rina-login.mp4", contentType: "video/mp4" },
+  "rina-login-poster.webp": { path: "src/web/dashboard/assets/rina-login-poster.webp", contentType: "image/webp" },
   "navigation-icons.svg": { path: "src/web/dashboard/assets/navigation-icons.svg", contentType: "image/svg+xml" },
   "tomoribot_logo.png": { path: "src/web/assets/tomoribot_logo.png", contentType: "image/png" },
   "tomori_companion_logo.svg": {
