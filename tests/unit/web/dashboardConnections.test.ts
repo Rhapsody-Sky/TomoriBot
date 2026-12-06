@@ -80,10 +80,23 @@ describe("dashboard connections", () => {
 
   it("indexes visible dashboard destinations for the workspace and account permissions", async () => {
     const source = await Promise.all(
-      ["dashboardNavigation", "personaSections", "buildSettingsSearchIndex", "filterSettingsSearch"].map(
-        dashboardFunction,
-      ),
+      [
+        "dashboardNavigation",
+        "personaSections",
+        "resolveSettingsPanel",
+        "searchPanelLocator",
+        "buildSettingsSearchIndex",
+        "filterSettingsSearch",
+      ].map(dashboardFunction),
     );
+    const catalog = [
+      { id: "speech", title: "speech", description: "", fields: [{ key: "sample_field", label: "sample_field" }] },
+      { id: "novelai", title: "novelai", description: "", fields: [] },
+    ];
+    const mediaPanels = [
+      { section: "speech", mediaTab: "voice_processing", sources: [{ section: "speech", fields: ["sample_field"] }] },
+      { section: "novelai", mediaTab: "novelai", sources: [{ section: "novelai" }] },
+    ];
     const overview = {
       canManage: true,
       guild: { isDirectMessage: false },
@@ -94,7 +107,7 @@ describe("dashboard connections", () => {
       ],
       personaNaming: { copy: { tab: "preferences" } },
       personaNamingHabits: {},
-      settings: { catalog: [] },
+      settings: { catalog },
     };
     const state = {
       overview: overview as typeof overview | null,
@@ -121,26 +134,68 @@ describe("dashboard connections", () => {
         state,
         ui: String,
         profileTabs: { profile: "user-round", privacy: "brain", conversation: "message-circle" },
-        moderationTabs: {},
-        settingsGroups: [],
+        moderationTabs: { quotas: ["moderation_quotas"] },
+        moderationQuotaTypes: ["text", "image", "video"],
+        moderationQuotaFields: [["dailyUserQuota", "daily_user_quota", "moderation_daily_quota"]],
+        settingsGroups: [{ id: "media", labelKey: "tools", panels: mediaPanels }],
         channelSettingsFields: [],
+        CSS: { escape: String },
+        escapeHtml: String,
+        fieldLabel: String,
+        window: { TomoriSite: { entryFields: (_: unknown, { kind }: { kind: string }) => kind } },
         settingSearchText: (element: { textContent: string }) => element.textContent,
         document: {
           createElement: () => {
             const template = {
               innerHTML: "",
               content: {
-                querySelectorAll: () =>
-                  template.innerHTML
-                    ? [
-                        {
-                          tagName: "h3",
-                          textContent: template.innerHTML,
-                          closest: () => null,
-                          querySelector: () => null,
-                        },
-                      ]
-                    : [],
+                querySelectorAll: () => {
+                  if (!template.innerHTML) return [];
+                  const heading = {
+                    tagName: "h3",
+                    textContent: template.innerHTML,
+                    closest: () => null,
+                    querySelector: () => null,
+                  };
+                  const field = (title: string, name: string, attribute?: [string, string], group?: string) => {
+                    const panel = attribute
+                      ? {
+                          hasAttribute: (attr: string) => attr === attribute[0],
+                          getAttribute: () => attribute[1],
+                          querySelector: () => ({ textContent: group }),
+                        }
+                      : null;
+                    return {
+                      tagName: "label",
+                      textContent: title,
+                      closest: (selector: string) =>
+                        selector === "[data-persona-habit-form]" && group
+                          ? panel
+                          : selector.includes(".card")
+                            ? panel
+                            : null,
+                      querySelector: (selector: string) =>
+                        selector.startsWith("[name]") ? { getAttribute: () => name } : null,
+                    };
+                  };
+                  if (template.innerHTML === "spotlight_fields")
+                    return [field("spotlight_auto", "autoTriggerPersonaId"), field("spotlight_hours", "durationHours")];
+                  if (template.innerHTML === "link")
+                    return [field("show_on_login", "showOnLogin"), field("show_in_sidebar", "showInSidebar")];
+                  if (template.innerHTML === "page") return [];
+                  if (["text", "image", "video"].includes(template.innerHTML))
+                    return [
+                      field("moderation_daily_quota", "dailyUserQuota", [
+                        "data-settings-key",
+                        `moderation/${template.innerHTML}`,
+                      ]),
+                    ];
+                  if (template.innerHTML !== "Display identity") return [heading];
+                  const habitFields = ["neutral", "masculine", "feminine"].map((style) =>
+                    field("prefix", "prefix", ["data-persona-habit-form", style], style),
+                  );
+                  return [heading, ...habitFields];
+                },
               },
             };
             return template;
@@ -152,6 +207,11 @@ describe("dashboard connections", () => {
         renderPersonaBehaviour: () => "Sample dialogues",
         renderPersonaAppearance: () => "",
         renderChannelOverrides: () => "",
+        renderLogitBiasPanel: () => "",
+        renderLorebookEntryPanels: () => "",
+        renderPersonaVoiceFields: () => "",
+        renderModerationQuota: (type: string) => type,
+        renderSpotlightFields: () => "spotlight_fields",
       },
     ) as {
       buildSettingsSearchIndex: () => SearchEntry[];
@@ -167,9 +227,10 @@ describe("dashboard connections", () => {
       personaId?: number;
       personaHome?: boolean;
       personaPanel?: string;
-      name?: string;
       siteTab?: string;
       channelSelection?: boolean;
+      mediaSection?: string;
+      targets?: { name?: string }[];
     };
     const commonPages = {
       my_settings: "profile",
@@ -212,17 +273,29 @@ describe("dashboard connections", () => {
       expect(filter(entries, "stats_custom")[0]).toMatchObject({
         view: "overview",
         statsRangeEditing: true,
-        name: "from",
+        targets: expect.arrayContaining([expect.objectContaining({ name: "from" })]),
       });
       expect(filter(entries, "spotlight_auto")[0]).toMatchObject({
         view: "personal-spotlights",
-        name: "autoTriggerPersonaId",
+        targets: expect.arrayContaining([{ name: "autoTriggerPersonaId" }]),
       });
       expect(filter(entries, "spotlight_hours")[0]).toMatchObject({
         view: "personal-spotlights",
-        name: "durationHours",
+        targets: expect.arrayContaining([{ name: "durationHours" }]),
       });
       expect(entries.some((entry) => entry.view === "channel-settings" && entry.channelSelection)).toBe(canManage);
+      const sample = filter(entries, "sample_field");
+      if (canManage) {
+        expect(sample[0]).toMatchObject({
+          path: "nav_server_settings / tools / voice_processing / speech",
+          mediaSection: "speech",
+          targets: expect.arrayContaining([
+            { selector: expect.stringContaining('[data-setting-field="sample_field"]') },
+          ]),
+        });
+      } else {
+        expect(sample).toHaveLength(0);
+      }
       expect(entries.some((entry) => entry.view === "site-admin")).toBe(false);
       expect(entries.find((entry) => entry.title === "conversation options")?.profileTab).toBe("conversation");
       expect(entries.filter((entry) => entry.personaHome).map((entry) => entry.personaId)).toEqual([2, 3]);
@@ -230,12 +303,36 @@ describe("dashboard connections", () => {
         expect(entries.some((entry) => entry.personaId === personaId && entry.personaPanel === "preferences")).toBe(
           true,
         );
-        expect(entries.some((entry) => entry.personaId === personaId && entry.name === "modelId")).toBe(canManage);
+        expect(
+          entries.some(
+            (entry) => entry.personaId === personaId && entry.targets?.some((target) => target.name === "modelId"),
+          ),
+        ).toBe(canManage);
         expect(entries.some((entry) => entry.personaId === personaId && entry.personaPanel === "conditioning")).toBe(
           canManage,
         );
       }
       if (canManage) {
+        for (const style of ["neutral", "masculine", "feminine"]) {
+          expect(filter(entries, `Juno ${style} prefix`)[0]).toMatchObject({
+            personaId: 2,
+            personaPanel: "identity",
+            targets: expect.arrayContaining([
+              { name: "prefix", within: { selector: `[data-persona-habit-form="${style}"]` } },
+            ]),
+          });
+        }
+        expect(filter(entries, "moderation_quotas")[0]).toMatchObject({
+          targets: [{ selector: "#moderation-tab-quotas" }],
+        });
+        for (const type of ["text", "image", "video"]) {
+          expect(filter(entries, `moderation_${type} moderation_daily_quota`)[0]).toMatchObject({
+            moderationTab: "quotas",
+            targets: expect.arrayContaining([
+              { name: "dailyUserQuota", within: { selector: `[data-settings-key="moderation/${type}"]` } },
+            ]),
+          });
+        }
         for (const [query, personaPanel, path] of [
           ["Display identity", "identity", "persona_character_tab / persona_identity_tab"],
           ["Sample dialogues", "behaviour", "persona_character_tab / persona_behaviour_tab"],
@@ -253,6 +350,19 @@ describe("dashboard connections", () => {
       expect(entries.some((entry) => entry.personaId === 1)).toBe(false);
     }
     overview.canManage = true;
+    catalog[1].fields.push({ key: "added_field", label: "added_field" });
+    mediaPanels[0].sources[0] = { section: "speech", fields: [] };
+    mediaPanels[1].sources.push({ section: "speech", fields: ["sample_field"] });
+    const updatedEntries = build();
+    for (const key of ["added_field", "sample_field"]) {
+      expect(filter(updatedEntries, key)).toEqual([
+        expect.objectContaining({
+          path: "nav_server_settings / tools / novelai",
+          mediaSection: "novelai",
+          targets: expect.arrayContaining([{ selector: expect.stringContaining(`[data-setting-field="${key}"]`) }]),
+        }),
+      ]);
+    }
     overview.guild.isDirectMessage = true;
     const dmEntries = build();
     for (const view of ["channel-settings", "moderation", "personal-spotlights"])
@@ -267,10 +377,13 @@ describe("dashboard connections", () => {
     expect(entriesWithoutServer.every((entry) => entry.view === "site-admin")).toBe(true);
     expect(filter(entriesWithoutServer, "site_title")[0]).toMatchObject({ view: "site-admin", path: "site_admin" });
     expect(entriesWithoutServer.some((entry) => entry.siteTab === "links")).toBe(true);
-    expect(filter(entriesWithoutServer, "show_on_login")[0]).toMatchObject({ siteTab: "links", name: "showOnLogin" });
+    expect(filter(entriesWithoutServer, "show_on_login")[0]).toMatchObject({
+      siteTab: "links",
+      targets: expect.arrayContaining([{ name: "showOnLogin" }]),
+    });
     expect(filter(entriesWithoutServer, "show_in_sidebar")[0]).toMatchObject({
       siteTab: "links",
-      name: "showInSidebar",
+      targets: expect.arrayContaining([{ name: "showInSidebar" }]),
     });
   });
 
@@ -285,14 +398,20 @@ describe("dashboard connections", () => {
       querySelector: (selector: string) =>
         linksLoaded && selector === '#site-admin-stage[aria-labelledby="site-tab-links"]' ? stage : null,
     };
-    const destination = { view: "site-admin", guildId: null, siteTab: "links", name: "showOnLogin" };
+    const destination = {
+      view: "site-admin",
+      guildId: null,
+      siteTab: "links",
+      searchRoot: '#site-admin-stage[aria-labelledby="site-tab-links"]',
+      targets: [{ name: "showOnLogin" }, { selector: "[data-site-add]" }],
+    };
     const revealed: unknown[] = [];
     const context = {
       state: { view: "site-admin", guildId: null },
       pendingSearchDestination: destination as typeof destination | null,
       document: { querySelector: () => root },
-      searchField: (scope: unknown, name: string) =>
-        scope === stage && name === destination.name && linkExists ? field : null,
+      locateSearchTarget: (scope: unknown, locator: { name?: string; selector?: string }) =>
+        scope === stage ? (locator.selector ? addLink : linkExists ? field : null) : null,
       revealSearchDestination: (target: unknown) => revealed.push(target),
     };
     const focus = runInNewContext(`${source}\nfocusSearchDestination`, context) as () => void;
@@ -307,6 +426,51 @@ describe("dashboard connections", () => {
     linkExists = false;
     focus();
     expect(revealed).toEqual([field, addLink]);
+  });
+
+  it("highlights the nearest visible parent of a hidden settings option", async () => {
+    const source = await Promise.all(["focusSearchDestination", "locateSearchTarget"].map(dashboardFunction));
+    let optionVisible = true;
+    let fieldVisible = true;
+    let fieldRendered = true;
+    const option = { matches: () => false, checkVisibility: () => optionVisible };
+    const field = { matches: () => false, checkVisibility: () => fieldVisible };
+    const panel = { matches: () => false, checkVisibility: () => true };
+    const root = {
+      matches: () => false,
+      querySelectorAll: (selector: string) => {
+        if (selector === "#option") return fieldRendered ? [option] : [];
+        if (selector === "#field") return fieldRendered ? [field] : [];
+        return selector === "#panel" ? [panel] : [];
+      },
+    };
+    const destination = {
+      view: "settings",
+      guildId: "123456789012345681",
+      targets: ["#option", "#field", "#panel"].map((selector) => ({ selector })),
+    };
+    const revealed: unknown[] = [];
+    const context = {
+      state: { view: destination.view, guildId: destination.guildId },
+      pendingSearchDestination: destination as typeof destination | null,
+      document: { querySelector: () => root },
+      revealSearchDestination: (target: unknown) => revealed.push(target),
+    };
+    const focus = runInNewContext(`${source.join("\n")}\nfocusSearchDestination`, context) as () => void;
+
+    focus();
+    optionVisible = false;
+    context.pendingSearchDestination = destination;
+    focus();
+    fieldVisible = false;
+    context.pendingSearchDestination = destination;
+    focus();
+    fieldRendered = false;
+    context.pendingSearchDestination = destination;
+    focus();
+
+    expect(context.pendingSearchDestination).toBeNull();
+    expect(revealed).toEqual([option, field, panel, panel]);
   });
 
   it("opens the spotlight field in the selected channel after replacing the workspace", async () => {
@@ -345,6 +509,7 @@ describe("dashboard connections", () => {
         navigationIcon: String,
         loadingBar: String,
         api: async () => ({}),
+        focusSearchDestination: () => {},
         renderPersonalSpotlightWorkspace: (content: typeof host) => resolve(content.dataset.spotlightChannel),
       },
     ) as (event: object) => Promise<void>;
@@ -457,29 +622,102 @@ describe("dashboard connections", () => {
     }
   });
 
-  it("keeps a channel field destination pending until the channel settings are visible", async () => {
-    const source = await dashboardFunction("channelSearchDestination");
+  it("reveals the channel prompt text when available and the mode when it is hidden", async () => {
+    const source = await dashboardFunction("focusSearchDestination");
     const picker = {};
-    const field = {};
+    const text = {};
+    const mode = {};
     const fields = {};
     let channelLoaded = false;
-    const form = {
+    let textVisible = true;
+    const root = {
       querySelector: (selector: string) =>
-        selector === "[data-channel-picker]" ? picker : channelLoaded ? fields : null,
+        selector.endsWith("[data-channel-picker]") ? picker : channelLoaded ? fields : null,
     };
-    const root = { querySelector: () => form };
-    const entry = { name: "channel_autochat_id", channelPickerFocused: false };
+    const entry = {
+      view: "channel-settings",
+      guildId: "123456789012345678",
+      channelSelection: true,
+      searchRoot: "[data-channel-fields]:not([hidden])",
+      targets: [{ name: "channel_prompt_text" }, { name: "channel_prompt" }],
+    };
     const revealed: unknown[] = [];
-    const resolve = runInNewContext(`${source}; channelSearchDestination`, {
+    const context = {
+      state: { view: entry.view, guildId: entry.guildId },
+      pendingSearchDestination: entry as typeof entry | null,
+      document: { querySelector: () => root },
       revealSearchDestination: (target: unknown) => revealed.push(target),
-      searchField: (scope: unknown, name: string) => (scope === fields && name === entry.name ? field : null),
-    }) as (root: unknown, entry: unknown) => unknown;
+      locateSearchTarget: (scope: unknown, { name }: { name: string }) => {
+        if (scope !== fields) return null;
+        if (name === "channel_prompt_text" && textVisible) return text;
+        return name === "channel_prompt" ? mode : null;
+      },
+    };
+    const focus = runInNewContext(`${source}\nfocusSearchDestination`, context) as () => void;
 
-    expect(resolve(root, entry)).toBeNull();
-    expect(resolve(root, entry)).toBeNull();
+    focus();
+    focus();
     expect(revealed).toEqual([picker]);
     channelLoaded = true;
-    expect(resolve(root, entry)).toBe(field);
+    focus();
+    textVisible = false;
+    context.pendingSearchDestination = entry;
+    focus();
+    expect(revealed).toEqual([picker, text, mode]);
+  });
+
+  it("moves the search spotlight with a field pushed down by a late panel", async () => {
+    const source = await dashboardFunction("showSearchSpotlight");
+    const frames = new Map<number, () => void>();
+    let frameId = 0;
+    let top = 100;
+    let opened = false;
+    const spotlight = {
+      get isConnected() {
+        return opened;
+      },
+      style: { top: "" },
+      setAttribute: () => {},
+      matches: () => opened,
+      showPopover: () => {
+        opened = true;
+      },
+      remove: () => {
+        opened = false;
+      },
+    };
+    const context = {
+      clearSearchSpotlight: () => {},
+      innerWidth: 1000,
+      innerHeight: 800,
+      document: {
+        createElement: () => spotlight,
+        body: { append: () => {} },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+      requestAnimationFrame: (callback: () => void) => {
+        frames.set(++frameId, callback);
+        return frameId;
+      },
+      cancelAnimationFrame: (id: number) => frames.delete(id),
+    };
+    const show = runInNewContext(`${source}\nshowSearchSpotlight`, context) as (target: object) => void;
+    show({
+      isConnected: true,
+      getBoundingClientRect: () => ({ top, bottom: top + 60, left: 20, right: 200 }),
+      closest: () => null,
+    });
+    const original = Number.parseFloat(spotlight.style.top);
+    top += 190;
+    for (const [id, callback] of [...frames]) {
+      frames.delete(id);
+      callback();
+    }
+    expect(Number.parseFloat(spotlight.style.top) - original).toBe(190);
+    context.clearSearchSpotlight();
+    expect(opened).toBe(false);
+    expect(frames.size).toBe(0);
   });
 
   it("filters channel choices while preserving stored selections outside the allowlist", async () => {

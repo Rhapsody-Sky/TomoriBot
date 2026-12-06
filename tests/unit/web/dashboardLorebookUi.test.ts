@@ -707,7 +707,7 @@ describe("dashboard lorebook UI", () => {
 
   it("resolves a field search from an empty lorebook to an entry in a populated book", async () => {
     const source = await dashboardFunction("loadLorebooks");
-    const state = { guildId: "1", lorebookBookId: 3, lorebookData: null };
+    const state = { guildId: "1", view: "lorebooks", lorebookBookId: 3, lorebookData: null };
     const target = { innerHTML: "", querySelector: () => null };
     const books = [
       { lorebook_id: 3, entryCount: 0 },
@@ -802,7 +802,7 @@ describe("dashboard lorebook UI", () => {
   });
 
   it("uses the book's channels for server entries and provides separate content, trigger and rule forms", async () => {
-    const source = await dashboardFunction("openLorebookEditor");
+    const source = await Promise.all(["openLorebookEditor", "renderLorebookEntryPanels"].map(dashboardFunction));
     const browser = { dataset: { view: "list" }, hidden: false };
     const host = {
       hidden: true,
@@ -813,7 +813,7 @@ describe("dashboard lorebook UI", () => {
     let enhanced = 0;
     const selections = new Map();
     let lineageId = 0;
-    const open = runInNewContext(`(${source})`, {
+    const open = runInNewContext(`${source.join("\n")}\nopenLorebookEditor`, {
       state: {
         overview: { canManage: true, channels: [{ id: "2", name: "creative" }] },
         lorebookBookId: 3,
@@ -852,6 +852,7 @@ describe("dashboard lorebook UI", () => {
       ui: (key: string) => key,
       escapeHtml: (value: string) => value,
       fieldLabel: (value: string) => value,
+      personaCardHead: (title: string) => `<h3>${title}</h3>`,
       document: { querySelector: () => host, querySelectorAll: () => [] },
       navigationIcon: () => "",
       lorebookDialog: (_id: string, _title: string, body: string) => body,

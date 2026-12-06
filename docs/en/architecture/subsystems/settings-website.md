@@ -173,6 +173,16 @@ comes only from `WEB_SETTINGS_PUBLIC_URL`; there is no second database override.
 
 The sidebar and search put the active page in the URL fragment. Opening that URL
 applies the same access checks as the sidebar.
+Search builds paths from the sidebar, the settings catalog, and the forms and
+panels rendered by each page. A field follows its tab and panel when its placement
+changes. Search highlights the first visible target in order of specificity. A
+hidden field can point to its controlling setting or its panel.
+Forms can link a conditional field to its controller with `data-search-parent`.
+
+Each page handles opening its tab, dialog, or editor before search resolves the
+target. Channel settings keeps the current channel selection and waits for its
+settings to load. With no selection, search highlights the channel picker and
+resumes after the user picks a channel.
 
 Channel selectors follow the server channel allowlist. The allowlist editor itself
 shows every channel. Saved selections outside the allowlist are preserved when

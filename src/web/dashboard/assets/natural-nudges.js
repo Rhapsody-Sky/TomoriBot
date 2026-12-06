@@ -86,69 +86,16 @@
     };
   }
 
-  async function render(workspace, ctx) {
-    const {
-      api,
-      ui,
-      escapeHtml: e,
-      navigationIcon: icon,
-      fieldLabel,
-      personaCardHead: head,
-      cardSaveActions: actions,
-      renderChannelSelector,
-      personas,
-      renderPersonaQuickStickers: stickers,
-      personaPickerTileContent,
-      personaPickerSearchText,
-      initDraftForms,
-      enhanceDashboard,
-      withBusyForm,
-      completeFormSave,
-      showFormError,
-      confirmDraftDiscard,
-      loadingBar,
-      toast,
-    } = ctx;
-    const root = document.createElement("div");
-    root.dataset.nudgeWorkspace = "";
-    const path = `/guilds/${ctx.guildId}/natural-nudges`;
-    const studioPath = `${path}/studio`;
-    const $ = (selector, node = root) => node.querySelector(selector);
-    const title = e(ui("nudge_title"));
-    const tabs = { settings: "settings-2", models: "plug", advanced: "sliders-horizontal", studio: "book-open" };
-    const categories = ["ping_user", "revive_topic", "start_topic", "play_scene"];
-    const personaById = new Map(personas.map((persona) => [persona.personaId, persona]));
-    const personaIds = [...personaById.keys()];
-    const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-    let settings;
-    let category = "ping_user";
-    let studio;
-    let studioRequest = 0;
-    let entry = null;
-    let tab = ctx.initialTab in tabs ? ctx.initialTab : "settings";
-    const t = (key, vars = {}) =>
-      (settings?.copy[key] || ui(`nudge_${key}`) || ui(key) || "").replace(/\{(\w+)\}/g, (match, name) =>
-        Object.hasOwn(vars, name) ? vars[name] : match,
-      );
-    const c = (key, vars) => e(t(key, vars));
+  const nudgeTabs = { settings: "settings-2", models: "plug", advanced: "sliders-horizontal", studio: "book-open" };
+  const nudgeCategories = ["ping_user", "revive_topic", "start_topic", "play_scene"];
 
-    workspace.replaceChildren(root);
-    root.innerHTML = `
-      <section class="banner compact" aria-labelledby="natural-nudge-title">
-        <div class="banner-info"><div class="stack">
-          <p class="crumb">${e(ui("nav_server_administration"))}<span class="kind">${e(ui("settings_managers_only"))}</span></p>
-          <h1 id="natural-nudge-title" data-fx="split">${title}</h1>
-          <p class="banner-text">${e(ui("nudge_hint"))}</p>
-        </div></div>
-        <div class="banner-art" aria-hidden="true"><span class="sticker emblem">${icon("bell")}</span></div>
-      </section>
-      <div data-nudge-page>${loadingBar(ui("loading") || ui("nudge_title"))}</div>`;
-    const page = $("[data-nudge-page]");
-    const current = () => root.isConnected && ctx.isCurrent();
-    const enhance = (node) => {
-      initDraftForms(node);
-      enhanceDashboard(node);
-    };
+  function nudgeCopy(settings, ui, key, vars = {}) {
+    return (settings?.copy[key] || ui(`nudge_${key}`) || ui(key) || "").replace(/\{(\w+)\}/g, (match, name) =>
+      Object.hasOwn(vars, name) ? vars[name] : match,
+    );
+  }
+
+  function settingsFields({ ui, fieldLabel, personaCardHead: head, cardSaveActions: actions }) {
     const form = (
       name,
       titleText,
@@ -159,7 +106,16 @@
     const toggle = (label, enabled) =>
       `<label class="toggle">${fieldLabel(label)}<input type="checkbox" name="enabled"${enabled ? " checked" : ""}></label>`;
     const inputField = (label, content, hint) => `<label class="field">${fieldLabel(label, hint)}${content}</label>`;
-    const notice = (message) => `<p class="notice error" role="alert">${e(message)}</p>`;
+    return { form, toggle, inputField };
+  }
+
+  function settingsMarkup(ctx, settings, tab = "settings", category = "ping_user") {
+    const { ui, escapeHtml: e, navigationIcon: icon, renderChannelSelector, cardSaveActions: actions } = ctx;
+    const { form, toggle, inputField } = settingsFields(ctx);
+    const title = e(ui("nudge_title"));
+    const t = (key, vars) => nudgeCopy(settings, ui, key, vars);
+    const c = (key, vars) => e(t(key, vars));
+    const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
     const tabButtons = (items, selected, prefix, attr) =>
       Object.entries(items)
         .map(
@@ -227,9 +183,8 @@
       );
     }
 
-    function renderPanels() {
-      page.innerHTML = `
-        <nav class="dock" data-fx="indicator" data-overflow role="tablist" aria-label="${title}">${tabButtons(tabs, tab, "nudge", "data-nudge-tab")}</nav>
+    return `
+        <nav class="dock" data-fx="indicator" data-overflow role="tablist" aria-label="${title}">${tabButtons(nudgeTabs, tab, "nudge", "data-nudge-tab")}</nav>
         <section class="stage" id="nudge-panel-settings" role="tabpanel" aria-labelledby="nudge-settings">
           <div class="split"><form class="card" data-fx="track" data-nudge-form="channels" data-settings-key="nudge-channels">
             <div class="stack">
@@ -237,6 +192,7 @@
                 title: t("channels"),
                 includeExcluded: true,
                 hideBulk: true,
+                collection: true,
                 intro: '<p class="hint" data-nudge-description></p><p class="hint" data-nudge-unavailable hidden></p>',
               })}
               <p class="notice warning" data-nudge-channel-limit hidden>${c("channel_limit")}</p>
@@ -263,7 +219,7 @@
               "weights",
               t("weights"),
               t("weights_hint"),
-              `<div class="grid">${categories
+              `<div class="grid">${nudgeCategories
                 .map((id) =>
                   inputField(
                     t(`${id}_weight`),
@@ -279,7 +235,7 @@
         <section class="stage" id="nudge-panel-studio" role="tabpanel" aria-labelledby="nudge-studio">
           <div class="toolbar" data-nudge-library-tools>
             <div class="segmented" data-fx="indicator" data-overflow role="tablist" aria-label="${c("weights")}">
-              ${tabButtons(Object.fromEntries(categories.map((id) => [id, null])), category, "nudge-category", "data-nudge-category")}
+              ${tabButtons(Object.fromEntries(nudgeCategories.map((id) => [id, null])), category, "nudge-category", "data-nudge-category")}
             </div>
             <div class="actions">
               ${inputField(t("search"), `<input type="search" placeholder="${c("search")}" data-nudge-search>`).replace('class="field-label"', 'class="field-label sr-only"')}
@@ -292,6 +248,70 @@
             <div class="split" data-nudge-editor-cards></div>
           </div>
         </section>`;
+  }
+
+  async function render(workspace, ctx) {
+    const {
+      api,
+      ui,
+      escapeHtml: e,
+      navigationIcon: icon,
+      personaCardHead: head,
+      cardSaveActions: actions,
+      personas,
+      renderPersonaQuickStickers: stickers,
+      personaPickerTileContent,
+      personaPickerSearchText,
+      initDraftForms,
+      enhanceDashboard,
+      withBusyForm,
+      completeFormSave,
+      showFormError,
+      confirmDraftDiscard,
+      loadingBar,
+      toast,
+    } = ctx;
+    const root = document.createElement("div");
+    root.dataset.nudgeWorkspace = "";
+    const path = `/guilds/${ctx.guildId}/natural-nudges`;
+    const studioPath = `${path}/studio`;
+    const $ = (selector, node = root) => node.querySelector(selector);
+    const title = e(ui("nudge_title"));
+    const tabs = nudgeTabs;
+    const categories = nudgeCategories;
+    const personaById = new Map(personas.map((persona) => [persona.personaId, persona]));
+    const personaIds = [...personaById.keys()];
+    const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+    let settings;
+    let category = "ping_user";
+    let studio;
+    let studioRequest = 0;
+    let entry = null;
+    let tab = ctx.initialTab in tabs ? ctx.initialTab : "settings";
+    const t = (key, vars) => nudgeCopy(settings, ui, key, vars);
+    const c = (key, vars) => e(t(key, vars));
+
+    workspace.replaceChildren(root);
+    root.innerHTML = `
+      <section class="banner compact" aria-labelledby="natural-nudge-title">
+        <div class="banner-info"><div class="stack">
+          <p class="crumb">${e(ui("nav_server_administration"))}<span class="kind">${e(ui("settings_managers_only"))}</span></p>
+          <h1 id="natural-nudge-title" data-fx="split">${title}</h1>
+          <p class="banner-text">${e(ui("nudge_hint"))}</p>
+        </div></div>
+        <div class="banner-art" aria-hidden="true"><span class="sticker emblem">${icon("bell")}</span></div>
+      </section>
+      <div data-nudge-page>${loadingBar(ui("loading") || ui("nudge_title"))}</div>`;
+    const page = $("[data-nudge-page]");
+    const current = () => root.isConnected && ctx.isCurrent();
+    const enhance = (node) => {
+      initDraftForms(node);
+      enhanceDashboard(node);
+    };
+    const { form, toggle, inputField } = settingsFields(ctx);
+    const notice = (message) => `<p class="notice error" role="alert">${e(message)}</p>`;
+    function renderPanels() {
+      page.innerHTML = settingsMarkup(ctx, settings, tab, category);
       for (const button of page.querySelectorAll("[data-nudge-category]"))
         button.setAttribute("aria-controls", "nudge-library");
       selectTab(tab);
@@ -372,6 +392,7 @@
         ...settings,
         ...(await api(path, { method: "PATCH", body: JSON.stringify({ action, ...values }) })),
       };
+      ctx.rememberSettings(settings);
       completeFormSave(panel);
       updateAllSettings();
       toast(
@@ -810,7 +831,10 @@
 
     try {
       settings = await api(path);
-      if (current()) renderPanels();
+      if (current()) {
+        ctx.rememberSettings(settings);
+        renderPanels();
+      }
     } catch (error) {
       if (current()) page.innerHTML = notice(error.message);
     }
@@ -1250,5 +1274,5 @@
     await reload(showSummary);
   }
 
-  window.TomoriNaturalNudges = { render, renderPersona };
+  window.TomoriNaturalNudges = { render, renderPersona, settingsMarkup };
 })();

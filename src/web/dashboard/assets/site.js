@@ -25,19 +25,44 @@
     return editorLibrary;
   }
 
+  function linkFields({ copy: c, escapeHtml: e, fieldLabel }, entry) {
+    return `<label class="field">${fieldLabel(c.url)}<input name="url" type="url" value="${e(entry?.url ?? "")}" placeholder="https://" maxlength="2048" required></label>
+      <div><label class="toggle">${fieldLabel(c.show_on_login, c.show_on_login_hint)}<input name="showOnLogin" type="checkbox"${entry?.showOnLogin ? " checked" : ""}></label>
+           <label class="toggle">${fieldLabel(c.show_in_sidebar)}<input name="showInSidebar" type="checkbox"${entry?.showInSidebar ? " checked" : ""}></label></div>`;
+  }
+
+  function entryFields(context, entry) {
+    const { copy: c, escapeHtml: e, fieldLabel } = context;
+    const page = entry.kind === "page";
+    return `        <div class="stack">
+          <div class="grid">
+            <label class="field">${fieldLabel(page ? c.page_title : c.link_title)}<input name="title" value="${e(entry.title ?? "")}" maxlength="100" required></label>
+            <label class="field">${fieldLabel(c.position, c.position_hint)}<input name="position" type="number" min="0" max="999" value="${entry.position ?? ""}" required></label>
+          </div>
+          ${
+            page
+              ? `<label class="toggle">${fieldLabel(c.visible, c.visible_hint)}<input name="enabled" type="checkbox"${entry.enabled ? " checked" : ""}></label>
+            <div class="field" id="site-content-field"><span class="field-label"><strong id="site-editor-label">${e(c.content)}</strong></span>
+            <div class="site-editor-toolbar row" role="toolbar" aria-label="${e(c.editor)}">
+              <button class="button small icon ql-header" value="2" type="button" aria-label="${e(c.heading)}"></button>
+              <button class="button small icon ql-header" value="3" type="button" aria-label="${e(c.subheading)}"></button>
+              <button class="button small icon ql-bold" type="button" aria-label="${e(c.bold)}"></button>
+              <button class="button small icon ql-italic" type="button" aria-label="${e(c.italic)}"></button>
+              <button class="button small icon ql-underline" type="button" aria-label="${e(c.underline)}"></button>
+              <button class="button small icon ql-list" value="ordered" type="button" aria-label="${e(c.ordered)}"></button>
+              <button class="button small icon ql-list" value="bullet" type="button" aria-label="${e(c.bullet)}"></button>
+              <button class="button small icon ql-link" type="button" aria-label="${e(c.add_editor_link)}" aria-haspopup="dialog"></button>
+              <button class="button small icon ql-clean" type="button" aria-label="${e(c.remove_format)}"></button>
+            </div><div class="site-editor"></div><input type="hidden" name="content" value="${e(entry.content ?? "")}"></div>`
+              : linkFields(context, entry)
+          }
+        </div>`;
+  }
+
   async function renderAdmin(root, context) {
     const version = ++renderVersion;
     const isCurrent = () => root.isConnected && context.isCurrent() && version === renderVersion;
-    const {
-      api,
-      escapeHtml: e,
-      fieldLabel,
-      personaCardHead,
-      cardSaveActions,
-      navigationIcon,
-      copy: c,
-      toast,
-    } = context;
+    const { api, escapeHtml: e, personaCardHead, cardSaveActions, navigationIcon, copy: c, toast } = context;
     root.innerHTML = `<span class="loading" role="status" aria-label="${e(c.title)}"></span>`;
     let entries;
     try {
@@ -84,31 +109,7 @@
         : `<button class="button small danger" type="button" data-site-remove aria-haspopup="dialog">${e(c.remove)}</button>`;
       return `<form class="card" data-fx="track" data-site-entry="${e(entry.id)}">
         ${personaCardHead(entry.title || c.add_link, "", `<div class="actions">${action}</div>`)}
-        <div class="stack">
-          <div class="grid">
-            <label class="field">${fieldLabel(page ? c.page_title : c.link_title)}<input name="title" value="${e(entry.title)}" maxlength="100" required></label>
-            <label class="field">${fieldLabel(c.position, c.position_hint)}<input name="position" type="number" min="0" max="999" value="${entry.position}" required></label>
-          </div>
-          ${
-            page
-              ? `<label class="toggle">${fieldLabel(c.visible, c.visible_hint)}<input name="enabled" type="checkbox"${entry.enabled ? " checked" : ""}></label>
-            <div class="field"><span class="field-label"><strong id="site-editor-label">${e(c.content)}</strong></span>
-            <div class="site-editor-toolbar row" role="toolbar" aria-label="${e(c.editor)}">
-              <button class="button small icon ql-header" value="2" type="button" aria-label="${e(c.heading)}"></button>
-              <button class="button small icon ql-header" value="3" type="button" aria-label="${e(c.subheading)}"></button>
-              <button class="button small icon ql-bold" type="button" aria-label="${e(c.bold)}"></button>
-              <button class="button small icon ql-italic" type="button" aria-label="${e(c.italic)}"></button>
-              <button class="button small icon ql-underline" type="button" aria-label="${e(c.underline)}"></button>
-              <button class="button small icon ql-list" value="ordered" type="button" aria-label="${e(c.ordered)}"></button>
-              <button class="button small icon ql-list" value="bullet" type="button" aria-label="${e(c.bullet)}"></button>
-              <button class="button small icon ql-link" type="button" aria-label="${e(c.add_editor_link)}" aria-haspopup="dialog"></button>
-              <button class="button small icon ql-clean" type="button" aria-label="${e(c.remove_format)}"></button>
-            </div><div class="site-editor"></div><input type="hidden" name="content" value="${e(entry.content)}"></div>`
-              : `<label class="field">${fieldLabel(c.url)}<input name="url" type="url" value="${e(entry.url)}" placeholder="https://" maxlength="2048" required></label>
-            <div><label class="toggle">${fieldLabel(c.show_on_login, c.show_on_login_hint)}<input name="showOnLogin" type="checkbox"${entry.showOnLogin ? " checked" : ""}></label>
-                 <label class="toggle">${fieldLabel(c.show_in_sidebar)}<input name="showInSidebar" type="checkbox"${entry.showInSidebar ? " checked" : ""}></label></div>`
-          }
-        </div>
+        ${entryFields(context, entry)}
         ${cardSaveActions(c.save)}
       </form>`;
     }
@@ -378,5 +379,5 @@
     renderSection();
     context.enhanceDashboard(root);
   }
-  window.TomoriSite = { renderAdmin };
+  window.TomoriSite = { renderAdmin, entryFields };
 })();
