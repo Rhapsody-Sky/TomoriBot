@@ -161,7 +161,7 @@ const PERSONAL_MODEL_KINDS: DashboardPersonalModelKind[] = [
   "transcription",
 ];
 
-export interface DashboardServerModelOption {
+interface DashboardServerModelOption {
   id: number;
   label: string;
   provider: string;

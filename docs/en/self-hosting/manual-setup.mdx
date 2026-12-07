@@ -100,7 +100,12 @@ Keep the `data/` directory on persistent storage. Local files can include person
 bun run dev
 ```
 
-When you see `TomoriBot up and running!`, go to Discord and run `/setup` in your server to connect an AI provider and initialize the bot. The command opens a guided checklist panel, and nothing is written until you press `Finish Setup`.
+When you see `TomoriBot up and running!`, run `/setup` in your Discord server to connect an AI provider and initialize the bot. The command opens a guided checklist and writes your choices when you press `Finish Setup`.
+
+If you [enable the settings dashboard](/architecture/subsystems/settings-website/#runtime),
+configure the Discord OAuth redirect URI for its public URL. Use the dashboard
+link in a Discord setup notice to open the wizard for the server, DM workspace, or
+personal account named in that notice.
 
 Use `bun run launch` instead of `bun run dev` if you want optional local servers (SearXNG, Crawl4AI, local TTS/STT) launched alongside the bot:
 

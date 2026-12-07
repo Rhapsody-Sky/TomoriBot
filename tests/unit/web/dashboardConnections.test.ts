@@ -87,6 +87,8 @@ describe("dashboard connections", () => {
         "searchPanelLocator",
         "buildSettingsSearchIndex",
         "filterSettingsSearch",
+        "renderPersonaVoiceFields",
+        "personaVoiceSourceLabel",
       ].map(dashboardFunction),
     );
     const catalog = [
@@ -154,6 +156,7 @@ describe("dashboard connections", () => {
                   const heading = {
                     tagName: "h3",
                     textContent: template.innerHTML,
+                    dataset: {},
                     closest: () => null,
                     querySelector: () => null,
                   };
@@ -168,6 +171,7 @@ describe("dashboard connections", () => {
                     return {
                       tagName: "label",
                       textContent: title,
+                      dataset: {},
                       closest: (selector: string) =>
                         selector === "[data-persona-habit-form]" && group
                           ? panel
@@ -178,6 +182,17 @@ describe("dashboard connections", () => {
                         selector.startsWith("[name]") ? { getAttribute: () => name } : null,
                     };
                   };
+                  const voiceAlias = template.innerHTML.match(
+                    /data-search-alias="([^"]*)"[^>]*>persona_voice_assignment/,
+                  );
+                  if (voiceAlias) {
+                    return [
+                      {
+                        ...field("persona_voice_assignment", "assignment"),
+                        dataset: { searchAlias: voiceAlias[1] },
+                      },
+                    ];
+                  }
                   if (template.innerHTML === "spotlight_fields")
                     return [field("spotlight_auto", "autoTriggerPersonaId"), field("spotlight_hours", "durationHours")];
                   if (template.innerHTML === "link")
@@ -209,7 +224,6 @@ describe("dashboard connections", () => {
         renderChannelOverrides: () => "",
         renderLogitBiasPanel: () => "",
         renderLorebookEntryPanels: () => "",
-        renderPersonaVoiceFields: () => "",
         renderModerationQuota: (type: string) => type,
         renderSpotlightFields: () => "spotlight_fields",
       },
@@ -299,6 +313,17 @@ describe("dashboard connections", () => {
       expect(entries.some((entry) => entry.view === "site-admin")).toBe(false);
       expect(entries.find((entry) => entry.title === "conversation options")?.profileTab).toBe("conversation");
       expect(entries.filter((entry) => entry.personaHome).map((entry) => entry.personaId)).toEqual([2, 3]);
+      if (canManage) {
+        for (const label of ["persona_voice_sample", "persona_voice_provider"]) {
+          const hit = filter(entries, `Juno ${label}`)[0];
+          expect(hit).toMatchObject({
+            title: "persona_voice_assignment",
+            personaId: 2,
+            personaPanel: "voice",
+          });
+          expect(hit?.targets?.[0]?.name).toBe("assignment");
+        }
+      }
       for (const personaId of [2, 3]) {
         expect(entries.some((entry) => entry.personaId === personaId && entry.personaPanel === "preferences")).toBe(
           true,
@@ -620,6 +645,65 @@ describe("dashboard connections", () => {
       expect(list.innerHTML.match(/data-settings-search-result=/g) ?? []).toHaveLength(shown);
       expect(count.textContent).toBe(copy(key, variables));
     }
+  });
+
+  it("keeps the focused search result when new results change its position", async () => {
+    const source = await Promise.all(["filterSettingsSearch", "updateSettingsSearch"].map(dashboardFunction));
+    const focused = { title: "Speech models", path: "Providers", targets: [{ name: "speechModel" }] };
+    const entries = [
+      { title: "Models", path: "Server settings" },
+      { ...focused, hint: "Updated" },
+    ];
+    const focusCalls: string[] = [];
+    const input = { value: "models", focus: () => focusCalls.push("input") };
+    const list = {
+      innerHTML: "",
+      children: entries.map(({ title }) => ({ focus: () => focusCalls.push(title) })),
+    };
+    const elements: Record<string, object> = {
+      input,
+      "[data-search-results]": list,
+      "[data-search-count]": { textContent: "" },
+    };
+    const dialog = { querySelector: (selector: string) => elements[selector] };
+    const update = runInNewContext(`${source.join("\n")}\nupdateSettingsSearch`, {
+      state: {},
+      settingsSearchEntries: entries,
+      ui: String,
+      escapeHtml: String,
+    }) as (dialog: object, entry: object) => void;
+    update(dialog, focused);
+    input.value = "Server settings";
+    update(dialog, focused);
+    expect(focusCalls).toEqual([focused.title, "input"]);
+  });
+
+  it("ignores a late settings refresh after the workspace was replaced", async () => {
+    const original = { name: "Juno" };
+    const replacement = { name: "Mirri" };
+    const state = { guildId: "123456789012345678", overview: original };
+    const draftKey = `${state.guildId}/chat`;
+    const drafts = new Map([[draftKey, "draft"]]);
+    const pending = Promise.withResolvers<typeof original>();
+    let rendered = 0;
+    const source = await dashboardFunction("refreshOverview");
+    const refresh = runInNewContext(`${source}; refreshOverview`, {
+      state,
+      drafts,
+      api: () => pending.promise,
+      renderShell: () => {
+        rendered += 1;
+      },
+      toast: () => {},
+    }) as (message: string, keys: string[]) => Promise<void>;
+    const refreshResult = refresh("refreshed", [draftKey]);
+    state.guildId = "123456789012345679";
+    state.overview = replacement;
+    pending.resolve({ name: original.name });
+    await refreshResult;
+    expect(state.overview).toBe(replacement);
+    expect(drafts.has(draftKey)).toBe(true);
+    expect(rendered).toBe(0);
   });
 
   it("reveals the channel prompt text when available and the mode when it is hidden", async () => {

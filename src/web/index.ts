@@ -5,14 +5,9 @@ function isDashboardEnabled(): boolean {
   return new Set(["1", "true", "yes", "on"]).has((process.env.WEB_SETTINGS_ENABLED ?? "").trim().toLowerCase());
 }
 
-export async function startSettingsWebsite(client: Client): Promise<void> {
+async function startSettingsWebsite(client: Client): Promise<void> {
   const dashboard = await import("./dashboard/server");
   dashboard.startSettingsWebsite(client);
-}
-
-export async function stopSettingsWebsite(): Promise<void> {
-  const dashboard = await import("./dashboard/server");
-  dashboard.stopSettingsWebsite();
 }
 
 /**

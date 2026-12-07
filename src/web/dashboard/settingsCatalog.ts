@@ -15,7 +15,7 @@ import { localizer } from "@/utils/text/localizer";
 import { MAX_MESSAGES_PER_CHANNEL } from "@/utils/cache/shortTermMemoryCache";
 import { NAI_IMAGE_NOISE_SCHEDULES, NAI_IMAGE_SAMPLERS } from "@/utils/image/naiImageParams";
 
-export const SETTINGS_SECTION_IDS = [
+const SETTINGS_SECTION_IDS = [
   "modelBehavior",
   "chat",
   "sampling",
@@ -36,7 +36,7 @@ export const SETTINGS_SECTION_IDS = [
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
-export type SettingsFieldType =
+type SettingsFieldType =
   | "toggle"
   | "number"
   | "text"
@@ -47,7 +47,7 @@ export type SettingsFieldType =
   | "multiselect"
   | "persona";
 
-export interface SettingsFieldDefinition {
+interface SettingsFieldDefinition {
   key: string;
   label: string;
   hint?: string;
@@ -274,7 +274,7 @@ const nsfwSchema = z
   })
   .strict();
 
-export const SETTINGS_SECTION_SCHEMAS = {
+const SETTINGS_SECTION_SCHEMAS = {
   modelBehavior: modelBehaviorSchema,
   chat: chatSchema,
   sampling: samplingSchema,

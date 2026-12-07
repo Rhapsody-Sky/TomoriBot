@@ -180,6 +180,9 @@ panels rendered by each page. A field follows its tab and panel when its placeme
 changes. Search highlights the first visible target in order of specificity. A
 hidden field can point to its controlling setting or its panel.
 Forms can link a conditional field to its controller with `data-search-parent`.
+When providers or Natural Nudges finish loading, search keeps keyboard focus on
+the current result if it is still visible. The voice assignment result accepts
+both field labels, `Server voice sample` and `ElevenLabs voice`.
 
 Each page handles opening its tab, dialog, or editor before search resolves the
 target. Channel settings keeps the current channel selection and waits for its
@@ -192,9 +195,9 @@ editing other fields; filtering the choices does not delete stored assignments.
 Desktop tab bars keep the tabs that fit and offer the remainder through More.
 At the mobile breakpoint, the section picker shows all tabs.
 
-The dashboard uses the shared UI kit in `assets/ui-kit.css`. Personas uses the
-Collection frame, dock and cards from `assets/collection.css`. Both kit enhancers
-run after rendering a workspace or replacing asynchronous content.
+All signed-in workspaces use the Collection frame. The dashboard loads the shared
+kit's `ui-kit.css`, `controls.css`, and `collection.css`. Both kit enhancers run
+after rendering a workspace or replacing asynchronous content.
 `TomoriControls` preserves native form fields for the existing handlers.
 `TomoriFX` controls when a Collection card shows Save and Discard, and the
 application marks the card saved after its write succeeds.
@@ -278,14 +281,10 @@ Under `Character` > `Behaviour`, the Humanizer can inherit the server settings o
 custom delivery switches for that persona.
 Persona-specific naming stays under Personas > My preferences and affects only
 the signed-in member. Administrative persona settings remain permission-gated.
-`Server lorebooks` opens serverwide collections. `Personas` > `Knowledge` > `Persona lorebooks`
-opens the selected persona lineage. Members can read both scopes; only server
-managers can write.
-The collection list shows each book and its entry count beside the selected
-book's entries. Collection settings have their own dialog. Entry dialogs separate
-content, matching words, and additional rules; no editing forms appear in the
-browsing list. Creation and import also use dialogs. Closing an entry dialog
-retains its draft, and successful saves return focus to its launch button.
+`Server lorebooks` opens serverwide collections. `Personas` > `Knowledge` >
+`Persona lorebooks` opens the selected persona lineage. Members can read both
+scopes. Only server managers can write. The collection list shows each book's
+entry count. Collection settings, book creation, and import use dialogs.
 Content-only edits preserve activation settings, including Always on. Keyword
 edits use the shared Discord operation, which enables Always on for an empty list.
 Narrow screens place the collection list above the entries. Compact tab menus
@@ -314,8 +313,8 @@ explicit batch changes; omitted settings retain each channel's value. The panels
 include autochat enablement and persona,
 private memory, outgoing context restrictions, roleplay suppression, text-model and
 prompt overrides, context notes, channel allowlists and cooldowns, and persona channel
-restrictions. Persona allowlists restrict a persona to its listed channels, not a channel
-to its listed personas. An empty persona allowlist removes that persona's restriction.
+restrictions. Each persona's allowlist specifies the channels where it may respond.
+An empty persona allowlist removes that persona's restriction.
 The persona's Allowed channels tab and the channel's Allowed personas editor update
 the same list. Unrestricted personas appear selected in every channel. Deselecting one
 limits it to the remaining existing channels; future channels are then excluded.
@@ -323,7 +322,7 @@ Selecting all channels restores unrestricted access. Both editors and the dashbo
 reject removing the final allowed channel. Multi-channel edits preserve untouched personas.
 Channel cooldown overrides require a channel allowlist entry. Writes reuse the owning
 repositories and text-model operations, with their cache invalidation. Batch writes
-are sequential, not atomic; failures may leave earlier writes saved.
+run sequentially. If a write fails, earlier writes stay saved.
 
 Other channel fields, including welcome and thought-log destinations and lorebook
 scopes, use the same categorized, searchable picker. Multi-selection provides select
@@ -347,7 +346,8 @@ Profile panels, server settings, STM categories and persona naming retain unsave
 edits in page-local memory when switching views or servers. They are not persisted
 to browser storage. Discard and explicit refresh ask for confirmation; closing or
 reloading the page uses the browser's unsaved-changes warning. Saving disables the
-form and temporarily blocks workspace navigation. Failed saves retain the edits
+form and temporarily blocks workspace navigation. A refresh response applies
+only while its original workspace is current. Failed saves retain the edits
 and show an inline recovery message. A panel spanning multiple repository domains
 saves them in sequence; successful writes are retained if a later write fails,
 and the error identifies the partial save. These writes are not transactional.
@@ -387,9 +387,9 @@ Lorebook entry edits use the shared Discord operations. Collection writes use th
 owning lorebook repository, with server, persona, book, and channel checks at the
 dashboard boundary. Content edits preserve imported placement and unchanged legacy
 channel restrictions. Imports use the shared converter and atomic repository
-append or replacement, and return conversion warnings. SillyTavern exports carry
-entry content and activation settings, not Discord channel restrictions or book
-settings; they are not full server backups.
+append or replacement, and return conversion warnings. SillyTavern exports contain
+entry content and activation settings. Use a server backup to retain Discord
+channel restrictions and book settings.
 
 Short-term memory settings control server configuration. Manual summaries and
 recent raw messages can still appear in context when automatic summaries are off.
@@ -439,8 +439,9 @@ The integration is isolated under `src/web`:
   The frontend groups those fields into task-based panels and sends partial
   patches to the existing domain endpoints.
 - STM settings use `ShortTermMemoryRepository`, including its upsert path for
-  servers without a stored STM configuration. Other settings retain their own
-  repository domains; the dashboard introduces no schema or migrations.
+  servers without a stored STM configuration. Other settings use their owning
+  repositories. The dashboard's installation-wide pages and links use the
+  `dashboard_site_entries` migrations described above.
 - Model selection uses the same config model operations as Discord, including
   provider ownership and embedding-family changes. `Edit connection` in both
   provider workspaces uses the Discord provider operation to update the whole
@@ -462,6 +463,21 @@ The integration is isolated under `src/web`:
   safe-download path. ZIP import reports created, replaced and failed entries;
   export reports unreadable images that were skipped.
 - `assets/app.js` renders the dependency-free browser UI using the shared kit.
+
+### Updating the UI kit
+
+The [Tomori UI kit](https://github.com/Rhapsody-Sky/Tomori-UI) owns the shared
+components. TomoriBot integrated the Collection patch in `a8e906fbf`.
+Kit updates have landed individually since then, including overflow tabs in
+`ab2fc65ca` and tooltip behavior in `e43824771`. The assets follow individual
+updates across the two repositories.
+
+Use the kit's `proposals/IMPLEMENTATION.md` and `kit/UPSTREAM.json` to identify
+the source files. Compare the kit revision with the matching files under
+`src/web/dashboard/assets` before applying an update. For a Collection patch,
+run `bun run build:patch` in the kit checkout and review the generated changes
+against TomoriBot's copy. Keep dashboard-specific styles in `dashboard.css` and
+check the affected components in the browser at both desktop and mobile widths.
 
 There is no dashboard raw-SQL exemption. `bun run audit-sql` must continue to
 report no SQL below `src/web`.
@@ -543,5 +559,4 @@ an explicit empty prefix or suffix. Reset removes all three overrides through
 the existing personal configuration operation, including user cache invalidation.
 Administrators do not receive access to other members' naming preferences.
 
-Draft-review model/checker selection, stored STM content, and advanced
-natural-nudge schedules still use the Discord panels.
+Stored STM content and advanced natural-nudge schedules use the Discord panels.

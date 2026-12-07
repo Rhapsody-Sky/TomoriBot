@@ -1,43 +1,14 @@
 html,
-body,
-#workspace {
+body {
   scrollbar-width: none;
 }
 
 html::-webkit-scrollbar,
-body::-webkit-scrollbar,
-#workspace::-webkit-scrollbar {
+body::-webkit-scrollbar {
   display: none;
 }
 
-.dashboard-shell > .topbar {
-  z-index: var(--z-nav);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
-}
-
-.brand-button {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.topbar-logo {
-  width: var(--control-height);
-  height: var(--control-height);
-  object-fit: contain;
-  flex: none;
-}
-
-.user-avatar,
-.server-icon {
+.user-avatar {
   width: var(--control-height);
   height: var(--control-height);
   object-fit: cover;
@@ -51,37 +22,6 @@ body::-webkit-scrollbar,
   margin: 0 var(--space-1);
 }
 
-@media (min-width: 801px) {
-  .dashboard-shell {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    height: 100dvh;
-  }
-
-  .dashboard-shell > .shell {
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
-  }
-
-  .dashboard-shell .sidebar-rail {
-    min-height: 0;
-    background: oklch(from var(--paper-2) l c h / 1);
-  }
-
-  .dashboard-shell .sidebar-rail > .sidebar {
-    position: static;
-    height: 100%;
-    max-height: none;
-  }
-
-  .dashboard-shell #workspace {
-    min-height: 0;
-    height: 100%;
-    margin-block: 0;
-    overflow-y: auto;
-  }
-}
-
 .loading {
   display: block;
 }
@@ -89,33 +29,6 @@ body::-webkit-scrollbar,
 .button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: not-allowed;
-}
-
-body[data-theme="dark"] .topbar-logo {
-  filter: invert(1);
-}
-
-.topbar-server-access {
-  justify-self: center;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.topbar-server-button {
-  max-width: 100%;
-  border-radius: var(--control-radius);
-  text-align: start;
-}
-
-.server-label {
-  display: grid;
-  min-width: 0;
-}
-
-.server-label strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 #design-trigger {
@@ -141,10 +54,6 @@ body[data-theme="dark"] .topbar-logo {
   margin-bottom: var(--space-2);
 }
 
-.mobile-nav-trigger {
-  display: none;
-}
-
 .nav-stack {
   display: flex;
   flex-direction: column;
@@ -156,17 +65,6 @@ body[data-theme="dark"] .topbar-logo {
   margin-bottom: var(--space-3);
   color: var(--muted);
   font-weight: 400;
-}
-
-.dashboard-page {
-  min-width: 0;
-  margin-block: 0;
-  align-self: start;
-}
-
-.dashboard-page > .tab-navigation,
-.dashboard-page > .tabs {
-  margin-bottom: var(--space-4);
 }
 
 .app-main > .stage {
@@ -260,8 +158,7 @@ body[data-theme="dark"] .topbar-logo {
 
 .persona-avatar-fallback,
 .avatar-fallback,
-.user-avatar-fallback,
-.server-icon-fallback {
+.user-avatar-fallback {
   display: grid;
   place-items: center;
   background: var(--primary-soft);
@@ -278,14 +175,6 @@ body[data-theme="dark"] .topbar-logo {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-}
-
-.dashboard-page > .tab-navigation:has(.tabs-parent) {
-  z-index: 1;
-}
-
-.dashboard-page > .tab-navigation:has(.tabs-joined) {
-  margin-bottom: 0;
 }
 
 .tab-navigation:has(.tabs-parent) .tabs,
@@ -766,31 +655,6 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
       color-mix(in oklch, var(--ink) 90%, transparent) 39%,
       transparent 73%
     );
-  }
-}
-
-@media (max-width: 800px) {
-  .brand-copy,
-  .design-trigger-label {
-    display: none;
-  }
-
-  .dashboard-shell > .topbar {
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    gap: var(--space-2);
-    padding: var(--space-3);
-  }
-
-  .topbar-server-button .server-icon {
-    display: none;
-  }
-
-  .mobile-nav-trigger {
-    display: inline-flex;
-  }
-
-  .brand-button {
-    margin-inline-end: auto;
   }
 }
 

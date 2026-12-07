@@ -179,8 +179,6 @@ const dashboardAssets = {
   "collection.css": { path: "src/web/dashboard/assets/collection.css", contentType: "text/css; charset=utf-8" },
   "design.js": { path: "src/web/dashboard/assets/design.js", contentType: "application/javascript; charset=utf-8" },
   "fx.js": { path: "src/web/dashboard/assets/fx.js", contentType: "application/javascript; charset=utf-8" },
-  "app.css": { path: "src/web/dashboard/assets/app.css", contentType: "text/css; charset=utf-8" },
-  "companion.css": { path: "src/web/dashboard/assets/companion.css", contentType: "text/css; charset=utf-8" },
   "app.js": { path: "src/web/dashboard/assets/app.js", contentType: "application/javascript; charset=utf-8" },
   "tool-trigger-test.js": {
     path: "src/web/dashboard/assets/tool-trigger-test.js",
@@ -880,8 +878,6 @@ export function createDashboardApp(client: Client) {
         assetName === "app.js" ||
         assetName === "tool-trigger-test.js" ||
         assetName === "natural-nudges.js" ||
-        assetName === "app.css" ||
-        assetName === "companion.css" ||
         assetName === "navigation-icons.svg"
         ? "no-cache"
         : "public, max-age=86400",
@@ -1758,6 +1754,7 @@ export function createDashboardApp(client: Client) {
           "persona_voice_design_hint",
           "persona_voice_sample",
           "persona_voice_provider",
+          "persona_voice_assignment",
           "persona_voice_unassigned",
           "persona_voice_unavailable",
           "persona_voice_catalog_unavailable",
@@ -4145,9 +4142,4 @@ export function startSettingsWebsite(client: Client): void {
   } catch (error) {
     log.error("Failed to start settings dashboard", error);
   }
-}
-
-export function stopSettingsWebsite(): void {
-  runningServer?.stop(true);
-  runningServer = null;
 }

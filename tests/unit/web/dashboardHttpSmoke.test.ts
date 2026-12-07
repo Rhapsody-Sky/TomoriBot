@@ -216,8 +216,6 @@ describe("dashboard HTTP shell", () => {
 
   it("serves every dashboard asset from the source tree", async () => {
     for (const [asset, contentType] of [
-      ["app.css", "text/css"],
-      ["companion.css", "text/css"],
       ["app.js", "application/javascript"],
       ["tool-trigger-test.js", "application/javascript"],
       ["collection.css", "text/css"],

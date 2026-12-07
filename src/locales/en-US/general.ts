@@ -777,6 +777,7 @@ export default {
         "Describe the voice's sound and delivery. Leave empty to remove the description.",
       interface_persona_voice_sample: "Server voice sample",
       interface_persona_voice_provider: "ElevenLabs voice",
+      interface_persona_voice_assignment: "Voice assignment",
       interface_persona_voice_unassigned: "No voice assigned",
       interface_persona_voice_unavailable: "Saved voice is unavailable",
       interface_persona_voice_catalog_unavailable: "The ElevenLabs voice list could not be loaded. Try refreshing it.",

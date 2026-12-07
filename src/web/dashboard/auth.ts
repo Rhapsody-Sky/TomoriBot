@@ -143,7 +143,7 @@ export function requireCsrf(context: Context, session: DashboardSession): boolea
   return suppliedBuffer.length === expectedBuffer.length && timingSafeEqual(suppliedBuffer, expectedBuffer);
 }
 
-export function hasManagePermission(guild: DiscordOAuthGuild): boolean {
+function hasManagePermission(guild: DiscordOAuthGuild): boolean {
   if (guild.owner) return true;
   const permissions = BigInt(guild.permissions || "0");
   return (permissions & MANAGE_GUILD_PERMISSION) !== 0n || (permissions & ADMINISTRATOR_PERMISSION) !== 0n;

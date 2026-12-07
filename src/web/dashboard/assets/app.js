@@ -979,28 +979,21 @@
       window.TomoriFX?.configure(fxCopy);
       fxLocale = locale;
     }
-    const collection = usesCollectionFrame();
     const serverIdentity = selected?.iconUrl
-      ? `<img class="${collection ? "avatar" : "server-icon"}" src="${escapeHtml(selected.iconUrl)}" alt="">`
-      : `<span class="${collection ? "avatar" : "server-icon server-icon-fallback"}">${escapeHtml((selected?.name || "?").slice(0, 1))}</span>`;
-    const serverLabel = `<span${collection ? "" : ' class="server-label"'}><small>${escapeHtml(ui("server"))}</small><strong>${escapeHtml(selected?.name || ui("switch_server"))}</strong></span>${navigationIcon("arrow-up-down")}`;
+      ? `<img class="avatar" src="${escapeHtml(selected.iconUrl)}" alt="">`
+      : `<span class="avatar">${escapeHtml((selected?.name || "?").slice(0, 1))}</span>`;
+    const serverLabel = `<span><small>${escapeHtml(ui("server"))}</small><strong>${escapeHtml(selected?.name || ui("switch_server"))}</strong></span>${navigationIcon("arrow-up-down")}`;
     const serverButton = selected
-      ? `<button class="button ${collection ? "server-switch" : "topbar-server-button"}" type="button" data-server-picker-open aria-haspopup="dialog" aria-label="${escapeHtml(ui("switch_server"))}">${serverIdentity}${serverLabel}</button>`
+      ? `<button class="button server-switch" type="button" data-server-picker-open aria-haspopup="dialog" aria-label="${escapeHtml(ui("switch_server"))}">${serverIdentity}${serverLabel}</button>`
       : "";
-    const navigationButton = `<button class="button icon ${collection ? "menu-toggle" : "mobile-nav-trigger"}" type="button" data-navigation-menu="dashboard-navigation" aria-label="${escapeHtml(ui("navigation_menu"))}">${navigationIcon("menu")}</button>`;
+    const navigationButton = `<button class="button icon menu-toggle" type="button" data-navigation-menu="dashboard-navigation" aria-label="${escapeHtml(ui("navigation_menu"))}">${navigationIcon("menu")}</button>`;
     const home = selected ? "overview" : "site-admin";
-    const brand = collection
-      ? `<a class="frame-brand" href="#${home}" data-nav="${home}" aria-label="${escapeHtml(selected ? ui("overview_title") : state.publicSite.copy.title)}"><img src="/settings/assets/tomori_companion_logo.svg" alt=""><span><strong>TomoriBot</strong><small>companion control</small></span></a>`
-      : '<button class="brand brand-button" type="button" data-nav="overview" aria-label="Open overview"><img src="/settings/assets/tomori_companion_logo.svg" alt="" class="topbar-logo"><span class="brand-copy"><strong>TomoriBot</strong><small>companion control</small></span></button>';
-    const designButton = `<button class="button" id="design-trigger" type="button" popovertarget="design-settings" aria-label="${escapeHtml(ui("design_title"))}" data-tooltip="${escapeHtml(ui("design_title"))}"><span class="palette-orb" aria-hidden="true"></span><span class="${collection ? "design-label" : "design-trigger-label"}">${escapeHtml(ui("design_title"))}</span></button>`;
+    const brand = `<a class="frame-brand" href="#${home}" data-nav="${home}" aria-label="${escapeHtml(selected ? ui("overview_title") : state.publicSite.copy.title)}"><img src="/settings/assets/tomori_companion_logo.svg" alt=""><span><strong>TomoriBot</strong><small>companion control</small></span></a>`;
+    const designButton = `<button class="button" id="design-trigger" type="button" popovertarget="design-settings" aria-label="${escapeHtml(ui("design_title"))}" data-tooltip="${escapeHtml(ui("design_title"))}"><span class="palette-orb" aria-hidden="true"></span><span class="design-label">${escapeHtml(ui("design_title"))}</span></button>`;
     app.innerHTML = `
-      <div class="${collection ? "app-frame" : "dashboard-shell"}">
+      <div class="app-frame">
         <header class="topbar">
-          ${
-            collection
-              ? `<div class="row">${navigationButton}${brand}</div>${serverButton}<div class="row topbar-end">${designButton}</div>`
-              : `${navigationButton}${brand}<div class="topbar-server-access">${serverButton}</div>${designButton}`
-          }
+          <div class="row">${navigationButton}${brand}</div>${serverButton}<div class="row topbar-end">${designButton}</div>
         </header>
         <div class="shell"><div class="sidebar-rail"><aside class="sidebar" data-variant="detailed">
           ${state.overview || (state.session?.user.isGlobalAdmin && state.publicSite) ? `<button class="button sidebar-search" type="button" data-settings-search-open aria-haspopup="dialog">${navigationIcon("search")}${escapeHtml(ui("settings_search"))}</button>` : ""}
@@ -1023,7 +1016,7 @@
             <a class="button" href="/settings/logout">${navigationIcon("log-out")}${escapeHtml(ui("log_out"))}</a>
           </section>
         </aside></div>
-        <main class="${collection ? "app-main" : "dashboard-page"}" id="${collection ? "main" : "workspace"}" data-dashboard-view="${state.view}"></main>
+        <main class="app-main" id="main" data-dashboard-view="${state.view}"></main>
         </div>
       </div>
       <dialog id="navigation-sheet" class="sidebar-drawer" aria-labelledby="navigation-sheet-title"><header class="sidebar-drawer-heading"><h2 id="navigation-sheet-title">${escapeHtml(ui("navigation_menu"))}</h2><button class="button icon" type="button" data-navigation-close aria-label="${escapeHtml(ui("navigation_close"))}">${navigationIcon("x")}</button></header><div class="sidebar-drawer-body"></div></dialog>
@@ -1036,19 +1029,13 @@
             </div>
             <button class="button icon" type="button" data-server-picker-close aria-label="Close server selection">${navigationIcon("x")}</button>
           </header>
-          <div class="${collection ? "deck" : "persona-picker-grid"}">
+          <div class="deck">
             ${[...guilds]
               .sort((left, right) => Number(Boolean(right.isDirectMessage)) - Number(Boolean(left.isDirectMessage)))
               .map(
                 (guild) =>
-                  `<button class="${collection ? "deck-card" : "persona-choice"}" ${collection ? "aria-current" : "aria-pressed"}="${guild.id === state.guildId}" type="button" data-guild-select="${escapeHtml(guild.id)}">
-                  ${
-                    collection
-                      ? personaSticker({ nickname: guild.name, avatarUrl: guild.iconUrl })
-                      : guild.iconUrl
-                        ? `<img src="${escapeHtml(guild.iconUrl)}" alt="" class="avatar">`
-                        : `<span class="avatar avatar-fallback">${escapeHtml((guild.name || "?").slice(0, 1))}</span>`
-                  }
+                  `<button class="deck-card" aria-current="${guild.id === state.guildId}" type="button" data-guild-select="${escapeHtml(guild.id)}">
+                  ${personaSticker({ nickname: guild.name, avatarUrl: guild.iconUrl })}
                   <span class="server-choice-copy"><strong>${escapeHtml(guild.name)}</strong><small>${guild.isDirectMessage ? escapeHtml(ui("direct_messages_owner")) : `${guild.memberCount ?? "?"} members`}</small></span>
                   <span class="server-choice-access">${guild.canManage ? "Manage" : "Member"}</span>
                 </button>`,
@@ -1343,30 +1330,11 @@
     else renderView();
   }
 
-  function usesCollectionFrame() {
-    return [
-      "profile",
-      "personal-memory",
-      "personal-providers",
-      "personas",
-      "overview",
-      "lorebooks",
-      "settings",
-      "channel-settings",
-      "server-providers",
-      "natural-nudges",
-      "moderation",
-      "personal-spotlights",
-      "site-admin",
-    ].includes(state.view);
-  }
-
   function renderView() {
     const workspace = document.querySelector("[data-dashboard-view]");
     if (!workspace) return;
     if (state.view !== "personas") delete document.body.dataset.chat;
     if (workspace.dataset.dashboardView !== state.view) {
-      if (usesCollectionFrame() !== workspace.classList.contains("app-main")) return renderShell();
       clearSearchSpotlight();
       workspace.dataset.dashboardView = state.view;
       workspace.scrollTop = 0;
@@ -1577,6 +1545,7 @@
           dialog,
           title,
           hint,
+          alias: element.dataset.searchAlias,
           targets,
           path:
             groupTitle && !path.endsWith(` / ${groupTitle}`) && groupTitle !== title ? `${path} / ${groupTitle}` : path,
@@ -1950,15 +1919,15 @@
     return entries
       .map((entry) => {
         const title = entry.title.toLocaleLowerCase();
-        const alias = entry.alias?.toLocaleLowerCase();
+        const aliases = entry.alias?.toLocaleLowerCase().split("\n") ?? [];
         const location = `${title} ${entry.path}`.toLocaleLowerCase();
-        const text = `${location} ${alias || ""} ${entry.hint || ""}`.toLocaleLowerCase();
+        const text = `${location} ${aliases.join(" ")} ${entry.hint || ""}`.toLocaleLowerCase();
         return {
           entry,
           score: words.every((word) => text.includes(word))
             ? title === needle
               ? 3
-              : alias === needle ||
+              : aliases.includes(needle) ||
                   (words.some((word) => title.includes(word)) && words.every((word) => location.includes(word)))
                 ? 2
                 : 1
@@ -1970,7 +1939,7 @@
       .map(({ entry }) => entry);
   }
 
-  function updateSettingsSearch(dialog) {
+  function updateSettingsSearch(dialog, focusedEntry) {
     const matches = filterSettingsSearch(settingsSearchEntries, dialog.querySelector("input").value);
     const visibleMatches = matches.slice(0, 60);
     const list = dialog.querySelector("[data-search-results]");
@@ -1980,6 +1949,12 @@
         return `<button type="button" class="settings-search-result" data-settings-search-result="${settingsSearchEntries.indexOf(entry)}">${persona ? personaAvatar(persona, "avatar") : ""}<span class="settings-search-copy"><strong>${escapeHtml(entry.title)}</strong><small>${escapeHtml(entry.path)}</small>${entry.hint ? `<span>${escapeHtml(entry.hint)}</span>` : ""}</span></button>`;
       })
       .join("");
+    if (focusedEntry) {
+      const identity = ({ hint, ...entry }) => JSON.stringify(entry);
+      const key = identity(focusedEntry);
+      const index = visibleMatches.findIndex((entry) => identity(entry) === key);
+      (list.children[index] ?? dialog.querySelector("input")).focus();
+    }
     const count = dialog.querySelector("[data-search-count]");
     if (visibleMatches.length < matches.length) {
       count.textContent = ui("settings_search_limited_count")
@@ -2022,8 +1997,10 @@
     });
     dialog.showModal();
     const updateIndex = () => {
+      const focused = dialog.querySelector("[data-settings-search-result]:focus");
+      const focusedEntry = focused && settingsSearchEntries[Number(focused.dataset.settingsSearchResult)];
       settingsSearchEntries = buildSettingsSearchIndex();
-      updateSettingsSearch(dialog);
+      updateSettingsSearch(dialog, focusedEntry);
     };
     updateIndex();
     dialog.querySelector("input").focus();
@@ -3214,10 +3191,6 @@
     ["serverwideQuotaResetsIn", "serverwide_quota_resets_in", "moderation_reset_days", 1, 365],
   ];
   let moderationTab = "roles";
-
-  function dashboardPanelHeading(key, hint = "", actions = "") {
-    return `<header class="panel-header"><div class="heading"><h2>${escapeHtml(ui(key))}</h2>${hint ? `<p>${escapeHtml(ui(hint))}</p>` : ""}</div>${actions ? `<div class="actions">${actions}</div>` : ""}</header>`;
-  }
 
   function renderModeration(workspace) {
     if (!state.overview.canManage || state.overview.guild.isDirectMessage) {
@@ -4832,9 +4805,14 @@
   }
 
   function renderPersonaVoiceFields(voice = {}, unavailable = []) {
+    const assignmentLabels = { elevenlabs: ui("persona_voice_provider"), sample: ui("persona_voice_sample") };
+    const assignmentLabel = voice.mode ? assignmentLabels[voice.mode] : ui("persona_voice_assignment");
+    const searchAlias = voice.mode
+      ? ""
+      : ` data-search-alias="${escapeHtml(Object.values(assignmentLabels).join("\n"))}"`;
     return `<div class="stack"><label class="field">${fieldLabel(ui("persona_voice_priority"), ui("persona_voice_priority_hint"))}
           <select name="priority">${["design", "clone"].map((kind) => `<option value="${kind}"${kind === voice.priority ? " selected" : ""}>${escapeHtml(personaVoiceSourceLabel(kind))}</option>`).join("")}</select></label>
-        <label class="field">${fieldLabel(ui(voice.mode === "elevenlabs" ? "persona_voice_provider" : "persona_voice_sample"))}
+        <label class="field"${searchAlias}>${fieldLabel(assignmentLabel)}
           <select name="assignment" data-searchable><option value="">${escapeHtml(ui("persona_voice_unassigned"))}</option>
           ${unavailable.map((id) => `<option value="${escapeHtml(id)}"${id === voice.selectedId ? " selected" : ""}>${escapeHtml(ui("persona_voice_unavailable"))}</option>`).join("")}
           ${(voice.options ?? []).map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === voice.selectedId ? " selected" : ""}>${escapeHtml(label)}</option>`).join("")}</select>
@@ -8635,7 +8613,11 @@
   }
 
   async function refreshOverview(message = "Dashboard refreshed", discardKeys = []) {
-    const overview = await api(`/guilds/${state.guildId}/overview`);
+    const current = state.overview;
+    const overview = await api(`/guilds/${state.guildId}/overview`).catch((error) => {
+      if (state.overview === current) throw error;
+    });
+    if (!overview || state.overview !== current) return;
     discardKeys.forEach((key) => {
       drafts.delete(key);
     });
