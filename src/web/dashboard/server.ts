@@ -36,6 +36,7 @@ import {
   clearDashboardCookie,
   discordAvatarUrl,
   exchangeOAuthCode,
+  fetchDashboardGuildMember,
   getSession,
   getSharedGuilds,
   loadOAuthUser,
@@ -325,15 +326,6 @@ function serializeProfile(actor: DashboardActor) {
   };
 }
 
-async function fetchDashboardGuildMember(guild: Guild, userId: string) {
-  try {
-    return await guild.members.fetch({ user: userId, force: true });
-  } catch (error) {
-    if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMember) return null;
-    throw error;
-  }
-}
-
 function canViewDashboardChannel(channel: GuildBasedChannel, member: GuildMember) {
   return channel.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel) === true;
 }
@@ -404,24 +396,20 @@ async function requireGuildContext(
   sessionStore: DashboardSessionStore,
   config: ReturnType<typeof getDashboardRuntimeConfig>,
   requireManage = false,
-): Promise<
-  | {
-      session: DashboardSession;
-      actor: DashboardActor;
-      snapshot: DashboardGuildSnapshot;
-      guild: NonNullable<Awaited<ReturnType<typeof assertGuildAccess>>>;
-    }
-  | Response
-> {
+) {
   const actorResult = await requireActor(context, core, sessionStore, config);
   if (actorResult instanceof Response) return actorResult;
+  if (context.req.method !== "GET") {
+    const csrfError = requireMutationCsrf(context, actorResult.session);
+    if (csrfError) return csrfError;
+  }
 
   const guildId = context.req.param("guildId");
   if (!guildId) {
     return jsonError(context, new DashboardServiceError("guild_required", 422, "A server is required."));
   }
-  const guild = await assertGuildAccess(actorResult.session, client, guildId, core, requireManage);
-  if (!guild) {
+  const access = await assertGuildAccess(actorResult.session, client, guildId, core, requireManage);
+  if (!access) {
     return jsonError(
       context,
       new DashboardServiceError(
@@ -442,9 +430,9 @@ async function requireGuildContext(
 
   return {
     ...actorResult,
-    actor: { ...actorResult.actor, canManage: guild.canManage },
+    actor: { ...actorResult.actor, canManage: access.guild.canManage },
     snapshot,
-    guild,
+    ...access,
   };
 }
 
@@ -473,11 +461,7 @@ export function createDashboardApp(client: Client) {
   const requireSpotlightContext = async (context: Context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    if (context.req.method !== "GET") {
-      const csrfError = requireMutationCsrf(context, result.session);
-      if (csrfError) return csrfError;
-    }
-    const guild = result.guild.isDirectMessage ? undefined : client.guilds.cache.get(result.guild.id);
+    const { discordGuild: guild, member } = result;
     const unavailable = () =>
       jsonError(
         context,
@@ -487,9 +471,7 @@ export function createDashboardApp(client: Client) {
           localizer("en-US", "general.dashboard.spotlight_guild_unavailable"),
         ),
       );
-    if (!guild) return unavailable();
-    const member = await fetchDashboardGuildMember(guild, result.actor.discordId);
-    return member ? { ...result, guild, member } : unavailable();
+    return guild && member ? { ...result, guild, member } : unavailable();
   };
 
   const spotlightChannels = ({
@@ -503,13 +485,8 @@ export function createDashboardApp(client: Client) {
   const requireModerationContext = async (context: Context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    if (context.req.method !== "GET") {
-      const csrfError = requireMutationCsrf(context, result.session);
-      if (csrfError) return csrfError;
-    }
-    const guild = result.guild.isDirectMessage ? undefined : client.guilds.cache.get(result.guild.id);
-    const member = guild && (await fetchDashboardGuildMember(guild, result.actor.discordId));
-    if (!guild || !member?.permissions.has(PermissionFlagsBits.ManageGuild)) {
+    const guild = result.discordGuild;
+    if (!guild) {
       return jsonError(
         context,
         new DashboardServiceError(
@@ -529,14 +506,8 @@ export function createDashboardApp(client: Client) {
   ) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    if (context.req.method !== "GET") {
-      const csrfError = requireMutationCsrf(context, result.session);
-      if (csrfError) return csrfError;
-    }
     if (result.guild.isDirectMessage && allowDirectMessages) return result;
-    const guild = result.guild.isDirectMessage ? undefined : client.guilds.cache.get(result.guild.id);
-    const member = guild && (await fetchDashboardGuildMember(guild, result.actor.discordId));
-    if (!member?.permissions.has(permission)) {
+    if (!result.member?.permissions.has(permission)) {
       const code =
         permission === PermissionFlagsBits.Administrator
           ? "persona_replace_admin_required"
@@ -546,37 +517,15 @@ export function createDashboardApp(client: Client) {
     return result;
   };
 
-  const requireProviderConnectionContext = async (context: Context, scope: "server" | "personal") => {
-    const result = await requireGuildContext(context, client, core, sessions, config, scope === "server");
-    if (result instanceof Response) return result;
-    if (context.req.method !== "GET") {
-      const csrfError = requireMutationCsrf(context, result.session);
-      if (csrfError) return csrfError;
-    }
-    if (scope === "server" && !result.guild.isDirectMessage) {
-      const guild = client.guilds.cache.get(result.guild.id);
-      const member = guild && (await fetchDashboardGuildMember(guild, result.actor.discordId));
-      if (!member?.permissions.has(PermissionFlagsBits.ManageGuild))
-        throw new DashboardServiceError(
-          "admin_required",
-          403,
-          localizer("en-US", "general.dashboard.provider_connection_admin_required"),
-        );
-    }
-    return result;
-  };
+  const requireProviderConnectionContext = (context: Context, scope: "server" | "personal") =>
+    requireGuildContext(context, client, core, sessions, config, scope === "server");
 
   const requireServerBehaviorContext = async (context: Context, channelBound = false) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    if (context.req.method !== "GET") {
-      const csrfError = requireMutationCsrf(context, result.session);
-      if (csrfError) return csrfError;
-    }
     if (result.guild.isDirectMessage && !channelBound) return { ...result, channels: [] };
-    const guild = client.guilds.cache.get(result.guild.id);
-    const member = guild && (await fetchDashboardGuildMember(guild, result.actor.discordId));
-    if (!guild || !member?.permissions.has(PermissionFlagsBits.ManageGuild))
+    const { discordGuild: guild, member } = result;
+    if (!guild || !member)
       throw new DashboardServiceError(
         "admin_required",
         403,
@@ -595,13 +544,8 @@ export function createDashboardApp(client: Client) {
     context.header("Cache-Control", "private, no-store");
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    if (context.req.method !== "GET") {
-      const csrfError = requireMutationCsrf(context, result.session);
-      if (csrfError) return csrfError;
-    }
     if (result.guild.isDirectMessage) return { ...result, channels: [], selectableChannels: new Set<string>() };
-    const guild = client.guilds.cache.get(result.guild.id);
-    const member = guild && (await fetchDashboardGuildMember(guild, result.actor.discordId));
+    const { discordGuild: guild, member } = result;
     if (!guild || !member)
       throw new DashboardServiceError(
         "guild_forbidden",
@@ -621,7 +565,6 @@ export function createDashboardApp(client: Client) {
           );
     return {
       ...result,
-      actor: { ...result.actor, canManage: member.permissions.has(PermissionFlagsBits.ManageGuild) },
       channels,
       selectableChannels: new Set(channels.map(({ id }) => id)),
     };
@@ -656,15 +599,9 @@ export function createDashboardApp(client: Client) {
       target.kind === "personal" ? "general.dashboard.setup_account" : "general.dashboard.direct_messages",
     );
     if (target.guildId) {
-      const shared = await assertGuildAccess(session, client, target.guildId, core);
-      guild = client.guilds.cache.get(target.guildId) ?? null;
-      const member = shared && guild && (await fetchDashboardGuildMember(guild, session.user.id));
-      if (
-        !shared ||
-        shared.isDirectMessage ||
-        !member ||
-        (needsManage && !member.permissions.has(PermissionFlagsBits.ManageGuild))
-      )
+      const shared = await assertGuildAccess(session, client, target.guildId, core, needsManage);
+      guild = shared?.discordGuild ?? null;
+      if (!shared || !guild)
         throw new DashboardServiceError(
           "setup_forbidden",
           403,
@@ -679,7 +616,7 @@ export function createDashboardApp(client: Client) {
           403,
           localizer(locale, "general.errors.blacklisted_description"),
         );
-      name = shared.name;
+      name = shared.guild.name;
     }
     const actorResult = await requireActor(context, core, sessions, config);
     if (actorResult instanceof Response)
@@ -981,16 +918,13 @@ export function createDashboardApp(client: Client) {
   app.get(`${BASE_PATH}/api/guilds/:guildId/overview`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const cachedGuild = result.guild.isDirectMessage ? undefined : client.guilds.cache.get(result.guild.id);
-    const member = cachedGuild ? await fetchDashboardGuildMember(cachedGuild, result.actor.discordId) : null;
-    if (cachedGuild && !member) {
-      return jsonError(context, new DashboardServiceError("guild_forbidden", 403, "This server is not available."));
-    }
+    context.header("Cache-Control", "private, no-store");
+    const { discordGuild: cachedGuild, member } = result;
     const channels = cachedGuild && member ? serializeChannels(cachedGuild.channels.cache.values(), member) : [];
     const visibleChannelIds = new Set(channels.map((channel) => channel.id));
     const allowedChannelIds = await core.loadAllowedChannelIds(result.snapshot.serverId);
     const mainPersona = result.snapshot.rawPersonas[0];
-    const canManageGuildPersonas = result.actor.canManage && member?.permissions.has(PermissionFlagsBits.ManageGuild);
+    const canManageGuildPersonas = result.actor.canManage && !result.guild.isDirectMessage;
 
     return context.json({
       guild: result.guild,
@@ -2161,7 +2095,19 @@ export function createDashboardApp(client: Client) {
         ].map((key) => [key, localizer("en-US", `general.dashboard.interface_${key}`)]),
       ),
       profile: serializeProfile(result.actor),
-      personas: result.snapshot.personas,
+      personas: result.actor.canManage
+        ? result.snapshot.personas
+        : result.snapshot.personas.map(
+            ({ personaId, lineageId, nickname, isAlter, avatarUrl, triggerWords, attributes }) => ({
+              personaId,
+              lineageId,
+              nickname,
+              isAlter,
+              avatarUrl,
+              triggerWords,
+              attributes: attributes.filter((attribute) => attribute.isPublic).slice(0, 1),
+            }),
+          ),
       personaGuildSettings: canManageGuildPersonas
         ? {
             attgMaxLength: PERSONA_ATTG_MAX_LENGTH,
@@ -2182,19 +2128,17 @@ export function createDashboardApp(client: Client) {
             ),
           }
         : null,
-      personaNamingHabits:
-        result.actor.canManage &&
-        (result.guild.isDirectMessage || member?.permissions.has(PermissionFlagsBits.ManageGuild))
-          ? {
-              values: Object.fromEntries(
-                result.snapshot.rawPersonas.map((persona) => [persona.persona_id, persona.naming_config]),
-              ),
-              styles: ["neutral", ...addressingStyleSchema.options.filter((style) => style !== "neutral")].map(
-                (value) => ({ value, label: localizer("en-US", `commands.config.panel.style_${value}`) }),
-              ),
-              maxLength: PERSONA_NAMING_VALUE_MAX_LENGTH,
-            }
-          : null,
+      personaNamingHabits: result.actor.canManage
+        ? {
+            values: Object.fromEntries(
+              result.snapshot.rawPersonas.map((persona) => [persona.persona_id, persona.naming_config]),
+            ),
+            styles: ["neutral", ...addressingStyleSchema.options.filter((style) => style !== "neutral")].map(
+              (value) => ({ value, label: localizer("en-US", `commands.config.panel.style_${value}`) }),
+            ),
+            maxLength: PERSONA_NAMING_VALUE_MAX_LENGTH,
+          }
+        : null,
       personaNaming: {
         values: await core.loadPersonaNaming(result.actor.user.user_id, result.snapshot),
         maxLength: PERSONA_NAMING_VALUE_MAX_LENGTH,
@@ -2500,8 +2444,6 @@ export function createDashboardApp(client: Client) {
   app.post(`${BASE_PATH}/api/guilds/:guildId/memories/personal`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       const input = memories.parseMutation(await context.req.json().catch(() => null));
       return context.json({ memory: await memories.addPersonal(result.actor, result.snapshot, input) }, 201);
@@ -2513,8 +2455,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/memories/personal/:memoryId`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const memoryId = parsePositiveInt(context.req.param("memoryId"));
     if (!memoryId) return jsonError(context, new DashboardServiceError("invalid_memory_id", 422, "Invalid memory."));
     try {
@@ -2528,8 +2468,6 @@ export function createDashboardApp(client: Client) {
   app.delete(`${BASE_PATH}/api/guilds/:guildId/memories/personal/:memoryId`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const memoryId = parsePositiveInt(context.req.param("memoryId"));
     const lineageId = parseLineageId(context.req.query("lineageId"));
     if (!memoryId || lineageId === null) {
@@ -2641,8 +2579,6 @@ export function createDashboardApp(client: Client) {
   app.post(`${BASE_PATH}/api/guilds/:guildId/memories/import`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const parsed = memoryImportSchema.safeParse(await context.req.json().catch(() => null));
     if (!parsed.success) {
       return jsonError(context, new DashboardServiceError("invalid_import", 422, "Invalid memory import file."));
@@ -2766,8 +2702,6 @@ export function createDashboardApp(client: Client) {
     async (context) => {
       const result = await requireGuildContext(context, client, core, sessions, config, true);
       if (result instanceof Response) return result;
-      const csrfError = requireMutationCsrf(context, result.session);
-      if (csrfError) return csrfError;
       const path = context.req.path;
       const method = context.req.method;
       const rawBook = context.req.param("bookId");
@@ -2887,8 +2821,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/channel-settings`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const available = dashboardChannelIds(client.guilds.cache.get(result.guild.id)?.channels.cache.values() ?? []);
     try {
       return context.json(
@@ -2945,8 +2877,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/providers/server/parameters`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       await providers.setServerParameters(result.snapshot, await context.req.json().catch(() => null));
       return context.json({ saved: true });
@@ -2958,8 +2888,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/providers/personal/parameters`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       await providers.setPersonalParameters(result.actor, await context.req.json().catch(() => null));
       return context.json({ saved: true });
@@ -2971,8 +2899,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/providers/personal/model`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       await providers.setPersonalModel(result.actor, await context.req.json().catch(() => null));
       return context.json({ saved: true });
@@ -2984,8 +2910,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/providers/personal/:provider/capability`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const provider = context.req.param("provider");
     if (!provider) {
       return jsonError(context, new DashboardServiceError("provider_not_found", 404, "Provider not found."));
@@ -3001,8 +2925,6 @@ export function createDashboardApp(client: Client) {
   app.delete(`${BASE_PATH}/api/guilds/:guildId/providers/personal/:provider`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const provider = context.req.param("provider");
     if (!provider) {
       return jsonError(context, new DashboardServiceError("provider_not_found", 404, "Provider not found."));
@@ -3151,8 +3073,6 @@ export function createDashboardApp(client: Client) {
     }
     const result = await requireGuildContext(context, client, core, sessions, config, scope === "server");
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       const endpoint = await providers.registerEndpoint(
         scope,
@@ -3176,8 +3096,6 @@ export function createDashboardApp(client: Client) {
     }
     const result = await requireGuildContext(context, client, core, sessions, config, scope === "server");
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const endpointId = parsePositiveInt(context.req.param("endpointId"));
     if (!endpointId) {
       return jsonError(context, new DashboardServiceError("invalid_endpoint", 422, "Invalid endpoint."));
@@ -3200,8 +3118,6 @@ export function createDashboardApp(client: Client) {
     }
     const result = await requireGuildContext(context, client, core, sessions, config, scope === "server");
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       return context.json(
         await providers.registerOpenRouter(
@@ -3226,8 +3142,6 @@ export function createDashboardApp(client: Client) {
     }
     const result = await requireGuildContext(context, client, core, sessions, config, scope === "server");
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       await providers.removeOpenRouter(
         scope,
@@ -3244,8 +3158,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/providers/server/fallbacks`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       const refs = await providers.setFallbacks(result.snapshot, await context.req.json().catch(() => null));
       return context.json({ refs });
@@ -3257,8 +3169,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/providers/personal/fallbacks`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, false);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       const refs = await providers.setPersonalFallbacks(result.actor, await context.req.json().catch(() => null));
       return context.json({ refs });
@@ -3270,8 +3180,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/providers/server/model-targets`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     await setAdvancedServerModel(result.snapshot, await context.req.json().catch(() => null));
     return context.json({ saved: true });
   });
@@ -3280,8 +3188,6 @@ export function createDashboardApp(client: Client) {
   app.post(logitBiasPath, bodyLimit({ maxSize: LOGIT_BIAS_IMPORT_BYTES + 1024 }), async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const entries = await saveServerLogitBias(result.snapshot, await context.req.json().catch(() => null));
     return context.json({ entries });
   });
@@ -3289,8 +3195,6 @@ export function createDashboardApp(client: Client) {
   app.delete(`${logitBiasPath}/:id`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const entries = await removeServerLogitBias(result.snapshot, context.req.param("id"));
     return context.json({ entries });
   });
@@ -3298,8 +3202,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/providers/server/models`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       const models = await providers.setServerModels(result.snapshot, await context.req.json().catch(() => null));
       return context.json({ models });
@@ -3311,8 +3213,6 @@ export function createDashboardApp(client: Client) {
   app.put(`${BASE_PATH}/api/guilds/:guildId/stm/categories`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     try {
       const categories = await settings.updateStmCategories(
         result.snapshot,
@@ -3331,8 +3231,6 @@ export function createDashboardApp(client: Client) {
   app.put(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/naming`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = Number(context.req.param("personaId"));
     try {
       const preference = await settings.updatePersonaNaming(
@@ -3514,8 +3412,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/settings/response-drafting`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     await settings.setDraftingSelection(result.snapshot, await context.req.json().catch(() => null));
     return context.json({ saved: true });
   });
@@ -3610,8 +3506,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/settings/:sectionId`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const sectionId = context.req.param("sectionId");
     if (!isSettingsSectionId(sectionId)) {
       return jsonError(
@@ -3640,8 +3534,6 @@ export function createDashboardApp(client: Client) {
   app.post(`${BASE_PATH}/api/guilds/:guildId/personas`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const guild = client.guilds.cache.get(result.guild.id);
     if (!guild) return jsonError(context, new DashboardServiceError("guild_unavailable", 503, "Server unavailable."));
     try {
@@ -3746,8 +3638,6 @@ export function createDashboardApp(client: Client) {
   app.post(`${BASE_PATH}/api/guilds/:guildId/personas/import`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const guild = client.guilds.cache.get(result.guild.id);
     if (!guild) return jsonError(context, new DashboardServiceError("guild_unavailable", 503, "Server unavailable."));
     try {
@@ -3774,10 +3664,6 @@ export function createDashboardApp(client: Client) {
   const spriteGuard: MiddlewareHandler<DashboardEnv> = async (context, next) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    if (context.req.method !== "GET") {
-      const csrfError = requireMutationCsrf(context, result.session);
-      if (csrfError) return csrfError;
-    }
     const personaId = parsePositiveInt(context.req.param("personaId"));
     if (!personaId) return context.notFound();
     sprites.persona(result.snapshot, personaId);
@@ -3785,7 +3671,6 @@ export function createDashboardApp(client: Client) {
     context.header("Cache-Control", "private, no-store");
     await next();
   };
-  app.use(spriteRoot, spriteGuard);
   app.use(`${spriteRoot}/*`, spriteGuard);
   const spriteBodyLimit = bodyLimit({
     maxSize: SPRITE_UPLOAD_MAX_BYTES + 64 * 1024,
@@ -3795,7 +3680,6 @@ export function createDashboardApp(client: Client) {
         new DashboardServiceError("sprite_size", 413, localizer("en-US", "general.dashboard.sprite_errors.size")),
       ),
   });
-  app.use(spriteRoot, spriteBodyLimit);
   app.use(`${spriteRoot}/*`, spriteBodyLimit);
   app.get(spriteRoot, async (context) => {
     const { snapshot, personaId } = context.get("spriteContext");
@@ -3860,8 +3744,6 @@ export function createDashboardApp(client: Client) {
   app.put(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/text-model`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = parsePositiveInt(context.req.param("personaId"));
     if (!personaId) return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
     try {
@@ -3875,8 +3757,6 @@ export function createDashboardApp(client: Client) {
   app.put(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/attributes`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = parsePositiveInt(context.req.param("personaId"));
     if (!personaId) return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
     try {
@@ -3891,8 +3771,6 @@ export function createDashboardApp(client: Client) {
   app.post(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/dialogues`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = parsePositiveInt(context.req.param("personaId"));
     if (!personaId) return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
     try {
@@ -3910,8 +3788,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/dialogues/:index`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const index = parseNonNegativeInt(context.req.param("index"));
     if (!personaId || index === null) {
@@ -3929,8 +3805,6 @@ export function createDashboardApp(client: Client) {
   app.delete(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/dialogues/:index`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const index = parseNonNegativeInt(context.req.param("index"));
     if (!personaId || index === null) {
@@ -3947,8 +3821,6 @@ export function createDashboardApp(client: Client) {
   app.put(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/avatar`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const guild = client.guilds.cache.get(result.guild.id);
     if (!personaId || !guild) {
@@ -3970,8 +3842,6 @@ export function createDashboardApp(client: Client) {
   app.delete(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/avatar`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const guild = client.guilds.cache.get(result.guild.id);
     if (!personaId || !guild) {
@@ -3988,8 +3858,6 @@ export function createDashboardApp(client: Client) {
   app.delete(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = parsePositiveInt(context.req.param("personaId"));
     if (!personaId) return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
     try {
@@ -4003,8 +3871,6 @@ export function createDashboardApp(client: Client) {
   app.post(`${BASE_PATH}/api/guilds/:guildId/personas/test-chat`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const guild = client.guilds.cache.get(result.guild.id);
     if (!guild) return jsonError(context, new DashboardServiceError("guild_unavailable", 503, "Server unavailable."));
     try {
@@ -4019,8 +3885,6 @@ export function createDashboardApp(client: Client) {
   app.patch(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/:section`, async (context) => {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
-    const csrfError = requireMutationCsrf(context, result.session);
-    if (csrfError) return csrfError;
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const parsedSection = personaSettingsSectionSchema.safeParse(context.req.param("section"));
     if (!personaId || !parsedSection.success) {

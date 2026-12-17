@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
 import { createHmac } from "node:crypto";
-import type { Client } from "discord.js";
+import { type Client, type Guild, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import JSZip from "jszip";
 import { createDashboardApp } from "@/web/dashboard/server";
 import { TomoriDashboardCore } from "@/web/dashboard/core";
@@ -25,11 +25,15 @@ describe("dashboard sprites", () => {
   afterEach(() => mock.restore());
 
   function setup(canManage = true) {
+    const permissions = new PermissionsBitField(canManage ? PermissionFlagsBits.ManageGuild : 0n);
+    spyOn(client.guilds.cache, "get").mockReturnValue({
+      members: { fetch: async () => ({ permissions }) },
+    } as unknown as Guild);
     const { app, config } = createDashboardApp(client);
     const session = new DashboardSessionStore().create({ id: "987654321098765432", username: "Mirri" }, "test", 3600);
     session.guildCache = {
       fetchedAt: Date.now(),
-      guilds: [{ id: guildId, name: "Test", iconUrl: null, memberCount: 5, canManage }],
+      guilds: [{ id: guildId, name: "Test", iconUrl: null, memberCount: 5, canManage: true }],
     };
     spyOn(DashboardSessionStore.prototype, "get").mockReturnValue(session);
     spyOn(TomoriDashboardCore.prototype, "ensureUser").mockResolvedValue(

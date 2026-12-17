@@ -681,12 +681,14 @@ describe("dashboard connections", () => {
   it("ignores a late settings refresh after the workspace was replaced", async () => {
     const original = { name: "Juno" };
     const replacement = { name: "Mirri" };
-    const state = { guildId: "123456789012345678", overview: original };
+    const state = { guildId: "123456789012345678", overview: original, overviewRequest: 0 };
     const draftKey = `${state.guildId}/chat`;
     const drafts = new Map([[draftKey, "draft"]]);
     const pending = Promise.withResolvers<typeof original>();
     let rendered = 0;
-    const source = await dashboardFunction("refreshOverview");
+    const source = [await dashboardFunction("loadCurrentOverview"), await dashboardFunction("refreshOverview")].join(
+      "\n",
+    );
     const refresh = runInNewContext(`${source}; refreshOverview`, {
       state,
       drafts,
@@ -704,6 +706,51 @@ describe("dashboard connections", () => {
     expect(state.overview).toBe(replacement);
     expect(drafts.has(draftKey)).toBe(true);
     expect(rendered).toBe(0);
+  });
+
+  it("ignores stale persona refreshes, including errors and a return to the same server", async () => {
+    const source = [await dashboardFunction("loadCurrentOverview"), await dashboardFunction("refreshPersonas")].join(
+      "\n",
+    );
+    const overview = { personas: [{ personaId: 9 }] };
+    const state = { guildId: "a", overview, overviewRequest: 0, avatarRevision: 0, personaId: 1 };
+    let pending = Promise.withResolvers<typeof overview>();
+    const effects: string[] = [];
+    const refresh = runInNewContext(`${source}; refreshPersonas`, {
+      state,
+      api: () => pending.promise,
+      toast: (message: string) => effects.push(message),
+      renderView: () => effects.push("render"),
+    }) as (id: number, message: string) => Promise<boolean>;
+    for (const scenario of ["error", "success", "return"]) {
+      pending = Promise.withResolvers();
+      const request = refresh(9, "stale");
+      state.guildId = "b";
+      if (scenario === "return") state.guildId = "a";
+      const current = { personas: [{ personaId: 1 }] };
+      state.overview = current;
+      if (scenario === "error") pending.reject(new Error("late"));
+      else pending.resolve(overview);
+      expect(await request).toBe(false);
+      expect(state.overview).toBe(current);
+      expect(state.personaId).toBe(1);
+      expect(state.avatarRevision).toBe(0);
+      expect(effects).toEqual([]);
+      state.guildId = "a";
+    }
+    pending = Promise.withResolvers();
+    const previous = pending;
+    const first = refresh(1, "older");
+    pending = Promise.withResolvers();
+    const second = refresh(9, "newer");
+    previous.resolve({ personas: [{ personaId: 1 }] });
+    expect(await first).toBe(false);
+    pending.resolve(overview);
+    expect(await second).toBe(true);
+    expect(state.overview).toBe(overview);
+    expect(state.personaId).toBe(9);
+    expect(state.avatarRevision).toBe(1);
+    expect(effects).toEqual(["newer", "render"]);
   });
 
   it("reveals the channel prompt text when available and the mode when it is hidden", async () => {

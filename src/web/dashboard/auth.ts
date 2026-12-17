@@ -1,9 +1,10 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import type { Client } from "discord.js";
+import { type Client, DiscordAPIError, type Guild, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { localizer } from "@/utils/text/localizer";
 import type { TomoriDashboardCore } from "./core";
+import { DashboardServiceError } from "./errors";
 import type { DashboardRuntimeConfig } from "./runtimeConfig";
 import type { DashboardGuild, DashboardSession, DiscordOAuthGuild, DiscordOAuthUser } from "./types";
 
@@ -249,14 +250,33 @@ export async function getSharedGuilds(
   return load;
 }
 
+export async function fetchDashboardGuildMember(guild: Guild, userId: string) {
+  try {
+    return await guild.members.fetch({ user: userId, force: true });
+  } catch (error) {
+    if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMember) return null;
+    throw new DashboardServiceError("discord_unavailable", 502, "Discord is unavailable.");
+  }
+}
+
 export async function assertGuildAccess(
   session: DashboardSession,
   client: Client,
   guildId: string,
   core: Pick<TomoriDashboardCore, "loadGuildSnapshot">,
   requireManage = false,
-): Promise<DashboardGuild | null> {
-  const guild = (await getSharedGuilds(session, client, core)).find((entry) => entry.id === guildId) ?? null;
-  if (!guild || (requireManage && !guild.canManage)) return null;
-  return guild;
+) {
+  const guild = (await getSharedGuilds(session, client, core)).find((entry) => entry.id === guildId);
+  if (!guild) return null;
+  if (guild.isDirectMessage) {
+    return guild.id === session.user.id ? { guild, discordGuild: null, member: null } : null;
+  }
+
+  const discordGuild = client.guilds.cache.get(guildId);
+  if (!discordGuild) return null;
+  const member = await fetchDashboardGuildMember(discordGuild, session.user.id);
+  if (!member) return null;
+  const canManage = member.permissions.has(PermissionFlagsBits.ManageGuild);
+  if (requireManage && !canManage) return null;
+  return { guild: { ...guild, canManage }, discordGuild, member };
 }

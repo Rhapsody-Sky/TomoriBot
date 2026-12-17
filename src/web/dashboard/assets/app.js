@@ -331,6 +331,7 @@
     csrfToken: "",
     guildId: "",
     overview: null,
+    overviewRequest: 0,
     view: "overview",
     memoryKind: "personal",
     lineageId: 0,
@@ -4068,12 +4069,15 @@
   async function confirmPersonaSectionChange(content) {
     if (!content) return true;
     if (state.personaPanel === "lorebook") return confirmDraftDiscard(content);
-    const entryForms = [...content.querySelectorAll("[data-persona-entry-form]")];
+    const entryKeys = [...content.querySelectorAll("[data-persona-entry-form]")].map((form) => {
+      const { personaId, entryKind, entryIndex } = form.closest("[data-entry-kind]").dataset;
+      return personaEntryKey(personaId, entryKind, entryIndex);
+    });
     const composer = content.querySelector("#memory-compose-form:not([hidden])");
     if (
       !content.querySelector("form[data-changed]") &&
       ![...content.querySelectorAll("[data-persona-chip-add]")].some((input) => input.value.trim()) &&
-      !entryForms.length &&
+      !entryKeys.some((key) => personaEntryDrafts.has(key)) &&
       !composer?.elements.content.value.trim() &&
       !composer?.elements.tags?.value.trim()
     )
@@ -4081,10 +4085,7 @@
     if (!(await confirmAction(ui("discard_title"), ui("discard_detail"), ui("discard"))) || !content.isConnected)
       return false;
     for (const form of content.querySelectorAll("form[data-draft-key]")) drafts.delete(form.dataset.draftKey);
-    for (const form of entryForms) {
-      const { personaId, entryKind, entryIndex } = form.closest("[data-entry-kind]").dataset;
-      personaEntryDrafts.delete(personaEntryKey(personaId, entryKind, entryIndex));
-    }
+    for (const key of entryKeys) personaEntryDrafts.delete(key);
     return true;
   }
 
@@ -8576,9 +8577,7 @@
     return patch;
   }
 
-  async function selectGuild(guildId, requestedView = state.view) {
-    state.guildId = guildId;
-    state.overview = null;
+  function resetGuildState() {
     state.memoryData = null;
     state.providerData = { personal: null, server: null };
     state.nudgeSettings = null;
@@ -8596,9 +8595,40 @@
     state.personaTestChats = {};
     state.personaChatOpen = false;
     state.personaTestChatBusy = false;
+  }
+
+  async function loadCurrentOverview() {
+    const { guildId, overview } = state;
+    const request = ++state.overviewRequest;
+    const isCurrent = () =>
+      request === state.overviewRequest && guildId === state.guildId && overview === state.overview;
+    let next;
+    try {
+      next = await api(`/guilds/${guildId}/overview`);
+    } catch (error) {
+      if (isCurrent()) throw error;
+      return false;
+    }
+    if (!isCurrent()) return false;
+    state.overview = next;
+    const listed = state.session?.guilds.find((guild) => guild.id === guildId);
+    if (listed) listed.canManage = next.canManage;
+    if (overview && overview.canManage !== next.canManage) {
+      resetGuildState();
+      setDashboardView(availableDashboardView(state.view), true);
+      renderShell();
+      return false;
+    }
+    return true;
+  }
+
+  async function selectGuild(guildId, requestedView = state.view) {
+    state.guildId = guildId;
+    state.overview = null;
+    resetGuildState();
     renderBootScreen();
     try {
-      state.overview = await api(`/guilds/${guildId}/overview`);
+      if (!(await loadCurrentOverview())) return;
       setDashboardView(availableDashboardView(requestedView), true);
       renderShell();
     } catch (error) {
@@ -8613,15 +8643,10 @@
   }
 
   async function refreshOverview(message = "Dashboard refreshed", discardKeys = []) {
-    const current = state.overview;
-    const overview = await api(`/guilds/${state.guildId}/overview`).catch((error) => {
-      if (state.overview === current) throw error;
-    });
-    if (!overview || state.overview !== current) return;
+    if (!(await loadCurrentOverview())) return;
     discardKeys.forEach((key) => {
       drafts.delete(key);
     });
-    state.overview = overview;
     renderShell();
     toast(message);
   }
@@ -8653,13 +8678,8 @@
   }
 
   async function refreshProviders(scope, message) {
-    const guildId = state.guildId;
     state.providerData[scope] = null;
-    if (scope === "server") {
-      const overview = await api(`/guilds/${guildId}/overview`);
-      if (guildId !== state.guildId) return;
-      state.overview = overview;
-    }
+    if (scope === "server" && !(await loadCurrentOverview())) return;
     const loaded = await loadProviderWorkspace(scope);
     if (loaded && message) toast(message);
   }
@@ -9432,13 +9452,14 @@
   }
 
   async function refreshPersonas(personaId, message) {
+    if (!(await loadCurrentOverview())) return false;
     if (message) toast(message);
-    state.overview = await api(`/guilds/${state.guildId}/overview`);
     if (personaId && state.overview.personas.some((persona) => persona.personaId === personaId)) {
       state.personaId = personaId;
     }
     state.avatarRevision += 1;
     renderView();
+    return true;
   }
 
   function resizeAutoGrowTextarea(textarea) {
@@ -9477,6 +9498,7 @@
   }
 
   async function removePersonaAvatar(personaId) {
+    const { overview } = state;
     if (
       !(await confirmAction(
         ui("persona_avatar_remove_title"),
@@ -9485,12 +9507,13 @@
       ))
     )
       return;
+    if (overview !== state.overview) return;
     try {
       await api(`/guilds/${state.guildId}/personas/${personaId}/avatar`, { method: "DELETE" });
-      await refreshPersonas(personaId, ui("persona_avatar_removed"));
+      if (overview !== state.overview || !(await refreshPersonas(personaId, ui("persona_avatar_removed")))) return;
       document.querySelector(`[data-persona-avatar-choose="${personaId}"]`)?.focus({ preventScroll: true });
     } catch (error) {
-      toast(error.message, "error");
+      if (overview === state.overview) toast(error.message, "error");
     }
   }
 
@@ -9507,26 +9530,29 @@
       ))
     )
       return;
-    if (state.guildId !== guildId) return;
+    if (overview !== state.overview) return;
     try {
       await api(`/guilds/${guildId}/personas/${personaId}`, { method: "DELETE" });
-      if (state.guildId !== guildId) return;
+      if (overview !== state.overview) return;
       delete state.personaTestChats[personaId];
       state.personaId = 0;
       await refreshPersonas(0, "Persona deleted");
     } catch (error) {
-      toast(error.message, "error");
+      if (overview === state.overview) toast(error.message, "error");
     }
   }
 
   async function removeDialogue(personaId, index) {
+    const { overview } = state;
     if (!(await confirmAction("Delete sample dialogue?", "This example will be removed from the persona."))) return;
+    if (overview !== state.overview) return;
     try {
       await api(`/guilds/${state.guildId}/personas/${personaId}/dialogues/${index}`, { method: "DELETE" });
+      if (overview !== state.overview) return;
       shiftPersonaEntryDrafts(personaId, "dialogue", index);
       await refreshPersonas(personaId, "Sample dialogue deleted");
     } catch (error) {
-      toast(error.message, "error");
+      if (overview === state.overview) toast(error.message, "error");
     }
   }
 
@@ -10320,17 +10346,20 @@
       const key = personaEntryKey(persona.personaId, kind, index);
       const collection = kind === "attribute" ? persona.attributes || [] : persona.sampleDialogues || [];
       if (entryAction?.hasAttribute("data-entry-delete")) {
+        const { overview } = state;
         if (kind === "dialogue") await removeDialogue(persona.personaId, Number(index));
         else if (await confirmAction(ui("persona_delete_entry"), ui("persona_delete_attribute_detail"))) {
+          if (overview !== state.overview) return;
           try {
             await api(`/guilds/${state.guildId}/personas/${persona.personaId}/attributes`, {
               method: "PUT",
               body: JSON.stringify({ attributes: collection.filter((_, i) => i !== Number(index)) }),
             });
+            if (overview !== state.overview) return;
             shiftPersonaEntryDrafts(persona.personaId, "attribute", Number(index));
             await refreshPersonas(persona.personaId, ui("persona_saved"));
           } catch (error) {
-            toast(error.message, "error");
+            if (overview === state.overview) toast(error.message, "error");
           }
         }
         return;
@@ -10637,6 +10666,7 @@
       return;
     }
     if (avatarInput?.files?.[0]) {
+      const { overview } = state;
       const personaId = Number(avatarInput.dataset.personaAvatarFile);
       const body = new FormData();
       body.set("file", avatarInput.files[0]);
@@ -10646,10 +10676,11 @@
           method: "PUT",
           body,
         });
+        if (overview !== state.overview) return;
         await refreshPersonas(personaId, "Avatar updated");
       } catch (error) {
         avatarInput.disabled = false;
-        toast(error.message, "error");
+        if (overview === state.overview) toast(error.message, "error");
       }
       avatarInput.value = "";
       return;
@@ -11145,7 +11176,7 @@
       const guildId = state.guildId;
       let saved = false;
       try {
-        await withBusyForm(allowlistForm, async () => {
+        const refreshed = await withBusyForm(allowlistForm, async () => {
           for (const [channelIds, allowlisted] of [
             [added, true],
             [removed, false],
@@ -11159,8 +11190,9 @@
             }
           }
           completeFormSave(allowlistForm);
-          state.overview = await api(`/guilds/${guildId}/overview`);
+          return loadCurrentOverview();
         });
+        if (!refreshed) return;
         if (allowlistForm.isConnected) void renderChannelSettings(allowlistForm.closest("[data-dashboard-view]"));
         toast(ui("channel_saved"));
       } catch (error) {
@@ -11194,8 +11226,9 @@
         return;
       let saved = false;
       try {
-        await withBusyForm(channelForm, async () => {
-          const overview = await api(`/guilds/${state.guildId}/overview`);
+        const applied = await withBusyForm(channelForm, async () => {
+          if (!(await loadCurrentOverview())) return false;
+          const { overview } = state;
           const patches = new Map();
           for (const [sectionId, key] of channelSettingsFields) {
             if (!panel.querySelector(`[name="${key}"]`)) continue;
@@ -11232,7 +11265,9 @@
             saved = true;
           }
           completeFormSave(channelForm, panel);
+          return true;
         });
+        if (!applied) return;
         channelWorkspaces.delete(channelForm);
         channelForm._pendingPanels = pendingPanels;
         channelForm.dispatchEvent(new Event("change", { bubbles: true }));

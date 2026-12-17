@@ -280,7 +280,10 @@ requires a saved OpenRouter key.
 Under `Character` > `Behaviour`, the Humanizer can inherit the server settings or use
 custom delivery switches for that persona.
 Persona-specific naming stays under Personas > My preferences and affects only
-the signed-in member. Administrative persona settings remain permission-gated.
+the signed-in member. For regular members the overview sends only persona and
+lineage IDs, name, main or alternate status, avatar URL, triggers and the first
+public attribute. Server managers and the owner of a DM workspace receive the
+editor fields, including prompts, private attributes and sample dialogues.
 `Server lorebooks` opens serverwide collections. `Personas` > `Knowledge` >
 `Persona lorebooks` opens the selected persona lineage. Members can read both
 scopes. Only server managers can write. The collection list shows each book's
@@ -346,8 +349,10 @@ Profile panels, server settings, STM categories and persona naming retain unsave
 edits in page-local memory when switching views or servers. They are not persisted
 to browser storage. Discard and explicit refresh ask for confirmation; closing or
 reloading the page uses the browser's unsaved-changes warning. Saving disables the
-form and temporarily blocks workspace navigation. A refresh response applies
-only while its original workspace is current. Failed saves retain the edits
+form and temporarily blocks workspace navigation. Only the latest overview
+request for the current workspace can update the page or report a failure.
+Returning to a server starts a new request even if an earlier one is pending.
+Failed saves retain the edits
 and show an inline recovery message. A panel spanning multiple repository domains
 saves them in sequence; successful writes are retained if a later write fails,
 and the error identifies the partial save. These writes are not transactional.
@@ -487,8 +492,13 @@ report no SQL below `src/web`.
 - The browser receives a signed opaque session cookie. Discord OAuth tokens and
   decrypted provider credentials are never sent to it.
 - Mutating routes require the session CSRF token.
-- Every guild route checks that the user and TomoriBot still share the server.
-- Server mutations re-check Manage Server or Administrator permission.
+- The server picker uses a cached OAuth list. For each guild request the bot
+  fetches the signed-in member from Discord and checks permissions on that
+  member. A missing guild, missing member or failed lookup blocks access.
+  DM workspaces are restricted to their owner.
+- Server administration requires Manage Server. Replacing a persona also
+  requires Administrator. A change in management access resets the workspace
+  when the browser next loads its overview.
 - API payloads are strict Zod schemas; unknown fields are rejected.
 - Persona uploads reuse the bot's production memory guard and persona, import,
   and avatar quotas.

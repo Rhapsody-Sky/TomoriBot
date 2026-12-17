@@ -14,6 +14,7 @@ import {
 } from "discord.js";
 import { createDashboardApp } from "@/web/dashboard/server";
 import { TomoriDashboardCore } from "@/web/dashboard/core";
+import type { DashboardGuildSnapshot } from "@/web/dashboard/types";
 import { DashboardLorebookService } from "@/web/dashboard/lorebookService";
 import { DashboardServiceError } from "@/web/dashboard/errors";
 import { DashboardSessionStore, OAUTH_STATE_COOKIE, SESSION_COOKIE } from "@/web/dashboard/auth";
@@ -640,7 +641,10 @@ describe("dashboard HTTP shell", () => {
 
 describe("dashboard memory and naming authorization", () => {
   beforeAll(() => initializeLocalizer());
-  afterEach(() => mock.restore());
+  afterEach(() => {
+    mock.restore();
+    fakeClient.guilds.cache.clear();
+  });
   useEnvSandbox(["WEB_SETTINGS_GLOBAL_ADMIN_IDS"]);
 
   function setup(
@@ -658,12 +662,18 @@ describe("dashboard memory and naming authorization", () => {
       fetchedAt: Date.now(),
       guilds: [{ id: "123456789012345678", name: "Test server", iconUrl: null, memberCount: 5, canManage }],
     };
+    const permissions = new PermissionsBitField(canManage ? PermissionFlagsBits.ManageGuild : 0n);
+    const fetchMember = mock(async () => ({ id: session.user.id, permissions }));
+    fakeClient.guilds.cache.set("123456789012345678", {
+      members: { fetch: fetchMember },
+      channels: { cache: new Collection() },
+    } as unknown as Guild);
     spyOn(DashboardSessionStore.prototype, "get").mockImplementation((id) => (id === session.id ? session : null));
     spyOn(TomoriDashboardCore.prototype, "ensureUser").mockResolvedValue(
       createUserRow({ user_id: 7, user_disc_id: session.user.id, privacy_level: privacyLevel }),
     );
     spyOn(TomoriDashboardCore.prototype, "loadAllowedChannelIds").mockResolvedValue([]);
-    spyOn(TomoriDashboardCore.prototype, "loadGuildSnapshot").mockResolvedValue({
+    const snapshot: DashboardGuildSnapshot = {
       serverId: 42,
       serverDiscordId: "123456789012345678",
       config: createServerConfig(configOverrides),
@@ -686,7 +696,8 @@ describe("dashboard memory and naming authorization", () => {
           humanizerOverride: null,
         },
       ],
-    });
+    };
+    spyOn(TomoriDashboardCore.prototype, "loadGuildSnapshot").mockResolvedValue(snapshot);
     const namingWrite = spyOn(TomoriDashboardCore.prototype, "updatePersonaNaming").mockResolvedValue(true);
     const categoryWrite = spyOn(TomoriDashboardCore.prototype, "updateStmCategories").mockResolvedValue(true);
     const signature = createHmac("sha256", config.sessionSecret).update(session.id).digest("base64url");
@@ -695,8 +706,111 @@ describe("dashboard memory and naming authorization", () => {
       "X-CSRF-Token": session.csrfToken,
       "Content-Type": "application/json",
     };
-    return { app, headers, session, namingWrite, categoryWrite };
+    return { app, headers, session, namingWrite, categoryWrite, permissions, fetchMember, snapshot };
   }
+
+  it("limits the overview to public persona details after a demotion and keeps the owner's DM editor", async () => {
+    const { app, headers, session, permissions, snapshot, fetchMember } = setup(true);
+    spyOn(TomoriDashboardCore.prototype, "loadPersonaNaming").mockResolvedValue({});
+    spyOn(TomoriDashboardCore.prototype, "loadStmCategories").mockResolvedValue([]);
+    spyOn(TomoriDashboardCore.prototype, "loadStmSettings").mockResolvedValue({
+      refresh_cadence: 10,
+      render_mode: "crude_summary",
+      crude_message_count: 6,
+      content_injection_depth: -1,
+      summarizer_instructions_override: null,
+    });
+    const persona = snapshot.personas[0];
+    Object.assign(persona, {
+      triggerWords: ["rose"],
+      personaPrompt: "private-prompt",
+      attributes: [
+        { text: "private-detail", isPublic: false },
+        { text: "description", isPublic: true },
+        { text: "other", isPublic: true },
+      ],
+      sampleDialogues: [{ input: "question", output: "private-answer" }],
+      contextNote: "private-note",
+    });
+    const overview = async () => {
+      const response = await app.request(`/settings/api/guilds/${snapshot.serverDiscordId}/overview`, { headers });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toContain("no-store");
+      return response.json();
+    };
+    const manager = await overview();
+    expect(manager.personas).toEqual([persona]);
+    expect(manager.canManage).toBe(true);
+    expect(manager.canReplacePersona).toBe(false);
+    permissions.remove(PermissionFlagsBits.ManageGuild);
+    const member = await overview();
+    expect(member).toMatchObject({
+      canManage: false,
+      guild: { canManage: false },
+      settings: null,
+      personaNamingHabits: null,
+      personaGuildSettings: null,
+      personaNaming: { values: {} },
+    });
+    expect(member.personas).toEqual([
+      {
+        personaId: 9,
+        lineageId: 77,
+        nickname: "Tomori",
+        isAlter: true,
+        avatarUrl: null,
+        triggerWords: ["rose"],
+        attributes: [{ text: "description", isPublic: true }],
+      },
+    ]);
+    expect(JSON.stringify(member)).not.toContain("private-");
+    snapshot.serverDiscordId = session.user.id;
+    session.guildCache?.guilds.push({
+      id: session.user.id,
+      name: "DM",
+      iconUrl: null,
+      memberCount: null,
+      canManage: true,
+      isDirectMessage: true,
+    });
+    const dm = await overview();
+    expect(dm.personas).toEqual([persona]);
+    expect(dm).toMatchObject({ canManage: true, canReplacePersona: false, personaGuildSettings: null });
+    expect(fetchMember).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks current roles for each write and denies access when Discord cannot confirm membership", async () => {
+    const { app, headers, permissions, categoryWrite, fetchMember, snapshot, session } = setup(false);
+    const write = () =>
+      app.request(`/settings/api/guilds/${snapshot.serverDiscordId}/stm/categories`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ categories: [{ label: "Goals", description: "Current goals" }] }),
+      });
+    permissions.add(PermissionFlagsBits.Administrator);
+    expect((await write()).status).toBe(200);
+    const cached = session.guildCache?.guilds[0];
+    if (!cached) throw new Error("Missing test guild");
+    cached.canManage = true;
+    permissions.remove(PermissionFlagsBits.Administrator);
+    expect((await write()).status).toBe(403);
+    for (const [method, path] of [
+      ["PATCH", "settings/chat"],
+      ["PATCH", "channel-settings"],
+      ["PUT", "personas/9/attributes"],
+      ["GET", "providers/server"],
+      ["GET", "moderation"],
+      ["GET", "natural-nudges"],
+    ] as const) {
+      const denied = await app.request(`/settings/api/guilds/${snapshot.serverDiscordId}/${path}`, { method, headers });
+      expect(denied.status, path).toBe(403);
+    }
+    fetchMember.mockRejectedValueOnce(new Error("Unavailable"));
+    expect((await write()).status).toBe(502);
+    fakeClient.guilds.cache.delete(snapshot.serverDiscordId);
+    expect((await write()).status).toBe(403);
+    expect(categoryWrite).toHaveBeenCalledTimes(1);
+  });
 
   it("lets authors restrict server memories to current visible allowed channels without dropping unavailable scopes", async () => {
     const { app, headers } = setup(true, { channel_memory_enabled: true, server_memteaching_enabled: true });
@@ -1808,7 +1922,7 @@ describe("dashboard memory and naming authorization", () => {
     const hidden = new PermissionsBitField(0n);
     const visible = new PermissionsBitField(PermissionFlagsBits.ViewChannel);
     const parent = { id: categoryId, name: "Staff category", position: 2, permissionsFor: () => hidden };
-    const member = { id: session.user.id };
+    const member = { id: session.user.id, permissions: hidden };
     const fetchMember = mock(async () => member);
     const privatePermissions = mock(() => hidden);
     const visiblePermissions = mock(() => visible);
@@ -2001,7 +2115,7 @@ describe("dashboard memory and naming authorization", () => {
       isThread: () => false,
       permissionsFor: () => new PermissionsBitField(canView ? PermissionFlagsBits.ViewChannel : 0n),
     });
-    const fetchMember = mock(async () => ({ id: session.user.id }));
+    const fetchMember = mock(async () => ({ id: session.user.id, permissions: new PermissionsBitField() }));
     spyOn(fakeClient.guilds.cache, "get").mockReturnValue({
       members: { fetch: fetchMember },
       channels: {
@@ -2574,7 +2688,7 @@ describe("dashboard memory and naming authorization", () => {
   });
 
   it("restricts Humanizer overrides to a persona in the managed server and supports inheritance", async () => {
-    const { app, headers, session } = setup(true);
+    const { app, headers, session, permissions } = setup(true);
     const write = spyOn(configPersonaOperations, "setHumanizerOverride").mockResolvedValue({ status: "success" });
     const request = (personaId: number, override: unknown, csrf = session.csrfToken) =>
       app.request(`/settings/api/guilds/123456789012345678/personas/${personaId}/humanizer`, {
@@ -2591,12 +2705,10 @@ describe("dashboard memory and naming authorization", () => {
     expect((await request(9, override)).status).toBe(200);
     expect((await request(9, null)).status).toBe(200);
     expect(write.mock.calls.map(([input]) => input.value)).toEqual([override, null]);
-    const guild = session.guildCache?.guilds[0];
-    if (!guild) throw new Error("Missing test guild");
-    guild.canManage = false;
+    permissions.remove(PermissionFlagsBits.ManageGuild);
     expect((await request(9, override)).status).toBe(403);
     expect(write).toHaveBeenCalledTimes(2);
-    guild.canManage = true;
+    permissions.add(PermissionFlagsBits.ManageGuild);
     write.mockRestore();
     const invalid = await request(9, { ...override, humanizer_streaming_enabled: false });
     expect(invalid.status).toBe(422);
