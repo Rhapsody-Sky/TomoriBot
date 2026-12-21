@@ -422,9 +422,16 @@ async function requireGuildContext(
 
   const snapshot = await core.loadGuildSnapshot(guildId);
   if (!snapshot) {
-    return jsonError(
-      context,
-      new DashboardServiceError("server_not_setup", 404, "Tomori is not set up in this server."),
+    const target: SetupTarget = access.guild.isDirectMessage ? { kind: "dm" } : { kind: "server", guildId };
+    return context.json(
+      {
+        error: {
+          code: "server_not_setup",
+          message: localizer("en-US", "general.dashboard.interface_entry_setup_required"),
+          setupUrl: access.guild.canManage ? `${DASHBOARD_SETUP_PATH}?${setupQuery(target)}` : undefined,
+        },
+      },
+      404,
     );
   }
 
@@ -1877,6 +1884,11 @@ export function createDashboardApp(client: Client) {
           "fallback_unavailable",
           "fallback_saved",
           "switch_server",
+          "server_spaces",
+          "server_picker_close",
+          "server_picker_manage",
+          "server_picker_member",
+          "entry_setup_required",
           "server",
           "account",
           "log_out",

@@ -204,37 +204,51 @@ describe("dashboard lorebook UI", () => {
   });
 
   it("opens a settings deep link on the requested shared server without admitting a foreign server", async () => {
-    const source = await Promise.all(["boot", "dashboardViewFromHash"].map(dashboardFunction));
+    const source = await Promise.all(
+      ["boot", "dashboardViewFromHash", "selectGuild", "setDashboardView"].map(dashboardFunction),
+    );
     const shared = ["123456789012345678", "223456789012345678"];
-    for (const [requested, expected] of [
-      [shared[1], shared[1]],
-      ["323456789012345678", shared[0]],
-    ]) {
-      let selected = "";
-      let opened = 0;
-      let failed = false;
-      const state = { overview: { canManage: false } };
-      const boot = runInNewContext(`${source.join("\n")}\nboot`, {
-        state,
-        window: { location: { search: `?guild=${requested}`, hash: "#channel-scoped-memory" } },
-        URLSearchParams,
-        api: async () => ({ csrfToken: "preview", guilds: shared.map((id) => ({ id })) }),
-        selectGuild: async (id: string, view: string) => {
-          expect(view).toBe("settings");
-          selected = id;
-          state.overview.canManage = true;
+    const location = new URL(`https://example.test/settings?guild=${shared[1]}#channel-scoped-memory`);
+    const loaded: string[] = [];
+    let opened = 0;
+    let unavailable = 0;
+    const state = { guildId: "", view: "" };
+    const { boot, selectGuild } = runInNewContext(`${source.join("\n")}\n({boot,selectGuild})`, {
+      state,
+      window: {
+        location,
+        history: {
+          pushState: (_state: unknown, _unused: string, url: URL) => (location.href = url.href),
         },
-        openChannelMemorySettings: () => opened++,
-        renderLoggedOut: () => {
-          failed = true;
-        },
-      }) as () => Promise<void>;
-      await boot();
-      expect(failed).toBe(false);
-      expect(selected).toBe(expected);
-      expect(opened).toBe(1);
-    }
+      },
+      URL,
+      URLSearchParams,
+      refreshPublicSite: async () => {},
+      api: async () => ({ csrfToken: "preview", guilds: shared.map((id) => ({ id })) }),
+      resetGuildState: () => {},
+      renderBootScreen: () => {},
+      renderGuildProblem: () => unavailable++,
+      loadCurrentOverview: async () => {
+        loaded.push(state.guildId);
+        return true;
+      },
+      availableDashboardView: (view: string) => view,
+      openChannelMemorySettings: () => opened++,
+    }) as { boot: () => Promise<void>; selectGuild: (id: string, view: string, push: boolean) => Promise<void> };
+    await boot();
+    expect(state.view).toBe("settings");
+    expect(loaded).toEqual([shared[1]]);
+    await selectGuild(shared[0], state.view, true);
+    expect(location.searchParams.get("guild")).toBe(shared[0]);
+    expect(location.hash).toBe("#channel-scoped-memory");
+    await boot();
+    expect(opened).toBe(3);
+    location.search = "?guild=323456789012345678";
+    await boot();
+    expect(unavailable).toBe(1);
+    expect(loaded).toEqual([shared[1], shared[0], shared[0]]);
   });
+
   it("blocks book and editor navigation while a save is pending, even after closing its dialog", async () => {
     const source = await dashboardFunction("dashboardClick");
     const state = { lorebookBookId: 3 };

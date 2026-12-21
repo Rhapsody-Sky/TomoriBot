@@ -709,6 +709,22 @@ describe("dashboard memory and naming authorization", () => {
     return { app, headers, session, namingWrite, categoryWrite, permissions, fetchMember, snapshot };
   }
 
+  it("offers setup only with current Manage Server permission", async () => {
+    const { app, headers, permissions, snapshot } = setup(true);
+    spyOn(TomoriDashboardCore.prototype, "loadGuildSnapshot").mockResolvedValue(null);
+    const guildId = snapshot.serverDiscordId;
+    async function missingWorkspace() {
+      const response = await app.request(`/settings/api/guilds/${guildId}/overview`, { headers });
+      expect(response.status).toBe(404);
+      const { error } = (await response.json()) as { error: { code: string; setupUrl?: string } };
+      expect(error.code).toBe("server_not_setup");
+      return error.setupUrl;
+    }
+    expect(await missingWorkspace()).toBe(`/settings/setup?case=server&guild=${guildId}`);
+    permissions.remove(PermissionFlagsBits.ManageGuild);
+    expect(await missingWorkspace()).toBeUndefined();
+  });
+
   it("limits the overview to public persona details after a demotion and keeps the owner's DM editor", async () => {
     const { app, headers, session, permissions, snapshot, fetchMember } = setup(true);
     spyOn(TomoriDashboardCore.prototype, "loadPersonaNaming").mockResolvedValue({});

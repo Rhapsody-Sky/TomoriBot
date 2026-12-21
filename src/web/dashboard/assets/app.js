@@ -332,6 +332,7 @@
     guildId: "",
     overview: null,
     overviewRequest: 0,
+    dashboardUrl: "",
     view: "overview",
     memoryKind: "personal",
     lineageId: 0,
@@ -761,6 +762,7 @@
       const error = new Error(data?.error?.message || `Request failed (${response.status})`);
       error.code = data?.error?.code || "request_failed";
       error.status = response.status;
+      error.setupUrl = data?.error?.setupUrl;
       throw error;
     }
     return data;
@@ -995,6 +997,42 @@
 
   let fxLocale;
 
+  function guildMemberCount(count) {
+    const template = ui(count === 1 ? "overview_member_count_one" : "overview_member_count") || "{count} members";
+    return template.replace("{count}", count == null ? "?" : new Intl.NumberFormat().format(count));
+  }
+
+  function serverPickerDialog(guilds) {
+    return `<dialog id="server-picker-dialog" class="wide" aria-labelledby="server-picker-title">
+        <div class="stack">
+          <header class="panel-header">
+            <div class="heading"><p class="eyebrow">${escapeHtml(ui("server_spaces") || "Your Tomori spaces")}</p>
+              <h2 id="server-picker-title" tabindex="-1" autofocus>${escapeHtml(ui("switch_server") || "Switch server")}</h2>
+            </div>
+            <button class="button icon" type="button" data-server-picker-close aria-label="${escapeHtml(ui("server_picker_close") || "Close server selection")}">${navigationIcon("x")}</button>
+          </header>
+          <div class="deck">
+            ${[...guilds]
+              .sort((left, right) => Number(Boolean(right.isDirectMessage)) - Number(Boolean(left.isDirectMessage)))
+              .map((guild) => {
+                const detail = guild.isDirectMessage
+                  ? ui("direct_messages_owner")
+                  : guildMemberCount(guild.memberCount);
+                const role = guild.canManage
+                  ? ui("server_picker_manage") || "Manage"
+                  : ui("server_picker_member") || "Member";
+                return `<button class="deck-card" aria-current="${guild.id === state.guildId}" type="button" data-guild-select="${escapeHtml(guild.id)}">
+                  ${personaSticker({ nickname: guild.name, avatarUrl: guild.iconUrl })}
+                  <span class="server-choice-copy"><strong>${escapeHtml(guild.name)}</strong><small>${escapeHtml(detail)}</small></span>
+                  ${guild.setupRequired ? `<span class="badge warning">${escapeHtml(ui("entry_setup_required") || "Setup required")}</span>` : `<span>${escapeHtml(role)}</span>`}
+                </button>`;
+              })
+              .join("")}
+          </div>
+        </div>
+      </dialog>`;
+  }
+
   function renderShell() {
     clearSearchSpotlight();
     const guilds = state.session?.guilds || [];
@@ -1048,29 +1086,7 @@
       </div>
       <dialog id="navigation-sheet" class="sidebar-drawer" aria-labelledby="navigation-sheet-title"><header class="sidebar-drawer-heading"><h2 id="navigation-sheet-title">${escapeHtml(ui("navigation_menu"))}</h2><button class="button icon" type="button" data-navigation-close aria-label="${escapeHtml(ui("navigation_close"))}">${navigationIcon("x")}</button></header><div class="sidebar-drawer-body"></div></dialog>
       ${renderDesignSettings()}
-      <dialog id="server-picker-dialog" class="wide" aria-labelledby="server-picker-title">
-        <div class="stack">
-          <header class="panel-header">
-            <div class="heading"><p class="eyebrow">Your Tomori spaces</p><h2 id="server-picker-title" tabindex="-1" autofocus>Switch server</h2>
-              <p>Select the server you want to view or manage.</p>
-            </div>
-            <button class="button icon" type="button" data-server-picker-close aria-label="Close server selection">${navigationIcon("x")}</button>
-          </header>
-          <div class="deck">
-            ${[...guilds]
-              .sort((left, right) => Number(Boolean(right.isDirectMessage)) - Number(Boolean(left.isDirectMessage)))
-              .map(
-                (guild) =>
-                  `<button class="deck-card" aria-current="${guild.id === state.guildId}" type="button" data-guild-select="${escapeHtml(guild.id)}">
-                  ${personaSticker({ nickname: guild.name, avatarUrl: guild.iconUrl })}
-                  <span class="server-choice-copy"><strong>${escapeHtml(guild.name)}</strong><small>${guild.isDirectMessage ? escapeHtml(ui("direct_messages_owner")) : `${guild.memberCount ?? "?"} members`}</small></span>
-                  <span class="server-choice-access">${guild.canManage ? "Manage" : "Member"}</span>
-                </button>`,
-              )
-              .join("")}
-          </div>
-        </div>
-      </dialog>
+      ${serverPickerDialog(guilds)}
       <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
         <form method="dialog" class="stack">
           <header class="panel-header"><div class="heading"><p class="eyebrow">Please confirm</p><h2 id="confirm-title">Confirm action</h2><p id="confirm-message"></p></div></header>
@@ -1330,31 +1346,47 @@
   function setDashboardView(view, replace = false) {
     state.view = view;
     const hash = `#${view}`;
-    if (window.location.hash === hash) return;
-    if (replace && view === "settings" && window.location.hash === "#channel-scoped-memory") return;
-    if (replace) window.history.replaceState(window.history.state, "", hash);
-    else window.history.pushState(window.history.state, "", hash);
+    const memoryLink = replace && view === "settings" && window.location.hash === "#channel-scoped-memory";
+    if (!memoryLink && window.location.hash !== hash) {
+      if (replace) window.history.replaceState(window.history.state, "", hash);
+      else window.history.pushState(window.history.state, "", hash);
+    }
+    state.dashboardUrl = window.location.href;
   }
 
-  async function followDashboardHash() {
-    if (!document.querySelector("[data-dashboard-view]")) return;
-    const hash = window.location.hash;
-    const view = availableDashboardView(dashboardViewFromHash(hash));
+  let pendingLocation;
+  async function followDashboardLocation() {
+    const { href, hash, search } = window.location;
+    if (!state.session?.guilds.length || href === state.dashboardUrl || pendingLocation === href) return;
+    const guildId = new URLSearchParams(search).get("guild") ?? state.session.guilds[0]?.id;
+    const requestedView = dashboardViewFromHash(hash);
+    const changeGuild = guildId !== state.guildId || !state.overview;
+    const view = changeGuild ? requestedView : availableDashboardView(requestedView);
     const channelMemory = hash === "#channel-scoped-memory" && view === "settings";
-    if (state.view === view && !channelMemory) {
+    if (!changeGuild && state.view === view && !channelMemory) {
       setDashboardView(view, true);
       return;
     }
-    if (savingForms || document.querySelector("#confirm-dialog[open]") || !(await confirmDashboardSectionChange())) {
-      if (window.location.hash === hash) setDashboardView(state.view);
-      return;
+    pendingLocation = href;
+    try {
+      if (
+        savingForms ||
+        document.querySelector("#confirm-dialog[open]") ||
+        (state.overview && !(await confirmDashboardSectionChange()))
+      ) {
+        if (window.location.href === href) window.history.pushState(window.history.state, "", state.dashboardUrl);
+        return;
+      }
+      if (window.location.href !== href) return;
+      pendingSearchDestination = null;
+      if (changeGuild) return selectGuild(guildId, requestedView);
+      setDashboardView(view, true);
+      state.memoryData = null;
+      if (channelMemory) openChannelMemorySettings();
+      else renderView();
+    } finally {
+      if (pendingLocation === href) pendingLocation = null;
     }
-    if (window.location.hash !== hash) return;
-    pendingSearchDestination = null;
-    setDashboardView(view, true);
-    state.memoryData = null;
-    if (channelMemory) openChannelMemorySettings();
-    else renderView();
   }
 
   function renderView() {
@@ -2211,7 +2243,7 @@
             <h1 id="overview-server-name" data-fx="split">${escapeHtml(guild.name)}</h1>
             <p class="banner-text">${escapeHtml(ui("overview_hint"))}</p>
             <div class="chips">
-              ${!guild.isDirectMessage && guild.memberCount != null ? `<span class="chip">${navigationIcon("users-round")}${escapeHtml(ui(guild.memberCount === 1 ? "overview_member_count_one" : "overview_member_count").replace("{count}", new Intl.NumberFormat().format(guild.memberCount)))}</span>` : ""}
+              ${!guild.isDirectMessage && guild.memberCount != null ? `<span class="chip">${navigationIcon("users-round")}${escapeHtml(guildMemberCount(guild.memberCount))}</span>` : ""}
               <span class="chip">${navigationIcon("user-round")}${escapeHtml(ui(personas.length === 1 ? "overview_persona_count_one" : "overview_persona_count").replace("{count}", new Intl.NumberFormat().format(personas.length)))}</span>
             </div>
           </div>
@@ -8635,7 +8667,10 @@
     if (!isCurrent()) return false;
     state.overview = next;
     const listed = state.session?.guilds.find((guild) => guild.id === guildId);
-    if (listed) listed.canManage = next.canManage;
+    if (listed) {
+      listed.canManage = next.canManage;
+      delete listed.setupRequired;
+    }
     if (overview && overview.canManage !== next.canManage) {
       resetGuildState();
       setDashboardView(availableDashboardView(state.view), true);
@@ -8645,23 +8680,60 @@
     return true;
   }
 
-  async function selectGuild(guildId, requestedView = state.view) {
+  function renderGuildProblem(guild, error) {
+    const setup = error?.code === "server_not_setup";
+    const guilds = state.session.guilds;
+    const canSwitch = !guild || guilds.length > 1;
+    const switchServer = canSwitch
+      ? `<button class="button secondary" type="button" data-server-picker-open aria-haspopup="dialog">${escapeHtml(ui("switch_server") || "Switch server")}</button>`
+      : `<a class="button secondary" href="/settings/logout">${escapeHtml(ui("entry_sign_out") || "Sign out")}</a>`;
+    let action = "";
+    let description = error?.message || ui("entry_unavailable") || "This server is unavailable.";
+    if (setup) {
+      guild.setupRequired = true;
+      guild.canManage = Boolean(error.setupUrl);
+      if (guild.canManage) {
+        description = ui("entry_setup_manager") || "Set up Tomori to get started.";
+        action = `<a class="button primary" href="${escapeHtml(error.setupUrl)}">${escapeHtml(ui("entry_setup_start") || "Start setup")}</a>`;
+      } else {
+        description = ui("entry_setup_member") || "Ask a server manager to set up Tomori.";
+      }
+    } else if (guild) {
+      action = `<button class="button" id="retry-boot" type="button">${escapeHtml(ui("entry_retry") || "Retry")}</button>`;
+    }
+    renderEntryStatus(
+      setup ? "setup" : "failed",
+      setup ? guild.name : ui("entry_load_failed") || "This server could not be loaded.",
+      description,
+      action + switchServer,
+    );
+    if (canSwitch) {
+      app.insertAdjacentHTML("beforeend", serverPickerDialog(guilds));
+      enhanceDashboard(document.querySelector("#server-picker-dialog"));
+    }
+    document.querySelector("#retry-boot")?.addEventListener("click", () => selectGuild(guild.id));
+  }
+
+  async function selectGuild(guildId, requestedView = state.view, push = false) {
+    const guild = state.session.guilds.find((entry) => entry.id === guildId);
     state.guildId = guildId;
+    state.view = requestedView || "overview";
     state.overview = null;
     resetGuildState();
+    const url = new URL(window.location.href);
+    url.searchParams.set("guild", guildId);
+    if (push) window.history.pushState(window.history.state, "", url);
+    else if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+    state.dashboardUrl = url.href;
+    if (!guild) return renderGuildProblem();
     renderBootScreen();
     try {
       if (!(await loadCurrentOverview())) return;
-      setDashboardView(availableDashboardView(requestedView), true);
-      renderShell();
+      setDashboardView(availableDashboardView(state.view), true);
+      if (window.location.hash === "#channel-scoped-memory") openChannelMemorySettings();
+      else renderShell();
     } catch (error) {
-      renderEntryStatus(
-        "failed",
-        ui("entry_load_failed") || "This server could not be loaded.",
-        error.message,
-        `<button class="button secondary" id="retry-boot" type="button">${escapeHtml(ui("entry_retry") || "Retry")}</button>`,
-      );
-      document.querySelector("#retry-boot")?.addEventListener("click", () => selectGuild(guildId, requestedView));
+      renderGuildProblem(guild, error);
     }
   }
 
@@ -10221,9 +10293,10 @@
     const guildSelect = event.target.closest("[data-guild-select]");
     if (guildSelect) {
       serverPicker?.close();
-      if (guildSelect.dataset.guildSelect !== state.guildId) {
-        if (!(await confirmDashboardSectionChange())) return;
-        await selectGuild(guildSelect.dataset.guildSelect);
+      const changed = guildSelect.dataset.guildSelect !== state.guildId;
+      if (changed || !state.overview) {
+        if (state.overview && !(await confirmDashboardSectionChange())) return;
+        await selectGuild(guildSelect.dataset.guildSelect, state.view, changed);
       }
       return;
     }
@@ -11502,14 +11575,13 @@
         return renderNoGuilds();
       }
       const guildId = new URLSearchParams(window.location.search).get("guild");
-      const guild = session.guilds.find((item) => item.id === guildId) || session.guilds[0];
-      await selectGuild(guild.id, dashboardViewFromHash(window.location.hash));
-      if (window.location.hash === "#channel-scoped-memory" && state.overview?.canManage) openChannelMemorySettings();
+      await selectGuild(guildId ?? session.guilds[0].id, dashboardViewFromHash(window.location.hash));
     } catch {
       renderLoggedOut();
     }
   }
 
-  window.addEventListener("hashchange", followDashboardHash);
+  window.addEventListener("popstate", followDashboardLocation);
+  window.addEventListener("hashchange", followDashboardLocation);
   boot();
 })();

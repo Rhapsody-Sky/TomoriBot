@@ -25,6 +25,13 @@ The sidebar opens with the selected server's workspace. `My account` holds
 cross-server preferences and memories, and `Server administration` holds guild
 management pages.
 
+The dashboard keeps the selected workspace in the `guild` query parameter and
+the page in the URL fragment. Reloading or following browser history restores
+both, including links to `#channel-scoped-memory`. An inaccessible link offers
+the workspace selector instead of opening a different server. If setup is
+missing, the selector marks that server until the page reloads or the server
+loads successfully. Only a manager or the DM owner gets the setup link.
+
 The workspace selector also includes an initialized DM workspace owned by the
 signed-in user. Its scope is the authenticated Discord user ID, never a supplied
 recipient ID. The owner can manage its stored settings and memories. Channel
@@ -306,10 +313,6 @@ when their content exceeds the smaller manual-entry limits used by Discord.
 These limits are defined in code and are not server settings. Writes still use
 the persona repository and invalidate the server's persona cache after success.
 
-Channel settings uses the Collection channel picker on both dock tabs.
-The Allowlist tab manages which channels Tomori can use. A nonempty allowlist limits
-the settings picker to those channels; an empty stored allowlist allows all channels
-and is displayed with every channel selected. The dashboard rejects an empty selection.
 Each settings card saves independently. The browser sends only fields that
 differ from the saved form, grouping related checkboxes by name. Two editors
 can change different fields without resubmitting each other's old values.
@@ -320,6 +323,11 @@ its name to the current triggers when possible. Before replacing attributes,
 trigger words or appearance tags, the dashboard supplies the list it edited.
 The repository compares that list inside the write transaction. A mismatch
 returns HTTP 409 and the editor keeps the draft for review.
+
+Channel settings uses the Collection channel picker on both dock tabs.
+The Allowlist tab manages which channels Tomori can use. A nonempty allowlist limits
+the settings picker to those channels; an empty stored allowlist allows all channels
+and is displayed with every channel selected. The dashboard rejects an empty selection.
 Selecting one channel shows its editable values directly. Multiple selections use
 explicit batch changes; omitted settings retain each channel's value. The panels
 include autochat enablement and persona,
