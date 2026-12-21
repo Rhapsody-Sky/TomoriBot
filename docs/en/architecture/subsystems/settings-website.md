@@ -396,6 +396,10 @@ server memories into lorebooks; personal memory tags are unchanged. The server
 memory editor offers visible, allowlisted text and announcement channels. Text
 edits preserve the saved channel scope, including unavailable channels and
 unresolved legacy restrictions. Changing scope uses the Discord memory operation.
+The personal memory importer confirms the file, number of entries and destination
+before writing. Leaving the original memory view before confirmation cancels
+the import. Export filenames use the scope selected when the download began.
+
 Server-memory import and export are disabled in the dashboard because its transfer format does not preserve channel scopes
 and unresolved legacy channel restrictions. Use Discord for those transfers.
 

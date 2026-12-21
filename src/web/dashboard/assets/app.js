@@ -9434,15 +9434,14 @@
   }
 
   async function exportMemories() {
+    const { guildId, memoryKind, lineageId } = state;
     try {
-      const data = await api(
-        `/guilds/${state.guildId}/memories/export?kind=${state.memoryKind}&lineageId=${state.lineageId}`,
-      );
+      const data = await api(`/guilds/${guildId}/memories/export?kind=${memoryKind}&lineageId=${lineageId}`);
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `tomoribot-${state.memoryKind}-memories-${state.lineageId}.json`;
+      link.download = `tomoribot-${memoryKind}-memories-${lineageId}.json`;
       link.click();
       URL.revokeObjectURL(url);
       toast(ui("memory_export_created"));
@@ -9451,26 +9450,82 @@
     }
   }
 
-  async function importMemories(file) {
+  function confirmMemoryImport(fileName, count, persona) {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-labelledby", "memory-import-title");
+    dialog.setAttribute("aria-describedby", "memory-import-hint");
+    const action = ui(count === 1 ? "memory_import_one" : "memory_import_many").replace("{count}", String(count));
+    dialog.innerHTML = `<form method="dialog" class="stack">
+      <header class="panel-header"><div class="heading">
+        <p class="eyebrow">${escapeHtml(ui("memory_import_title"))}</p>
+        <h2 id="memory-import-title">${escapeHtml(persona ? persona.nickname : ui("my_memories"))}</h2>
+        <p>${escapeHtml(fileName)}</p>
+      </div></header>
+      <p class="notice ${persona ? "info" : "warning"}" id="memory-import-hint">${escapeHtml(ui(persona ? "memory_import_persona" : "memory_import_global"))}</p>
+      <div class="actions">
+        <button class="button" value="cancel" autofocus>${escapeHtml(ui("persona_cancel"))}</button>
+        <button class="button primary" value="import" data-fx="spark">${escapeHtml(action)}</button>
+      </div>
+    </form>`;
+    document.body.append(dialog);
+    enhanceDashboard(dialog);
+    dialog.showModal();
+    return new Promise((resolve) => {
+      dialog.addEventListener(
+        "close",
+        () => {
+          dialog.remove();
+          resolve(dialog.returnValue === "import");
+        },
+        { once: true },
+      );
+    });
+  }
+
+  async function importMemories(file, input) {
+    const { guildId, memoryKind, lineageId, personaId } = state;
+    const isCurrent = () =>
+      input.isConnected &&
+      state.guildId === guildId &&
+      state.memoryKind === memoryKind &&
+      state.lineageId === lineageId;
+    if (memoryKind !== "personal" || savingForms) return;
+    const persona = lineageId
+      ? state.overview.personas.find((entry) => entry.personaId === personaId && entry.lineageId === lineageId)
+      : null;
+    if (lineageId && !persona) return;
     try {
       const data = JSON.parse(await file.text());
-      const memoriesPayload = Array.isArray(data) ? data : data.memories;
-      if (!Array.isArray(memoriesPayload)) throw new Error(ui("memory_import_invalid"));
-      const result = await api(`/guilds/${state.guildId}/memories/import`, {
-        method: "POST",
-        body: JSON.stringify({
-          kind: state.memoryKind,
-          lineageId: state.lineageId,
-          memories: memoriesPayload.map((entry) => (typeof entry === "string" ? { content: entry, tags: [] } : entry)),
-        }),
-      });
+      if (!isCurrent()) return;
+      const memoriesPayload = Array.isArray(data) ? data : data?.memories;
+      if (!Array.isArray(memoriesPayload) || !memoriesPayload.length) throw new Error(ui("memory_import_invalid"));
+      if (memoriesPayload.length > 500) throw new Error(ui("memory_import_limit"));
+      if (!(await confirmMemoryImport(file.name, memoriesPayload.length, persona)) || !isCurrent() || savingForms)
+        return;
+      savingForms += 1;
+      let result;
+      try {
+        result = await api(`/guilds/${guildId}/memories/import`, {
+          method: "POST",
+          body: JSON.stringify({
+            kind: memoryKind,
+            lineageId,
+            memories: memoriesPayload.map((entry) =>
+              typeof entry === "string" ? { content: entry, tags: [] } : entry,
+            ),
+          }),
+        });
+      } finally {
+        savingForms -= 1;
+      }
+      if (!isCurrent()) return;
       const summary = ui("memory_import_result").replace(/\{(inserted|skipped|invalid|failed)\}/g, (_, key) =>
         String(result[key]),
       );
       toast(summary, result.failed ? "error" : result.invalid || !result.inserted ? "warning" : "success");
       await loadMemories();
     } catch (error) {
-      toast(error.message, "error");
+      if (isCurrent()) toast(error.message, "error");
     }
   }
 
@@ -10681,7 +10736,7 @@
       input.closest(".field").hidden = input.disabled;
     }
     if (event.target.id === "memory-import-file" && event.target.files?.[0]) {
-      await importMemories(event.target.files[0]);
+      await importMemories(event.target.files[0], event.target);
       event.target.value = "";
     }
     const avatarInput = event.target.closest("[data-persona-avatar-file]");

@@ -107,13 +107,51 @@ describe("dashboard memory requests", () => {
     expect(collect(form)).toEqual({ channelDiscIds: [] });
   });
 
+  it("cancels a memory import when the original view is left during reading or confirmation", async () => {
+    const source = await dashboardFunction("importMemories");
+    for (const phase of ["reading", "confirming", "cancel"]) {
+      const state = { guildId: "1", memoryKind: "personal", lineageId: 0 };
+      const input = { isConnected: true };
+      const actions: string[] = [];
+      const run = runInNewContext(`(${source})`, {
+        state,
+        savingForms: 0,
+        confirmMemoryImport: async () => {
+          actions.push("confirm");
+          if (phase === "confirming") input.isConnected = false;
+          return phase !== "cancel";
+        },
+        api: () => actions.push("write"),
+        toast: () => actions.push("error"),
+      });
+      await run(
+        {
+          text: async () => {
+            if (phase === "reading") state.lineageId = 5;
+            return JSON.stringify(["memory"]);
+          },
+        },
+        input,
+      );
+      expect(actions).toEqual(phase === "reading" ? [] : ["confirm"]);
+    }
+  });
+
   it("reports partial import failures and sends malformed entries for classification", async () => {
     const importSource = await dashboardFunction("importMemories");
     let body = "";
     let level = "";
     let refreshed = false;
     const importMemories = runInNewContext(`(${importSource})`, {
-      state: { guildId: "1", memoryKind: "personal", lineageId: 1 },
+      state: {
+        guildId: "1",
+        memoryKind: "personal",
+        lineageId: 1,
+        personaId: 9,
+        overview: { personas: [{ personaId: 9, lineageId: 1 }] },
+      },
+      savingForms: 0,
+      confirmMemoryImport: async () => true,
       ui: (key: string) => key,
       api: async (_path: string, options: { body: string }) => {
         body = options.body;
@@ -125,8 +163,8 @@ describe("dashboard memory requests", () => {
       loadMemories: async () => {
         refreshed = true;
       },
-    }) as (file: { text: () => Promise<string> }) => Promise<void>;
-    await importMemories({ text: async () => JSON.stringify(["valid", null]) });
+    }) as (file: { text: () => Promise<string> }, input: { isConnected: boolean }) => Promise<void>;
+    await importMemories({ text: async () => JSON.stringify(["valid", null]) }, { isConnected: true });
     expect(JSON.parse(body).memories).toEqual([{ content: "valid", tags: [] }, null]);
     expect(level).toBe("error");
     expect(refreshed).toBe(true);
