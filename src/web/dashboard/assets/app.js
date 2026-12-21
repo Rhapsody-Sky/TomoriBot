@@ -544,6 +544,14 @@
     );
   }
 
+  function changedFieldNames(baseline, snapshot) {
+    const changed = new Set();
+    snapshot.forEach(({ name, value, checked }, index) => {
+      if (value !== baseline[index]?.value || checked !== baseline[index]?.checked) changed.add(name);
+    });
+    return changed;
+  }
+
   function restoreSnapshot(form, values) {
     form.querySelectorAll("input[name], select[name], textarea[name]").forEach((input) => {
       const value = values.find(
@@ -572,7 +580,6 @@
     });
     form.querySelectorAll("[data-persona-chip-values]").forEach((input) => {
       const editor = input.closest("[data-persona-chip-editor]");
-      editor.querySelector("[data-persona-chip-add]").value = "";
       editor.querySelector(".chips").innerHTML = renderPersonaChips(JSON.parse(input.value), input.name);
     });
     const humanizerFields = form.querySelector("[data-persona-humanizer-fields]");
@@ -646,6 +653,12 @@
   function initLocalEditForm(form) {
     if (formBaselines.has(form)) return;
     const snapshot = formSnapshot(form);
+    if (form.dataset.personaSection || form.dataset.personaTextModel) {
+      const id = form.dataset.personaId || form.dataset.personaTextModel;
+      const section = form.dataset.personaSection || "text-model";
+      const field = form.querySelector("[data-persona-chip-values]");
+      form.dataset.draftKey = `${state.guildId}/persona/${id}/${field?.name || section}`;
+    }
     const original = form.dataset.editBaseline ? JSON.parse(form.dataset.editBaseline) : null;
     formBaselines.set(
       form,
@@ -657,6 +670,10 @@
           )
         : snapshot,
     );
+    if (form.dataset.draftKey && drafts.has(form.dataset.draftKey)) {
+      window.TomoriFX.enhance(form);
+      restoreSnapshot(form, drafts.get(form.dataset.draftKey));
+    }
     if (original && form.dataset.fx === "track") {
       window.TomoriFX.enhance(form);
       syncTrackedDraft(form);
@@ -671,8 +688,14 @@
       ? channelHasChanges(form)
       : form.dataset.editFile !== undefined || JSON.stringify(values) !== JSON.stringify(formBaselines.get(form));
     if (form.dataset.draftKey) {
-      if (changed) drafts.set(form.dataset.draftKey, values);
-      else drafts.delete(form.dataset.draftKey);
+      if (!changed) drafts.delete(form.dataset.draftKey);
+      else if (form.dataset.settingsSections) {
+        const names = changedFieldNames(formBaselines.get(form), values);
+        drafts.set(
+          form.dataset.draftKey,
+          values.filter(({ name }) => names.has(name)),
+        );
+      } else drafts.set(form.dataset.draftKey, values);
     }
     if (form.matches("[data-channel-settings]")) updateChannelActions(form, changed);
     else if (form.dataset.fx !== "track") setEditActions(form, changed);
@@ -703,11 +726,14 @@
     message.dataset.formError = "";
     message.setAttribute("role", "alert");
     message.textContent =
-      !partial && (error.status === 403 || error.code === "persona_trigger_conflict")
+      !partial &&
+      (error.status === 403 || error.code === "persona_trigger_conflict" || error.code === "persona_edit_conflict")
         ? error.message
         : `${error.message} ${ui(partial ? "partial" : "retry")}`;
     const actions = form.querySelector(".form-actions, .actions:has([data-edit-action]), [data-form-actions]");
-    if (actions) actions.before(message);
+    const chips = form.querySelector("[data-persona-chip-editor]");
+    if (chips) chips.prepend(message);
+    else if (actions) actions.before(message);
     else form.append(message);
   }
 
@@ -716,7 +742,7 @@
   }
 
   window.addEventListener("beforeunload", (event) => {
-    if (!drafts.size && !savingForms) return;
+    if (!drafts.size && !personaEntryDrafts.size && !savingForms) return;
     event.preventDefault();
     event.returnValue = "";
   });
@@ -4951,7 +4977,7 @@
     return `<div class="stack" data-persona-chip-editor>
       <input type="hidden" name="${field}" value="${escapeHtml(JSON.stringify(values))}" data-persona-chip-values>
       <div class="chips">${renderPersonaChips(values, field)}</div>
-      <label class="field"><span class="field-label sr-only">${text}</span><input type="text" placeholder="${text}" enterkeyhint="done" data-persona-chip-add></label>
+      <label class="field"><span class="field-label sr-only">${text}</span><input type="text" placeholder="${text}" name="pendingChip" enterkeyhint="done" data-persona-chip-add></label>
     </div>`;
   }
 
@@ -4963,12 +4989,12 @@
     const removed = control.dataset.personaChipRemove;
     if (removed !== undefined) chips.splice(Number(removed), 1);
     const next = removed === undefined ? [...new Set([...chips, ...parseTags(input.value)])].slice(0, 80) : chips;
+    if (removed === undefined) input.value = "";
     values.value = JSON.stringify(next);
     values.dispatchEvent(new Event("input", { bubbles: true }));
     const list = editor.querySelector(".chips");
     window.TomoriFX.swap(list, renderPersonaChips(next, values.name));
     if (removed === undefined) {
-      input.value = "";
       input.focus({ preventScroll: true });
     } else {
       const nextButton =
@@ -5957,6 +5983,7 @@
         body: JSON.stringify({ modelId: value ? Number(value) : null }),
       });
     });
+    completeFormSave(form);
     toast(ui("persona_model_saved"));
     if (guildId === state.guildId && personaId === state.personaId && state.personaPanel === "behaviour") {
       await loadPersonaTextModel(personaId);
@@ -8537,9 +8564,10 @@
     }
   }
 
-  function collectSettingsPatch(form, section) {
+  function collectSettingsPatch(form, section, changed) {
     const patch = {};
     for (const field of section.fields) {
+      if (!changed.has(field.key)) continue;
       const input = form.elements.namedItem(field.key);
       if (form.querySelector(`[name="${field.key}"][data-unavailable-channel]:checked`)) continue;
       if (field.type === "channels" || field.type === "multiselect") {
@@ -8552,11 +8580,6 @@
         continue;
       }
       if (!input) continue;
-      if (
-        field.inheritedValue !== undefined &&
-        formBaselines.get(form)?.find((entry) => entry.name === field.key)?.value === input.value
-      )
-        continue;
       if (field.key === "cooldown_type" || field.key === "cooldown_length") {
         const saved = state.overview.settings.values[section.id]?.[field.key];
         if (input.value !== "" && Number(input.value) !== saved) patch[field.key] = Number(input.value);
@@ -10353,7 +10376,10 @@
           try {
             await api(`/guilds/${state.guildId}/personas/${persona.personaId}/attributes`, {
               method: "PUT",
-              body: JSON.stringify({ attributes: collection.filter((_, i) => i !== Number(index)) }),
+              body: JSON.stringify({
+                attributes: collection.filter((_, i) => i !== Number(index)),
+                expectedAttributes: collection,
+              }),
             });
             if (overview !== state.overview) return;
             shiftPersonaEntryDrafts(persona.personaId, "attribute", Number(index));
@@ -10873,7 +10899,7 @@
             else attributes[Number(index)] = value;
             await api(`/guilds/${state.guildId}/personas/${personaId}/attributes`, {
               method: "PUT",
-              body: JSON.stringify({ attributes }),
+              body: JSON.stringify({ attributes, expectedAttributes: persona.attributes }),
             });
           } else {
             await api(`/guilds/${state.guildId}/personas/${personaId}/dialogues${index === "new" ? "" : `/${index}`}`, {
@@ -10886,7 +10912,7 @@
         completeFormSave(entryForm);
         await refreshPersonas(personaId, ui("persona_saved"));
       } catch (error) {
-        toast(error.message, "error");
+        if (entryForm.isConnected) showFormError(entryForm, error);
       }
       return;
     }
@@ -11293,13 +11319,7 @@
             const savedFields = new Set(section.fields.map((field) => field.key));
             const baseline = formBaselines.get(settingsForm);
             const snapshot = formSnapshot(settingsForm);
-            const changed = snapshot.some(
-              (field, index) =>
-                savedFields.has(field.name) &&
-                (field.value !== baseline[index].value || field.checked !== baseline[index].checked),
-            );
-            if (settingsForm.dataset.fx === "track" && !changed) continue;
-            const patch = collectSettingsPatch(settingsForm, section);
+            const patch = collectSettingsPatch(settingsForm, section, changedFieldNames(baseline, snapshot));
             if (!Object.keys(patch).length) continue;
             const result = await api(`/guilds/${state.guildId}/settings/${section.id}`, {
               method: "PATCH",
@@ -11335,21 +11355,18 @@
       const values = personaForm.elements;
       const personaId = Number(card.dataset.personaId);
       const currentPersona = state.overview.personas.find((persona) => persona.personaId === personaId);
-      const pendingTrigger =
-        section === "prompt" && values.triggerWords && personaForm.querySelector("[data-persona-chip-add]");
-      if (pendingTrigger?.value?.trim()) editPersonaChips(pendingTrigger);
+      const pendingChip = personaForm.querySelector("[data-persona-chip-add]");
+      if (pendingChip?.value.trim()) editPersonaChips(pendingChip);
       const payload =
         section === "identity"
           ? { nickname: values.nickname.value }
           : section === "prompt"
-            ? {
-                triggerWords: values.triggerWords
-                  ? JSON.parse(values.triggerWords.value)
-                  : currentPersona?.triggerWords || [],
-                personaPrompt: values.personaPrompt
-                  ? values.personaPrompt.value || null
-                  : currentPersona?.personaPrompt || null,
-              }
+            ? values.triggerWords
+              ? {
+                  triggerWords: JSON.parse(values.triggerWords.value),
+                  expectedTriggerWords: currentPersona.triggerWords,
+                }
+              : { personaPrompt: values.personaPrompt.value || null }
             : section === "context"
               ? {
                   contextNote: values.contextNote.value || null,
@@ -11367,19 +11384,47 @@
                             ]),
                           ),
                   }
-                : { physicalAppearanceTags: JSON.parse(values.physicalAppearanceTags.value) };
+                : {
+                    physicalAppearanceTags: JSON.parse(values.physicalAppearanceTags.value),
+                    expectedPhysicalAppearanceTags: currentPersona.physicalAppearanceTags,
+                  };
       try {
         await withBusyForm(personaForm, async () => {
           const result = await api(`/guilds/${state.guildId}/personas/${personaId}/${section}`, {
             method: "PATCH",
             body: JSON.stringify(payload),
           });
+          const saved = result.persona;
+          if (!saved) {
+            completeFormSave(personaForm);
+            return refreshPersonas(null, result.notice || ui("persona_saved"));
+          }
+          if (section === "identity") {
+            currentPersona.nickname = saved.nickname;
+            currentPersona.triggerWords = saved.triggerWords;
+            values.nickname.value = saved.nickname;
+          } else if (pendingChip) {
+            const field = personaForm.querySelector("[data-persona-chip-values]");
+            currentPersona[field.name] = saved[field.name];
+            restoreSnapshot(personaForm, [{ name: field.name, value: JSON.stringify(saved[field.name]) }]);
+          } else if (section === "humanizer") currentPersona.humanizerOverride = saved.humanizerOverride;
+          else {
+            for (const key of Object.keys(payload)) {
+              currentPersona[key] = saved[key];
+              values[key].value = saved[key] ?? "";
+            }
+          }
           completeFormSave(personaForm);
-          await refreshPersonas(null, result.notice || ui("persona_saved"));
+          if (section === "identity" || values.triggerWords) {
+            state.avatarRevision += 1;
+            const workspace = personaForm.closest("[data-dashboard-view]");
+            updatePersonaBanner(workspace, currentPersona, state.overview.personas);
+            if (section === "identity") syncPersonaChat(workspace, currentPersona);
+          }
+          toast(result.notice || ui("persona_saved"));
         });
       } catch (error) {
         if (personaForm.isConnected) showFormError(personaForm, error);
-        toast(error.message, "error");
       }
     }
   });

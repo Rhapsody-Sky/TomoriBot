@@ -6,7 +6,7 @@ import { forkPointerForAvatarChange } from "@/utils/persona/pointerFork";
 import type { TomoriPresetRow } from "@/types/db/schema";
 import { configPersonaOperations } from "@/utils/discord/interactions/configPersonaOperations";
 import { presetRepository, personaSpriteRepository, personaRepository } from "@/utils/db/repositories";
-import { PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
+import { PersonaEditConflictError, PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
 import { splitSqlStatements } from "@/utils/db/sqlSplitter";
 import { FIXTURE_IDS, cleanupFixtures, insertFixtures, type FixtureRefs } from "./setup/fixtures";
 import { DB_TESTS_AVAILABLE, setupTestDb, testSql } from "./setup/testDb";
@@ -1395,6 +1395,17 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
       expect(await personaRepository.addAttributes(refs.personaId, ["_rt_added_public"], true)).toBe(true);
       expect(await personaRepository.editAttributeAt(refs.personaId, 1, "_rt_private_edited", true)).toBe(true);
       expect(await personaRepository.removeAttributeAt(refs.personaId, 2)).toBe(true);
+      await expect(
+        personaRepository.replaceAttributes(
+          refs.personaId,
+          ["_rt_stale"],
+          [false],
+          [
+            { text: "_rt_private", isPublic: false },
+            { text: "_rt_public", isPublic: true },
+          ],
+        ),
+      ).rejects.toBeInstanceOf(PersonaEditConflictError);
 
       personas = await personaRepository.loadAllForServer(FIXTURE_IDS.serverDiscId);
       persona = personas.find((item) => item.persona_id === refs.personaId);
@@ -1695,6 +1706,33 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
   it("loadPersonaConfigRow returns null for unknown persona", async () => {
     const config = await personaRepository.loadPersonaConfig(999_999_999);
     expect(config).toBeNull();
+  });
+
+  it("preserves independent prompt edits and accepts only one concurrent replacement of the same trigger list", async () => {
+    const id = refs.personaId;
+    const original = await personaRepository.loadPersonaConfig(id);
+    if (!original) throw new Error("Missing main persona config");
+    try {
+      const edits = await Promise.allSettled(
+        ["_rt_first", "_rt_second"].map((word) =>
+          personaRepository.updatePersonaPrompt(id, {
+            triggerWords: [word],
+            expectedTriggerWords: original.trigger_words,
+          }),
+        ),
+      );
+      expect(edits.filter((edit) => edit.status === "fulfilled" && edit.value)).toHaveLength(1);
+      expect(edits.find((edit) => edit.status === "rejected")?.reason).toBeInstanceOf(PersonaEditConflictError);
+      const after = await personaRepository.loadPersonaConfig(id);
+      expect(after?.persona_prompt).toEqual(original.persona_prompt);
+      expect(await personaRepository.updatePersonaPrompt(id, { personaPrompt: "_rt_updated" })).toBe(true);
+      expect(await personaRepository.loadPersonaConfig(id)).toMatchObject({
+        trigger_words: after?.trigger_words,
+        persona_prompt: "_rt_updated",
+      });
+    } finally {
+      await personaRepository.setPersonaConfig(id, original.trigger_words, original.persona_prompt ?? null);
+    }
   });
 
   it("trigger config writes strip surrounding quote characters", async () => {

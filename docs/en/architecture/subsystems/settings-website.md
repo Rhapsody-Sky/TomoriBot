@@ -310,7 +310,16 @@ Channel settings uses the Collection channel picker on both dock tabs.
 The Allowlist tab manages which channels Tomori can use. A nonempty allowlist limits
 the settings picker to those channels; an empty stored allowlist allows all channels
 and is displayed with every channel selected. The dashboard rejects an empty selection.
-Each settings card saves independently. Saving a card preserves drafts in the other cards.
+Each settings card saves independently. The browser sends only fields that
+differ from the saved form, grouping related checkboxes by name. Two editors
+can change different fields without resubmitting each other's old values.
+Concurrent changes to the same scalar setting still use the last saved value.
+
+The persona prompt and triggers save independently. Renaming a persona adds
+its name to the current triggers when possible. Before replacing attributes,
+trigger words or appearance tags, the dashboard supplies the list it edited.
+The repository compares that list inside the write transaction. A mismatch
+returns HTTP 409 and the editor keeps the draft for review.
 Selecting one channel shows its editable values directly. Multiple selections use
 explicit batch changes; omitted settings retain each channel's value. The panels
 include autochat enablement and persona,
@@ -345,8 +354,10 @@ segmented control below the dock.
 Navigation icons are bundled Lucide assets with their license alongside them;
 the dashboard does not fetch icons from an external service.
 
-Profile panels, server settings, STM categories and persona naming retain unsaved
-edits in page-local memory when switching views or servers. They are not persisted
+Saving one persona card preserves unsaved edits on its neighbors. Persona
+drafts are scoped by workspace, persona and editor. Leaving the section asks
+before discarding them. Profile panels, server settings, STM categories and persona
+naming retain unsaved edits in page-local memory when switching views or servers. They are not persisted
 to browser storage. Discard and explicit refresh ask for confirmation; closing or
 reloading the page uses the browser's unsaved-changes warning. Saving disables the
 form and temporarily blocks workspace navigation. Only the latest overview

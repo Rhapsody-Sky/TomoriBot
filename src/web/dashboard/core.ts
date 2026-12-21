@@ -104,8 +104,9 @@ export interface PersonaIdentityPatch {
 }
 
 export interface PersonaPromptPatch {
-  triggerWords: string[];
-  personaPrompt: string | null;
+  triggerWords?: string[];
+  expectedTriggerWords?: string[];
+  personaPrompt?: string | null;
 }
 
 export interface PersonaContextPatch {
@@ -115,6 +116,7 @@ export interface PersonaContextPatch {
 
 export interface PersonaAppearancePatch {
   physicalAppearanceTags: string[];
+  expectedPhysicalAppearanceTags: string[];
 }
 
 export interface DashboardCustomEndpointInput {
@@ -1338,7 +1340,19 @@ export class TomoriDashboardCore {
     patch: PersonaPromptPatch,
   ): Promise<boolean> {
     if (!this.hasPersona(snapshot, personaId)) return false;
-    const updated = await personaRepository.setPersonaConfig(personaId, patch.triggerWords, patch.personaPrompt);
+    const updated = await personaRepository.updatePersonaPrompt(personaId, patch);
+    if (updated) invalidateTomoriStateCache(snapshot.serverDiscordId);
+    return updated;
+  }
+
+  async addPersonaNicknameTrigger(
+    snapshot: DashboardGuildSnapshot,
+    personaId: number,
+    nickname: string,
+    maxWords: number,
+  ) {
+    if (!this.hasPersona(snapshot, personaId)) return false;
+    const updated = await personaRepository.addTrigger(personaId, [nickname], maxWords);
     if (updated) invalidateTomoriStateCache(snapshot.serverDiscordId);
     return updated;
   }
@@ -1360,7 +1374,11 @@ export class TomoriDashboardCore {
     patch: PersonaAppearancePatch,
   ): Promise<boolean> {
     if (!this.hasPersona(snapshot, personaId)) return false;
-    const updated = await personaRepository.setPhysicalAppearanceTags(personaId, patch.physicalAppearanceTags);
+    const updated = await personaRepository.setPhysicalAppearanceTags(
+      personaId,
+      patch.physicalAppearanceTags,
+      patch.expectedPhysicalAppearanceTags,
+    );
     if (updated) invalidateTomoriStateCache(snapshot.serverDiscordId);
     return updated;
   }
@@ -1370,9 +1388,10 @@ export class TomoriDashboardCore {
     personaId: number,
     attributes: string[],
     publicFlags: boolean[],
+    expected: { text: string; isPublic: boolean }[],
   ): Promise<boolean> {
     if (!this.hasPersona(snapshot, personaId)) return false;
-    const updated = await personaRepository.replaceAttributes(personaId, attributes, publicFlags);
+    const updated = await personaRepository.replaceAttributes(personaId, attributes, publicFlags, expected);
     if (updated) invalidateTomoriStateCache(snapshot.serverDiscordId);
     return updated;
   }

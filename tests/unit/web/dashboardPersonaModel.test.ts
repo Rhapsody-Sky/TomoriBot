@@ -137,6 +137,7 @@ describe("dashboard persona text model", () => {
       withBusyForm: async (_form: unknown, action: () => Promise<void>) => action(),
       toast: () => {},
       ui: (key: string) => key,
+      completeFormSave: () => {},
       loadPersonaTextModel: async () => {
         reload += 1;
       },

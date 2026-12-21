@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, mock } from "bun:test";
 import { initializeLocalizer } from "@/utils/text/localizer";
-import { PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
+import { PersonaEditConflictError, PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
 import { localizedCopy } from "../../helpers/localeCases";
 import type { Client } from "discord.js";
 import type { TomoriDashboardCore } from "@/web/dashboard/core";
@@ -224,12 +224,13 @@ describe("dashboard persona mutations", () => {
     persona.sample_dialogues_in = Array.from({ length: 16 }, (_, index) => `Question ${index}`);
     persona.sample_dialogues_out = Array.from({ length: 16 }, (_, index) => `Answer ${index}`);
 
-    await service.replaceAttributes(snapshot, 9, { attributes });
+    await service.replaceAttributes(snapshot, 9, { attributes, expectedAttributes: [] });
     expect(core.updatePersonaAttributes).toHaveBeenCalledWith(
       snapshot,
       9,
       attributes.map(({ text }) => text),
       attributes.map(({ isPublic }) => isPublic),
+      [],
     );
     for (let index = 0; index < persona.sample_dialogues_in.length; index++) {
       const input = persona.sample_dialogues_in[index];
@@ -272,6 +273,7 @@ describe("dashboard persona mutations", () => {
     const snapshot = createSnapshot();
     await service.replaceAttributes(snapshot, 9, {
       attributes: Array.from({ length: PRESET_MAX_ATTRIBUTES }, () => ({ text: "Fact", isPublic: false })),
+      expectedAttributes: [],
     });
     expect(core.updatePersonaAttributes).toHaveBeenCalledTimes(1);
     const persona = snapshot.rawPersonas[0];
@@ -308,6 +310,7 @@ describe("dashboard persona mutations", () => {
         { text: "Quietly curious", isPublic: false },
         { text: "Carries a silver camera", isPublic: true },
       ],
+      expectedAttributes: [],
     });
 
     expect(core.updatePersonaAttributes).toHaveBeenCalledWith(
@@ -315,6 +318,7 @@ describe("dashboard persona mutations", () => {
       9,
       ["Quietly curious", "Carries a silver camera"],
       [false, true],
+      [],
     );
   });
 
@@ -340,10 +344,54 @@ describe("dashboard persona mutations", () => {
 });
 
 describe("dashboard persona identity rules", () => {
+  it("accepts independent prompt edits and requires a baseline for list replacement", async () => {
+    const core = { updatePersonaPrompt: mock(async () => true) };
+    const service = new DashboardSettingsService(core as unknown as DashboardSettingsCore);
+    const snapshot = createSnapshot();
+    await service.updatePersona(snapshot, 9, "prompt", { personaPrompt: null });
+    expect(core.updatePersonaPrompt).toHaveBeenLastCalledWith(snapshot, 9, { personaPrompt: null });
+    await service.updatePersona(snapshot, 9, "prompt", { triggerWords: [], expectedTriggerWords: ["Tomori"] });
+    expect(core.updatePersonaPrompt).toHaveBeenLastCalledWith(snapshot, 9, {
+      triggerWords: [],
+      expectedTriggerWords: ["Tomori"],
+    });
+    await expect(service.updatePersona(snapshot, 9, "prompt", { triggerWords: [] })).rejects.toMatchObject({
+      status: 422,
+    });
+    await expect(service.updatePersona(snapshot, 9, "prompt", {})).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("reports stale persona lists as conflicts", async () => {
+    const core = {
+      updatePersonaPrompt: mock(async () => {
+        throw new PersonaEditConflictError();
+      }),
+      updatePersonaAppearance: mock(async () => {
+        throw new PersonaEditConflictError();
+      }),
+      updatePersonaAttributes: mock(async () => {
+        throw new PersonaEditConflictError();
+      }),
+    };
+    const settings = new DashboardSettingsService(core as unknown as DashboardSettingsCore);
+    const personas = new DashboardPersonaService(core as unknown as TomoriDashboardCore, {} as Client);
+    const snapshot = createSnapshot();
+    for (const request of [
+      () => settings.updatePersona(snapshot, 9, "prompt", { triggerWords: [], expectedTriggerWords: ["Tomori"] }),
+      () =>
+        settings.updatePersona(snapshot, 9, "appearance", {
+          physicalAppearanceTags: [],
+          expectedPhysicalAppearanceTags: [],
+        }),
+      () => personas.replaceAttributes(snapshot, 9, { attributes: [], expectedAttributes: [] }),
+    ])
+      await expect(request()).rejects.toMatchObject({ code: "persona_edit_conflict", status: 409 });
+  });
   it("accepts names and trigger data supported by persona imports", async () => {
     const core = {
       hasPersonaNicknameConflict: mock(async () => false),
       updatePersonaIdentity: mock(async () => true),
+      addPersonaNicknameTrigger: mock(async () => true),
       updatePersonaPrompt: mock(async () => true),
     };
     const service = new DashboardSettingsService(core as unknown as DashboardSettingsCore);
@@ -351,8 +399,12 @@ describe("dashboard persona identity rules", () => {
     await service.updatePersona(snapshot, 9, "identity", { nickname: "A" });
     await service.updatePersona(snapshot, 9, "identity", { nickname: "a".repeat(100) });
     const triggerWords = Array.from({ length: 100 }, (_, index) => `${index}${"x".repeat(4998)}`);
-    await service.updatePersona(snapshot, 9, "prompt", { triggerWords, personaPrompt: null });
-    expect(core.updatePersonaPrompt).toHaveBeenLastCalledWith(snapshot, 9, { triggerWords, personaPrompt: null });
+    await service.updatePersona(snapshot, 9, "prompt", { triggerWords, expectedTriggerWords: [], personaPrompt: null });
+    expect(core.updatePersonaPrompt).toHaveBeenLastCalledWith(snapshot, 9, {
+      triggerWords,
+      expectedTriggerWords: [],
+      personaPrompt: null,
+    });
     await expect(service.updatePersona(snapshot, 9, "identity", { nickname: "a".repeat(101) })).rejects.toMatchObject({
       code: "invalid_persona",
     });
@@ -379,7 +431,7 @@ describe("dashboard persona identity rules", () => {
     const core = {
       hasPersonaNicknameConflict: mock(async () => false),
       updatePersonaIdentity: mock(async () => true),
-      updatePersonaPrompt: mock(async () => true),
+      addPersonaNicknameTrigger: mock(async () => true),
     };
     const service = new DashboardSettingsService(core as unknown as DashboardSettingsCore);
     const snapshot = createSnapshot();
@@ -387,16 +439,16 @@ describe("dashboard persona identity rules", () => {
     await service.updatePersona(snapshot, 9, "identity", { nickname: "Mizuki" });
 
     expect(core.updatePersonaIdentity).toHaveBeenCalledWith(snapshot, 9, { nickname: "Mizuki" });
-    expect(core.updatePersonaPrompt).toHaveBeenCalledWith(snapshot, 9, {
-      triggerWords: ["Tomori", "Mizuki"],
-      personaPrompt: null,
-    });
+    expect(core.addPersonaNicknameTrigger).toHaveBeenCalledWith(snapshot, 9, "Mizuki", expect.any(Number));
   });
 
   it("reports the owner of a claimed trigger and distinguishes an already saved rename", async () => {
     const core = {
       hasPersonaNicknameConflict: mock(async () => false),
       updatePersonaIdentity: mock(async () => true),
+      addPersonaNicknameTrigger: mock(async () => {
+        throw new PersonaTriggerConflictError("Rose", "Juno");
+      }),
       updatePersonaPrompt: mock(async () => {
         throw new PersonaTriggerConflictError("Rose", "Juno");
       }),
@@ -405,7 +457,11 @@ describe("dashboard persona identity rules", () => {
     const snapshot = createSnapshot();
     const conflict = { word: "Rose", owner: "Juno" };
     await expect(
-      service.updatePersona(snapshot, 9, "prompt", { triggerWords: ["Rose"], personaPrompt: null }),
+      service.updatePersona(snapshot, 9, "prompt", {
+        triggerWords: ["Rose"],
+        expectedTriggerWords: [],
+        personaPrompt: null,
+      }),
     ).rejects.toMatchObject({
       status: 409,
       code: "persona_trigger_conflict",

@@ -56,7 +56,11 @@ import { loadConfigPersonaVoiceView } from "@/utils/discord/interactions/configP
 import { resolveSpeechTargets } from "@/utils/provider/speechEndpointResolver";
 import { fetchElevenLabsVoiceCatalog } from "@/utils/audio/elevenLabsVoiceCatalog";
 import { loadVoiceSamples } from "@/utils/db/repositories/SpeechRepository";
-import { PersonaCapacityError, personaRepository } from "@/utils/db/repositories/PersonaRepository";
+import {
+  PersonaCapacityError,
+  PersonaEditConflictError,
+  personaRepository,
+} from "@/utils/db/repositories/PersonaRepository";
 import { configRepository } from "@/utils/db/repositories/ConfigRepository";
 import { personaSpriteRepository } from "@/utils/db/repositories/PersonaSpriteRepository";
 import { setGuildBotAvatar, setGuildBotNickname } from "@/utils/discord/guildIdentity";
@@ -169,6 +173,7 @@ const attributesSchema = z
           .strict(),
       )
       .max(PRESET_MAX_ATTRIBUTES),
+    expectedAttributes: z.array(z.strictObject({ text: z.string(), isPublic: z.boolean() })).max(PRESET_MAX_ATTRIBUTES),
   })
   .strict();
 
@@ -1065,15 +1070,25 @@ export class DashboardPersonaService {
       throw new DashboardServiceError("invalid_attributes", 422, "One or more persona attributes are invalid.");
     }
     const texts = parsed.data.attributes.map((attribute) => attribute.text);
-    if (
-      !(await this.core.updatePersonaAttributes(
-        snapshot,
-        personaId,
-        texts,
-        parsed.data.attributes.map((attribute) => attribute.isPublic),
-      ))
-    ) {
-      throw new DashboardServiceError("persona_update_failed", 500, "Persona attributes could not be saved.");
+    try {
+      if (
+        !(await this.core.updatePersonaAttributes(
+          snapshot,
+          personaId,
+          texts,
+          parsed.data.attributes.map((attribute) => attribute.isPublic),
+          parsed.data.expectedAttributes,
+        ))
+      )
+        throw new DashboardServiceError("persona_update_failed", 500, "Persona attributes could not be saved.");
+    } catch (error) {
+      if (error instanceof PersonaEditConflictError)
+        throw new DashboardServiceError(
+          "persona_edit_conflict",
+          409,
+          localizer("en-US", "general.dashboard.persona_edit_conflict"),
+        );
+      throw error;
     }
   }
 

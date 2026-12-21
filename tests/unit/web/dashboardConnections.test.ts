@@ -903,10 +903,11 @@ describe("dashboard connections", () => {
       querySelector: () => (unavailableChecked ? input : null),
     };
     const section = { fields: [{ key: "thought_log_channel_disc_id", type: "select" }] };
-    expect(collect(form, section)).toEqual({});
+    const changed = new Set(["thought_log_channel_disc_id"]);
+    expect(collect(form, section, changed)).toEqual({});
     unavailableChecked = false;
     input.value = "";
-    expect(collect(form, section)).toEqual({ thought_log_channel_disc_id: null });
+    expect(collect(form, section, changed)).toEqual({ thought_log_channel_disc_id: null });
   });
 
   it("filters flat Collection channel rows within their own category", async () => {
@@ -1008,6 +1009,75 @@ describe("dashboard connections", () => {
     );
     expect(editHtml.match(/type="file"/g)).toHaveLength(1);
     expect(createHtml).not.toContain("data-sprite-remove");
+  });
+
+  it("omits untouched settings and sends the full selection only for a changed group", async () => {
+    const source = await Promise.all(["changedFieldNames", "collectSettingsPatch"].map(dashboardFunction));
+    const { changedFieldNames, collectSettingsPatch } = runInNewContext(
+      `${source.join("\n")}\n({ changedFieldNames, collectSettingsPatch })`,
+    );
+    const baseline = [
+      { name: "system_prompt", value: "Original" },
+      { name: "message_fetch_limit", value: "20" },
+      { name: "channels", value: "1", checked: true },
+      { name: "channels", value: "2", checked: false },
+    ];
+    const edited = structuredClone(baseline);
+    const form = {
+      elements: { namedItem: (name: string) => edited.find((entry) => entry.name === name) },
+      querySelector: () => null,
+      querySelectorAll: () => edited.filter(({ name }) => name === "channels"),
+    };
+    const fields = [
+      { key: "system_prompt", type: "textarea" },
+      { key: "message_fetch_limit", type: "number" },
+      { key: "channels", type: "channels" },
+    ];
+    const patch = () => collectSettingsPatch(form, { fields }, changedFieldNames(baseline, edited));
+    edited[1].value = "30";
+    expect(patch()).toEqual({ message_fetch_limit: 30 });
+    edited[1].value = "20";
+    edited[3].checked = true;
+    expect(patch()).toEqual({ channels: ["1", "2"] });
+    edited[3].checked = false;
+    expect(patch()).toEqual({});
+  });
+
+  it("restores the neighboring persona draft after a save without leaking it to another persona", async () => {
+    const source = await Promise.all(["initLocalEditForm", "captureDraft", "completeFormSave"].map(dashboardFunction));
+    const { initLocalEditForm, captureDraft, completeFormSave } = runInNewContext(
+      `${source.join("\n")}\n({ initLocalEditForm, captureDraft, completeFormSave })`,
+      {
+        state: { guildId: "1" },
+        window: { TomoriFX: { enhance() {}, saved() {} } },
+        drafts: new Map(),
+        formBaselines: new WeakMap(),
+        formSnapshot: (form: { value: string }) => [{ value: form.value }],
+        restoreSnapshot: (form: { value: string }, saved: { value: string }[]) => {
+          form.value = saved[0].value;
+        },
+      },
+    );
+    const card = (personaSection: string, personaId = "9") => {
+      const form = {
+        value: "",
+        dataset: { personaSection, personaId, fx: "track" },
+        matches: () => false,
+        querySelector: () => null,
+      };
+      initLocalEditForm(form);
+      return form;
+    };
+    const identity = card("identity");
+    const prompt = card("prompt");
+    identity.value = "Mirri";
+    prompt.value = "draft";
+    captureDraft(identity);
+    captureDraft(prompt);
+    completeFormSave(identity);
+    expect(card("identity").value).toBe("");
+    expect(card("prompt", "10").value).toBe("");
+    expect(card("prompt").value).toBe("draft");
   });
 
   it("reveals save and discard only while a form differs from its baseline", async () => {

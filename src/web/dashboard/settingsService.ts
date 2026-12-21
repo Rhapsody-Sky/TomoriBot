@@ -4,8 +4,7 @@ import { resolvePrefillBlocker } from "@/utils/chat/assistantPrefill";
 import { addressingStyleSchema, USER_IDENTITY_FIELD_MAX_LENGTH, USER_NICKNAME_MAX_LENGTH } from "@/types/personaNaming";
 import { z } from "zod";
 import { getMemoryLimits } from "@/utils/misc/memoryLimits";
-import { normalizeTriggerWord } from "@/utils/text/triggerWords";
-import { PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
+import { PersonaEditConflictError, PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
 import { slugifyLabel } from "@/utils/text/slugifyLabel";
 import { PERSONA_NAMING_VALUE_MAX_LENGTH } from "@/types/personaNaming";
 import { presetExportDataSchema } from "@/types/preset/presetExport";
@@ -93,15 +92,21 @@ const stmCategoriesSchema = z
 const personaIdentitySchema = z.object({ nickname: presetExportDataSchema.shape.tomori_nickname.trim() }).strict();
 const personaPromptSchema = z
   .object({
-    triggerWords: presetExportDataSchema.shape.trigger_words,
+    triggerWords: presetExportDataSchema.shape.trigger_words.optional(),
+    expectedTriggerWords: z.array(z.string()).optional(),
     personaPrompt: z
       .preprocess(
         (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
         z.string().trim().max(16_000).nullable(),
       )
-      .default(null),
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) =>
+      (value.triggerWords !== undefined) === (value.expectedTriggerWords !== undefined) &&
+      (value.triggerWords !== undefined || value.personaPrompt !== undefined),
+  );
 const personaContextSchema = z
   .object({
     contextNote: z
@@ -114,7 +119,10 @@ const personaContextSchema = z
   })
   .strict();
 const personaAppearanceSchema = z
-  .object({ physicalAppearanceTags: z.array(z.string().trim().min(1).max(120)).max(80) })
+  .object({
+    physicalAppearanceTags: z.array(z.string().trim().min(1).max(120)).max(80),
+    expectedPhysicalAppearanceTags: z.array(z.string()).max(80),
+  })
   .strict();
 
 export const personaSettingsSectionSchema = z.enum(["identity", "prompt", "context", "appearance", "humanizer"]);
@@ -136,6 +144,7 @@ export type DashboardSettingsCore = Pick<
   | "updatePersonaIdentity"
   | "hasPersonaNicknameConflict"
   | "updatePersonaPrompt"
+  | "addPersonaNicknameTrigger"
   | "updatePersonaContext"
   | "updatePersonaAppearance"
   | "updatePersonaHumanizer"
@@ -376,24 +385,19 @@ export class DashboardSettingsService {
         }
         updated = await this.core.updatePersonaIdentity(snapshot, personaId, parsed.data as PersonaIdentityPatch);
         if (updated) {
-          const persona = snapshot.personas.find((entry) => entry.personaId === personaId);
-          const nicknameKey = normalizeTriggerWord(parsed.data.nickname);
-          const hasNicknameTrigger = persona?.triggerWords.some(
-            (triggerWord) => normalizeTriggerWord(triggerWord) === nicknameKey,
-          );
-          if (persona && !hasNicknameTrigger && persona.triggerWords.length < personaLimits.maxTriggerWords) {
-            try {
-              await this.core.updatePersonaPrompt(snapshot, personaId, {
-                triggerWords: [...persona.triggerWords, parsed.data.nickname],
-                personaPrompt: persona.personaPrompt,
-              });
-            } catch (error) {
-              if (!(error instanceof PersonaTriggerConflictError)) throw error;
-              return localizer(locale, "general.dashboard.persona_renamed_trigger_conflict", {
-                word: error.word,
-                owner: error.owner,
-              });
-            }
+          try {
+            await this.core.addPersonaNicknameTrigger(
+              snapshot,
+              personaId,
+              parsed.data.nickname,
+              personaLimits.maxTriggerWords,
+            );
+          } catch (error) {
+            if (!(error instanceof PersonaTriggerConflictError)) throw error;
+            return localizer(locale, "general.dashboard.persona_renamed_trigger_conflict", {
+              word: error.word,
+              owner: error.owner,
+            });
           }
         }
         break;
@@ -404,6 +408,12 @@ export class DashboardSettingsService {
         try {
           updated = await this.core.updatePersonaPrompt(snapshot, personaId, parsed.data as PersonaPromptPatch);
         } catch (error) {
+          if (error instanceof PersonaEditConflictError)
+            throw new DashboardServiceError(
+              "persona_edit_conflict",
+              409,
+              localizer(locale, "general.dashboard.persona_edit_conflict"),
+            );
           if (!(error instanceof PersonaTriggerConflictError)) throw error;
           throw new DashboardServiceError(
             "persona_trigger_conflict",
@@ -422,7 +432,17 @@ export class DashboardSettingsService {
       case "appearance": {
         const parsed = personaAppearanceSchema.safeParse(value);
         if (!parsed.success) throw new DashboardServiceError("invalid_persona", 422, "Invalid appearance tags.");
-        updated = await this.core.updatePersonaAppearance(snapshot, personaId, parsed.data as PersonaAppearancePatch);
+        try {
+          updated = await this.core.updatePersonaAppearance(snapshot, personaId, parsed.data as PersonaAppearancePatch);
+        } catch (error) {
+          if (error instanceof PersonaEditConflictError)
+            throw new DashboardServiceError(
+              "persona_edit_conflict",
+              409,
+              localizer(locale, "general.dashboard.persona_edit_conflict"),
+            );
+          throw error;
+        }
         break;
       }
       case "humanizer": {

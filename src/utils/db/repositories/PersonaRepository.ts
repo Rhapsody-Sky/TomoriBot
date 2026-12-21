@@ -215,6 +215,8 @@ export class PersonaTriggerConflictError extends Error {
   }
 }
 
+export class PersonaEditConflictError extends Error {}
+
 async function guardAlterCapacity(tx: SQL, serverId: number): Promise<void> {
   await tx`SELECT server_id FROM servers WHERE server_id = ${serverId} FOR NO KEY UPDATE`;
   const [row] = await tx<[{ count: number }]>`
@@ -340,13 +342,32 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     return row;
   }
 
-  async replaceAttributes(personaId: number, attributes: string[], publicFlags?: boolean[]): Promise<boolean> {
+  async replaceAttributes(
+    personaId: number,
+    attributes: string[],
+    publicFlags?: boolean[],
+    expected?: { text: string; isPublic: boolean }[],
+  ): Promise<boolean> {
     try {
       const flags = normalizeAttributePublicFlags(attributes, publicFlags);
       return await sql.transaction(async (tx) => {
         const materialized = await this.materializeIfPointerWithClient(personaId, tx);
         if (!materialized) {
           return false;
+        }
+
+        if (expected) {
+          const current = await tx<{ text: string; isPublic: boolean }[]>`
+            SELECT attribute_text AS text, is_public AS "isPublic"
+            FROM persona_attributes WHERE persona_id = ${personaId} ORDER BY attribute_order
+          `;
+          if (
+            current.length !== expected.length ||
+            current.some(
+              (entry, index) => entry.text !== expected[index].text || entry.isPublic !== expected[index].isPublic,
+            )
+          )
+            throw new PersonaEditConflictError();
         }
 
         await tx`DELETE FROM persona_attributes WHERE persona_id = ${personaId}`;
@@ -369,6 +390,7 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
         return result.length > 0;
       });
     } catch (e) {
+      if (e instanceof PersonaEditConflictError) throw e;
       log.error(`Error replacing attributes for persona ${personaId}:`, e);
       return false;
     }
@@ -753,22 +775,29 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     }
   }
 
-  async setPhysicalAppearanceTags(personaId: number, tags: string[]): Promise<boolean> {
+  async setPhysicalAppearanceTags(personaId: number, tags: string[], expected?: string[]): Promise<boolean> {
     try {
-      const materialized = await this.materializeIfPointer(personaId);
-      if (!materialized) {
-        return false;
-      }
-
-      await sql`
-        INSERT INTO persona_imagegen_configs (persona_id, physical_appearance_tags)
-        VALUES (${personaId}, ${sql.array(tags, "TEXT")})
-        ON CONFLICT (persona_id) DO UPDATE SET
-          physical_appearance_tags = EXCLUDED.physical_appearance_tags,
-          updated_at = NOW()
-      `;
-      return true;
+      return await sql.transaction(async (tx) => {
+        if (!(await this.materializeIfPointerWithClient(personaId, tx))) return false;
+        if (expected) {
+          const [row] = await tx<{ tags: string[] | null }[]>`
+            SELECT physical_appearance_tags AS tags FROM persona_imagegen_configs WHERE persona_id = ${personaId}
+          `;
+          const current = row?.tags ?? [];
+          if (current.length !== expected.length || current.some((tag, index) => tag !== expected[index]))
+            throw new PersonaEditConflictError();
+        }
+        await tx`
+          INSERT INTO persona_imagegen_configs (persona_id, physical_appearance_tags)
+          VALUES (${personaId}, ${sql.array(tags, "TEXT")})
+          ON CONFLICT (persona_id) DO UPDATE SET
+            physical_appearance_tags = EXCLUDED.physical_appearance_tags,
+            updated_at = NOW()
+        `;
+        return true;
+      });
     } catch (e) {
+      if (e instanceof PersonaEditConflictError) throw e;
       log.error(`Error setting physical appearance tags for persona ${personaId}:`, e);
       return false;
     }
@@ -1772,8 +1801,8 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     });
   }
 
-  async addTrigger(personaId: number, triggers: string[]): Promise<boolean> {
-    return this.writeTriggerWords(personaId, triggers, "add");
+  async addTrigger(personaId: number, triggers: string[], maxWords?: number): Promise<boolean> {
+    return this.writeTriggerWords(personaId, triggers, "add", null, true, { maxWords });
   }
 
   async removeTrigger(personaId: number, triggersRemaining: string[]): Promise<boolean> {
@@ -1789,12 +1818,29 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     return this.writeTriggerWords(personaId, triggers, "set", prompt, options.materialize);
   }
 
+  async updatePersonaPrompt(
+    personaId: number,
+    patch: { personaPrompt?: string | null; triggerWords?: string[]; expectedTriggerWords?: string[] },
+  ): Promise<boolean> {
+    return this.writeTriggerWords(personaId, patch.triggerWords ?? [], "set", patch.personaPrompt ?? null, true, {
+      expectedTriggerWords: patch.expectedTriggerWords,
+      preservePrompt: patch.personaPrompt === undefined,
+      preserveTriggers: patch.triggerWords === undefined,
+    });
+  }
+
   private async writeTriggerWords(
     personaId: number,
     triggers: string[],
     mode: "add" | "remove" | "set",
     prompt: string | null = null,
     materialize = true,
+    options: {
+      expectedTriggerWords?: string[];
+      preservePrompt?: boolean;
+      preserveTriggers?: boolean;
+      maxWords?: number;
+    } = {},
   ): Promise<boolean> {
     try {
       return await sql.transaction(async (tx) => {
@@ -1804,11 +1850,24 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
           FOR NO KEY UPDATE
         `;
         if (!server) return false;
+        const [locked] = await tx`SELECT persona_id FROM personas WHERE persona_id = ${personaId} FOR UPDATE`;
+        if (!locked) return false;
 
         const { personas, owners } = await this.loadServerTriggerOwnership(tx, server.server_id);
         const target = personas.find((persona) => persona.persona_id === personaId);
         if (!target) return false;
+        if (
+          options.expectedTriggerWords &&
+          (target.trigger_words.length !== options.expectedTriggerWords.length ||
+            target.trigger_words.some((word, index) => word !== options.expectedTriggerWords?.[index]))
+        )
+          throw new PersonaEditConflictError();
         const requested = dedupeTriggerWords(triggers, { lowercase: false });
+        if (
+          options.maxWords !== undefined &&
+          dedupeTriggerWords([...target.trigger_words, ...requested], { lowercase: false }).length > options.maxWords
+        )
+          return true;
         for (const word of requested) {
           const owner = owners.get(normalizeTriggerWord(word));
           if (owner && owner.persona_id !== personaId)
@@ -1823,14 +1882,16 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
             : requested;
         await tx`
           INSERT INTO persona_configs (persona_id, trigger_words, persona_prompt)
-          VALUES (${personaId}, ${sql.array(next, "TEXT")}, ${prompt})
-          ON CONFLICT (persona_id) DO UPDATE SET trigger_words = EXCLUDED.trigger_words,
-            persona_prompt = CASE WHEN ${mode === "set"} THEN EXCLUDED.persona_prompt ELSE persona_configs.persona_prompt END
+          VALUES (${personaId}, ${sql.array(options.preserveTriggers ? target.trigger_words : next, "TEXT")}, ${prompt})
+          ON CONFLICT (persona_id) DO UPDATE SET
+            trigger_words = CASE WHEN ${options.preserveTriggers ?? false} THEN persona_configs.trigger_words ELSE EXCLUDED.trigger_words END,
+            persona_prompt = CASE WHEN ${mode === "set" && !options.preservePrompt} THEN EXCLUDED.persona_prompt ELSE persona_configs.persona_prompt END
         `;
         return true;
       });
     } catch (e) {
-      if (e instanceof PersonaTriggerConflictError && mode !== "remove") throw e;
+      if (e instanceof PersonaEditConflictError || (e instanceof PersonaTriggerConflictError && mode !== "remove"))
+        throw e;
       log.error(`Error saving triggers for persona ${personaId}:`, e);
       return false;
     }
