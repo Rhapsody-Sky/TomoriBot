@@ -4,7 +4,6 @@ import { DashboardSiteRepository, type DashboardSiteEntry } from "@/utils/db/rep
 import { localizer } from "@/utils/text/localizer";
 import { OAUTH_STATE_COOKIE, OAUTH_STATE_TTL_SECONDS, SESSION_COOKIE, SESSION_TTL_MS } from "./auth";
 import { DashboardServiceError } from "./errors";
-import english from "@/locales/en-US/general";
 
 const pageIds = ["imprint", "data-protection", "cookies"] as const;
 const entryFields = {
@@ -77,14 +76,6 @@ export function siteCopy(): Record<string, string> {
     "link_hint",
   ];
   return Object.fromEntries(keys.map((key) => [key, localizer("en-US", `general.dashboard.site_${key}`)]));
-}
-
-export function siteInterfaceCopy(): Record<string, string> {
-  return Object.fromEntries(
-    Object.keys(english.general.dashboard)
-      .filter((key) => key.startsWith("interface_"))
-      .map((key) => [key.slice("interface_".length), localizer("en-US", `general.dashboard.${key}`)]),
-  );
 }
 
 export class DashboardSiteService {

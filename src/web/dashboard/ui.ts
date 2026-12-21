@@ -2,6 +2,13 @@ import { escapeToBuffer } from "hono/utils/html";
 import english from "@/locales/en-US/general";
 
 const loadingTitle = english.general.dashboard.interface_entry_loading;
+const interfaceCopy = JSON.stringify(
+  Object.fromEntries(
+    Object.entries(english.general.dashboard)
+      .filter(([key]) => key.startsWith("interface_"))
+      .map(([key, text]) => [key.slice("interface_".length), text]),
+  ),
+).replaceAll("<", "\\u003c");
 
 export function renderDashboardHtml(
   content?: string,
@@ -71,7 +78,12 @@ export function renderDashboardHtml(
     ${standalone?.setupForm ? '<script src="/settings/assets/setup.js" defer></script>' : ""}
     ${content === undefined ? '<script src="/settings/assets/site.js" defer></script>' : ""}
     ${content === undefined ? '<script src="/settings/assets/natural-nudges.js" defer></script>' : ""}
-    ${content === undefined ? '<script src="/settings/assets/app.js?v=2" defer></script>' : ""}
+    ${
+      content === undefined
+        ? `<script type="application/json" id="dashboard-copy">${interfaceCopy}</script>
+    <script src="/settings/assets/app.js?v=3" defer></script>`
+        : ""
+    }
   </body>
 </html>`;
 }

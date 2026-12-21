@@ -21,6 +21,11 @@ The Discord commands are available on installations with or without a dashboard.
 
 ## Current Coverage
 
+The dashboard HTML includes the English `interface_` strings as a JSON data
+block. The browser reads it once, independently of public pages and server
+overviews. A failed session lookup offers a retry at the same address.
+Only a 401 response opens Discord sign-in.
+
 The sidebar opens with the selected server's workspace. `My account` holds
 cross-server preferences and memories, and `Server administration` holds guild
 management pages.
@@ -47,7 +52,8 @@ access to guild data or other users' private memories.
 
 Global Administration includes Pages & links, available even without a shared guild.
 In Public pages, global administrators edit Imprint, Data protection, and Cookie
-notice with a rich-text editor and preview. In External links, each link has its
+notice with a rich-text editor and preview. The link action applies a URL to
+selected text or inserts the URL at the cursor. In External links, each link has its
 own card. Each item saves independently and has a title, display order, and
 visibility settings. Imprint and Data protection start empty and hidden.
 The built-in Cookie notice is public until a global administrator replaces or hides it.
@@ -304,8 +310,9 @@ Channel-scope help links open the Memory settings group and focus Channel-scoped
 memory on the selected server.
 Server managers open the private test chat from the persona page. The dock stays
 available while switching sections. Each persona has its own history for the
-current workspace session. Test messages use its saved configuration and the
-configured text model.
+current workspace session. Reset clears that history immediately and discards
+any late reply. It does not cancel a request already sent to a provider.
+Test messages use the persona's saved configuration and configured text model.
 
 Attribute and sample-dialogue editing uses the existing preset import limits in
 `src/types/preset/presetExport.ts`. This keeps imported personas editable even
@@ -404,9 +411,20 @@ server memories into lorebooks; personal memory tags are unchanged. The server
 memory editor offers visible, allowlisted text and announcement channels. Text
 edits preserve the saved channel scope, including unavailable channels and
 unresolved legacy restrictions. Changing scope uses the Discord memory operation.
+Personal memories accept up to five distinct tags. The editor keeps extra
+tags visible and asks the user to remove them before saving. Full opt-out
+disables creation and import in both personal scopes.
+
 The personal memory importer confirms the file, number of entries and destination
 before writing. Leaving the original memory view before confirmation cancels
 the import. Export filenames use the scope selected when the download began.
+
+The importer reads existing contents once per batch and adds each successful
+write to its duplicate check. Invalid entries and failed writes do not
+reserve a place in that set. Within one dashboard process, writes to the
+same user and persona lineage run in order. Other users and lineages can
+write concurrently. Discord commands and other processes do not share
+this queue.
 
 Server-memory import and export are disabled in the dashboard because its transfer format does not preserve channel scopes
 and unresolved legacy channel restrictions. Use Discord for those transfers.

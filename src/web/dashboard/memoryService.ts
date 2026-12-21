@@ -1,3 +1,4 @@
+import { log } from "@/utils/misc/logger";
 import { PrivacyLevel } from "@/types/db/schema";
 import { getMemoryLimits, validateMemoryContent } from "@/utils/misc/memoryLimits";
 import { serverMemoriesOperations } from "@/utils/discord/interactions/memoriesRoutes";
@@ -27,9 +28,13 @@ function normalizeContent(value: string): string {
   return value.trim().replace(/\r\n/g, "\n");
 }
 
+function memoryKey(content: string): string {
+  return content.trim().toLocaleLowerCase();
+}
+
 function hasDuplicate(contents: string[], content: string): boolean {
-  const normalized = content.trim().toLocaleLowerCase();
-  return contents.some((entry) => entry.trim().toLocaleLowerCase() === normalized);
+  const normalized = memoryKey(content);
+  return contents.some((entry) => memoryKey(entry) === normalized);
 }
 
 export type DashboardMemoryCore = Pick<
@@ -47,7 +52,27 @@ export type DashboardMemoryCore = Pick<
 >;
 
 export class DashboardMemoryService {
+  private readonly personalWrites = new Map<string, Promise<void>>();
+
   constructor(private readonly core: DashboardMemoryCore) {}
+
+  private async serializePersonalWrite<T>(
+    actor: DashboardActor,
+    lineageId: number,
+    write: () => Promise<T>,
+  ): Promise<T> {
+    const key = `${actor.user.user_id}/${lineageId}`;
+    const previous = this.personalWrites.get(key) ?? Promise.resolve();
+    const done = Promise.withResolvers<void>();
+    this.personalWrites.set(key, done.promise);
+    await previous;
+    try {
+      return await write();
+    } finally {
+      done.resolve();
+      if (this.personalWrites.get(key) === done.promise) this.personalWrites.delete(key);
+    }
+  }
 
   parseMutation(value: unknown, kind: "personal" | "server" = "personal"): MemoryMutationInput {
     const parsed = (kind === "server" ? serverMemoryMutationSchema : memoryMutationSchema).safeParse(value);
@@ -100,19 +125,64 @@ export class DashboardMemoryService {
     }
   }
 
+  async importPersonal(actor: DashboardActor, snapshot: DashboardGuildSnapshot, lineageId: number, entries: unknown[]) {
+    await this.assertCanAdd(actor, snapshot, lineageId, "personal");
+    return this.serializePersonalWrite(actor, lineageId, async () => {
+      let existing: Set<string> | undefined;
+      let inserted = 0;
+      let skipped = 0;
+      let invalid = 0;
+      let failed = 0;
+      const issues: Array<{ index: number; code: string }> = [];
+      for (const [index, entry] of entries.entries()) {
+        try {
+          const input = this.parseMutation(
+            typeof entry === "object" && entry !== null && !Array.isArray(entry) ? { ...entry, lineageId } : null,
+          );
+          existing ??= await this.personalContents(actor, lineageId);
+          await this.insertPersonal(actor, input, existing);
+          inserted++;
+        } catch (error) {
+          if (error instanceof DashboardServiceError && error.code === "duplicate_memory") {
+            skipped++;
+            issues.push({ index, code: "duplicate_memory" });
+          } else if (error instanceof DashboardServiceError && error.code === "invalid_memory") {
+            invalid++;
+            issues.push({ index, code: "invalid_memory" });
+          } else {
+            failed++;
+            const code = error instanceof DashboardServiceError ? error.code : "import_failed";
+            issues.push({ index, code });
+            if (error instanceof DashboardServiceError && error.status < 500) {
+              log.metric("dashboard_memory_import_refused", { code });
+              log.warn("Dashboard memory import entry refused", { code, index });
+            } else {
+              await log.error("Dashboard memory import entry failed", error, undefined, { persist: false });
+            }
+          }
+        }
+      }
+      return { inserted, skipped, invalid, failed, issues };
+    });
+  }
+
+  private async personalContents(actor: DashboardActor, lineageId: number) {
+    const rows = await this.core.listPersonalMemories(actor.user.user_id, lineageId);
+    return new Set(rows.map((row) => memoryKey(row.content)));
+  }
+
   async addPersonal(actor: DashboardActor, snapshot: DashboardGuildSnapshot, input: MemoryMutationInput) {
     await this.assertCanAdd(actor, snapshot, input.lineageId, "personal");
+    return this.serializePersonalWrite(actor, input.lineageId, async () =>
+      this.insertPersonal(actor, input, await this.personalContents(actor, input.lineageId)),
+    );
+  }
 
-    const existing = await this.core.listPersonalMemories(actor.user.user_id, input.lineageId);
-    if (
-      hasDuplicate(
-        existing.map((row) => row.content),
-        input.content,
-      )
-    ) {
+  private async insertPersonal(actor: DashboardActor, input: MemoryMutationInput, existing: Set<string>) {
+    const key = memoryKey(input.content);
+    if (existing.has(key)) {
       throw new DashboardServiceError("duplicate_memory", 409, "That personal memory already exists in this scope.");
     }
-
     const created = await this.core.addPersonalMemory(
       actor.user.user_id,
       input.lineageId,
@@ -123,6 +193,7 @@ export class DashboardMemoryService {
     if (!created) {
       throw new DashboardServiceError("memory_limit_or_write_failed", 409, "The memory could not be saved.");
     }
+    existing.add(key);
     return serializePersonalMemory(created);
   }
 
@@ -133,30 +204,30 @@ export class DashboardMemoryService {
     input: MemoryMutationInput,
   ) {
     this.assertLineage(snapshot, input.lineageId, true);
-    const existing = await this.core.listPersonalMemories(actor.user.user_id, input.lineageId);
-    const target = existing.find((row) => row.personal_memory_id === memoryId);
-    if (!target) throw new DashboardServiceError("memory_not_found", 404, "Personal memory not found.");
+    return this.serializePersonalWrite(actor, input.lineageId, async () => {
+      const existing = await this.core.listPersonalMemories(actor.user.user_id, input.lineageId);
+      const target = existing.find((row) => row.personal_memory_id === memoryId);
+      if (!target) throw new DashboardServiceError("memory_not_found", 404, "Personal memory not found.");
 
-    if (
-      existing.some(
-        (row) =>
-          row.personal_memory_id !== memoryId &&
-          row.content.trim().toLocaleLowerCase() === input.content.trim().toLocaleLowerCase(),
-      )
-    ) {
-      throw new DashboardServiceError("duplicate_memory", 409, "That personal memory already exists in this scope.");
-    }
+      if (
+        existing.some(
+          (row) => row.personal_memory_id !== memoryId && memoryKey(row.content) === memoryKey(input.content),
+        )
+      ) {
+        throw new DashboardServiceError("duplicate_memory", 409, "That personal memory already exists in this scope.");
+      }
 
-    const updated = await this.core.updatePersonalMemory(
-      memoryId,
-      actor.user.user_id,
-      input.lineageId,
-      input.content,
-      input.tags,
-      actor.discordId,
-    );
-    if (!updated) throw new DashboardServiceError("memory_not_found", 404, "Personal memory not found.");
-    return serializePersonalMemory(updated);
+      const updated = await this.core.updatePersonalMemory(
+        memoryId,
+        actor.user.user_id,
+        input.lineageId,
+        input.content,
+        input.tags,
+        actor.discordId,
+      );
+      if (!updated) throw new DashboardServiceError("memory_not_found", 404, "Personal memory not found.");
+      return serializePersonalMemory(updated);
+    });
   }
 
   async removePersonal(
@@ -166,8 +237,10 @@ export class DashboardMemoryService {
     lineageId: number,
   ): Promise<void> {
     this.assertLineage(snapshot, lineageId, true);
-    const removed = await this.core.removePersonalMemory(memoryId, actor.user.user_id, lineageId, actor.discordId);
-    if (!removed) throw new DashboardServiceError("memory_not_found", 404, "Personal memory not found.");
+    await this.serializePersonalWrite(actor, lineageId, async () => {
+      const removed = await this.core.removePersonalMemory(memoryId, actor.user.user_id, lineageId, actor.discordId);
+      if (!removed) throw new DashboardServiceError("memory_not_found", 404, "Personal memory not found.");
+    });
   }
 
   async listServer(

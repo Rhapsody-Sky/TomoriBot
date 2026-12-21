@@ -129,6 +129,10 @@ export default {
       interface_entry_sign_out: "Sign out",
       interface_entry_load_failed: "This server could not be loaded.",
       interface_entry_retry: "Retry",
+      interface_entry_session_failed: "Dashboard unavailable",
+      interface_entry_discord_unavailable: "Discord could not load your server list. Try again in a moment.",
+      interface_entry_connection_failed:
+        "We couldn't reach the dashboard service. Check your connection and try again.",
       interface_entry_setup_required: "Setup required",
       interface_entry_setup_manager: "Set up Tomori to start using it on this server.",
       interface_entry_setup_member: "Ask someone with Manage Server permission to set up Tomori here.",
@@ -150,12 +154,6 @@ export default {
       interface_channel_current: "Currently",
       interface_channel_default: "No channel override",
       interface_channel_different: "Different values in the selected channels",
-      interface_channel_on_list: "Included in the channel allowlist",
-      interface_channel_not_on_list: "Not included in the channel allowlist",
-      interface_channel_no_persona_rows:
-        "No explicit persona permissions here; unrestricted personas can still respond.",
-      interface_channel_add_allowlist: "Add selected channels to allowlist",
-      interface_channel_remove_allowlist: "Remove selected channels from allowlist",
       interface_channel_textModel: "Text model",
       interface_channel_textModel_hint:
         "Choose a server model for these channels. Without a channel override, Tomori follows its usual model routing, including personal and persona settings.",
@@ -192,9 +190,6 @@ export default {
       response_cooldown_duration_hint: "Set the wait between responses, from 1 to 86,400 seconds.",
       response_cooldown_duration_required: "Enter at least 1 second to enable a response cooldown.",
       interface_channel_seconds: "Seconds",
-      interface_channel_persona: "Persona channel restriction",
-      interface_channel_persona_hint:
-        "Choose a persona, then add or remove these channels from its allowed locations. A persona with no listed channels is unrestricted. Removing its last channel makes it unrestricted again; other personas are not excluded from this channel.",
       interface_channel_autochatPersona: "Autochat persona",
       interface_channel_autochatPersona_hint:
         "Choose which persona starts automatic conversations here. Enable Autochat for the selected channels first, or in this save. Use default restores the main persona without disabling Autochat.",
@@ -613,7 +608,8 @@ export default {
       interface_providers_loading: "Loading providers",
       interface_provider_key_hint:
         "The key is checked with the provider before it is saved. Stored keys are encrypted.",
-      interface_memory_personal_tags_hint: "Optional comma-separated labels used to retrieve this personal memory.",
+      interface_memory_personal_tags_hint: "Optional. Separate tags with commas to help find this memory.",
+      interface_memory_tag_limit: "Use up to {limit} different tags. Remove extra tags to save.",
       interface_provider_access: "Credentials & endpoints",
       interface_provider_models: "Models & fallbacks",
       interface_connections: "Connections",
@@ -921,6 +917,10 @@ export default {
       interface_persona_test_close: "Close chat",
       interface_persona_test_private: "Private preview",
       interface_persona_test_reset: "Reset",
+      interface_persona_test_reset_title: "Reset test chat?",
+      interface_persona_test_reset_hint: "This clears the local preview conversation, including any pending reply.",
+      interface_persona_delete_sample: "Delete sample dialogue?",
+      interface_persona_delete_sample_hint: "This example will be removed from the persona.",
       interface_persona_test_empty: "Start a clean test conversation.",
       interface_persona_test_message: "Test message",
       interface_persona_test_send: "Send",

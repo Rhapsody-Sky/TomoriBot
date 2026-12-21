@@ -173,6 +173,12 @@ describe("dashboard HTTP shell", () => {
     expect(html).not.toContain("/settings/assets/companion.css");
     expect(html).not.toContain("/settings/assets/app.css");
     expect(html).toContain("/settings/assets/app.js");
+    const catalog = JSON.parse(
+      html.match(/<script type="application\/json" id="dashboard-copy">([^<]+)<\/script>/)?.[1] ?? "null",
+    );
+    expect(catalog.persona_character_prompt).toBe(
+      localizedCopy("en-US", "general.dashboard.interface_persona_character_prompt"),
+    );
     expect(html).toContain('data-dashboard-entry="loading" aria-busy="true"');
     expect(html).toContain('role="progressbar" aria-labelledby="entry-title"');
   });
@@ -2369,6 +2375,39 @@ describe("dashboard memory and naming authorization", () => {
     expect(load).toHaveBeenCalledWith(expect.anything(), "custom", { from: "2024-02-29", through: "2024-03-01" });
   });
 
+  it("checks overlapping imports against the committed contents of the same personal scope", async () => {
+    const { app, headers } = setup();
+    const rows: PersonalMemoryRow[] = [];
+    spyOn(TomoriDashboardCore.prototype, "listPersonalMemories").mockImplementation(async () => [...rows]);
+    const write = spyOn(TomoriDashboardCore.prototype, "addPersonalMemory").mockImplementation(
+      async (userId, lineageId, content) => {
+        await Bun.sleep(1);
+        const row = personalMemorySchema.parse({
+          personal_memory_id: 1,
+          user_id: userId,
+          persona_lineage_id: lineageId,
+          content,
+          tags: [],
+        });
+        rows.push(row);
+        return row;
+      },
+    );
+    const upload = async (content: string) => {
+      const response = await app.request("/settings/api/guilds/123456789012345678/memories/import", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ kind: "personal", lineageId: 77, memories: [{ content }] }),
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()) as { inserted: number; skipped: number };
+    };
+    const [first, second] = await Promise.all([upload("Drawing maps"), upload(" drawing MAPS ")]);
+    expect(first.inserted + second.inserted).toBe(1);
+    expect(first.skipped + second.skipped).toBe(1);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
   it("reports duplicate, invalid and failed import entries without hiding partial writes or exposing errors", async () => {
     const { app, headers } = setup();
     const rows: PersonalMemoryRow[] = [
@@ -2439,6 +2478,7 @@ describe("dashboard memory and naming authorization", () => {
     expect(JSON.stringify(payload)).not.toContain(internalError.message);
     expect(write).toHaveBeenCalledTimes(3);
     expect(list).toHaveBeenCalledWith(7, 77);
+    expect(list).toHaveBeenCalledTimes(1);
     expect(errorLog).toHaveBeenCalledTimes(1);
     expect(errorLog.mock.calls[0]?.[1]).toBe(internalError);
     expect(rows).toHaveLength(2);

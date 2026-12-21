@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock } from "bun:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
@@ -17,9 +17,10 @@ async function dashboardFunction(name: string): Promise<string> {
 
 describe("dashboard memory requests", () => {
   it("offers personal tags and transfer while disabling server memory transfer", async () => {
-    const source = await dashboardFunction("renderMemoryCollection");
+    const source = await Promise.all(["memoryTagField", "renderMemoryCollection"].map(dashboardFunction));
     const overview = { canManage: true, memoryPolicy: {}, profile: { privacyLevel: 0 } };
-    const render = runInNewContext(`(${source})`, {
+    const render = runInNewContext(`${source.join("\n")}\nrenderMemoryCollection`, {
+      memoryTagLimit: 5,
       state: { overview },
       ui: (key: string) => key,
       escapeHtml: (value: string) => value,
@@ -45,10 +46,34 @@ describe("dashboard memory requests", () => {
     expect(global).toContain('data-memory-import type="button">');
     expect(global).toContain('id="personal-stm"');
     overview.profile.privacyLevel = 2;
-    const optedOut = render({ personal: true, global: true });
-    expect(optedOut).not.toContain("data-memory-add");
-    expect(optedOut).toContain('data-memory-import type="button" aria-disabled="true"');
-    expect(optedOut).toContain('data-memory-export type="button">');
+    for (const options of [{ global: true }, { persona }]) {
+      const optedOut = render({ personal: true, ...options });
+      expect(optedOut).not.toContain("data-memory-add");
+      expect(optedOut).toContain('data-memory-import type="button" aria-disabled="true"');
+      expect(optedOut).toContain('data-memory-export type="button">');
+    }
+  });
+
+  it("keeps all personal tags visible until the user removes extras", async () => {
+    const source = await Promise.all(["parseTags", "updateMemoryTags"].map(dashboardFunction));
+    const validate = runInNewContext(`${source.join("\n")}\nupdateMemoryTags`, {
+      memoryTagLimit: 5,
+      ui: (key: string) => key,
+    }) as (input: object) => string[] | null;
+    const count = { textContent: "" };
+    const error = { hidden: true };
+    const input = {
+      value: "maps, art, hobbies, travel, places, music",
+      closest: () => ({ querySelector: (selector: string) => (selector === ".error" ? error : count) }),
+      setAttribute: mock(() => {}),
+    };
+    expect(validate(input)).toBeNull();
+    expect(count.textContent).toBe("6");
+    expect(error.hidden).toBe(false);
+    expect(input.value).toEndWith("music");
+    input.value = "maps, art, hobbies, travel, maps, music";
+    expect(validate(input)).toEqual(["maps", "art", "hobbies", "travel", "music"]);
+    expect(error.hidden).toBe(true);
   });
 
   it("ignores stale responses and failures across scopes and repeated refreshes", async () => {

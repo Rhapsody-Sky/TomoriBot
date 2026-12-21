@@ -62,7 +62,16 @@
   async function renderAdmin(root, context) {
     const version = ++renderVersion;
     const isCurrent = () => root.isConnected && context.isCurrent() && version === renderVersion;
-    const { api, escapeHtml: e, personaCardHead, cardSaveActions, navigationIcon, copy: c, toast } = context;
+    const {
+      api,
+      escapeHtml: e,
+      fieldLabel,
+      personaCardHead,
+      cardSaveActions,
+      navigationIcon,
+      copy: c,
+      toast,
+    } = context;
     root.innerHTML = `<span class="loading" role="status" aria-label="${e(c.title)}"></span>`;
     let entries;
     try {

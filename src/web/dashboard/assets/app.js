@@ -141,7 +141,8 @@
     if (toggle) toggle.checked = false;
   });
 
-  const ui = (key) => state.overview?.interfaceCopy[key] ?? state.publicSite?.interfaceCopy[key];
+  const interfaceCopy = JSON.parse(document.getElementById("dashboard-copy").textContent);
+  const ui = (key) => interfaceCopy[key];
 
   const settingsGroups = [
     {
@@ -345,7 +346,6 @@
     lorebookImportReceipt: null,
     personaTestChats: {},
     personaChatOpen: false,
-    personaTestChatBusy: false,
     avatarRevision: 0,
     providerData: { personal: null, server: null },
     nudgeSettings: null,
@@ -360,7 +360,6 @@
     statsHistoryModel: null,
     settingsGroup: "conversation",
     mediaSection: "capabilities",
-    loading: false,
   };
 
   const escapeHtml = (value) =>
@@ -399,15 +398,16 @@
       maximumFractionDigits: 4,
     }).format(Number(value) || 0);
 
-  const parseTags = (value) =>
-    [
+  function parseTags(value, limit = 80) {
+    return [
       ...new Set(
         String(value || "")
           .split(/[,\n]/)
           .map((entry) => entry.trim())
           .filter(Boolean),
       ),
-    ].slice(0, 80);
+    ].slice(0, limit);
+  }
 
   const personaAvatarUrl = (persona) =>
     persona?.avatarUrl
@@ -560,7 +560,7 @@
       );
       if (!value) return;
       if (
-        ["channel_model", "channel_persona_id", "channel_autochat_id", "reviewer", "checker"].includes(input.name) &&
+        ["channel_model", "channel_autochat_id", "reviewer", "checker"].includes(input.name) &&
         value.value &&
         ![...input.options].some((option) => option.value === value.value)
       ) {
@@ -809,11 +809,9 @@
     const scenes = Object.values(backgrounds).filter(Boolean);
     const scene = scenes[Math.floor(Math.random() * scenes.length)];
     const tint = appearance.personaColors ? scene.tint : "";
-    const greetingLabel = escapeHtml(ui("entry_another_greeting") || "Another greeting from Tomori");
-    const signIn = escapeHtml(ui("entry_sign_in") || "Continue with Discord");
-    const signInHint = escapeHtml(
-      ui("entry_sign_in_hint") || "Sign in with Discord to manage your own Tomori data and the servers you administer.",
-    );
+    const greetingLabel = escapeHtml(ui("entry_another_greeting"));
+    const signIn = escapeHtml(ui("entry_sign_in"));
+    const signInHint = escapeHtml(ui("entry_sign_in_hint"));
     app.innerHTML = `<main class="app-main${tint ? " tinted" : ""}" data-dashboard-entry="login"${tint ? ` data-tint="${escapeHtml(tint)}"` : ""}>
       <div data-entry-backdrop aria-hidden="true">
         <video data-entry-video muted playsinline loop preload="none" poster="${scene.poster}"></video>
@@ -841,9 +839,7 @@
     const video = app.querySelector("[data-entry-video]");
     const motionButton = app.querySelector("[data-entry-motion]");
     const updateMotionButton = () => {
-      const label = video.paused
-        ? ui("entry_play_background") || "Play background video"
-        : ui("entry_pause_background") || "Pause background video";
+      const label = video.paused ? ui("entry_play_background") : ui("entry_pause_background");
       motionButton.setAttribute("aria-label", label);
       motionButton.innerHTML = navigationIcon(video.paused ? "play" : "pause");
     };
@@ -901,9 +897,9 @@
   function renderNoGuilds() {
     renderEntryStatus(
       "no-servers",
-      ui("entry_no_shared_servers") || "No shared servers",
-      ui("entry_no_shared_servers_hint") || "TomoriBot is not in one of your servers yet.",
-      `<a class="button secondary" href="/settings/logout">${escapeHtml(ui("entry_sign_out") || "Sign out")}</a>`,
+      ui("entry_no_shared_servers"),
+      ui("entry_no_shared_servers_hint"),
+      `<a class="button secondary" href="/settings/logout">${escapeHtml(ui("entry_sign_out"))}</a>`,
     );
   }
 
@@ -998,7 +994,7 @@
   let fxLocale;
 
   function guildMemberCount(count) {
-    const template = ui(count === 1 ? "overview_member_count_one" : "overview_member_count") || "{count} members";
+    const template = ui(count === 1 ? "overview_member_count_one" : "overview_member_count");
     return template.replace("{count}", count == null ? "?" : new Intl.NumberFormat().format(count));
   }
 
@@ -1006,10 +1002,10 @@
     return `<dialog id="server-picker-dialog" class="wide" aria-labelledby="server-picker-title">
         <div class="stack">
           <header class="panel-header">
-            <div class="heading"><p class="eyebrow">${escapeHtml(ui("server_spaces") || "Your Tomori spaces")}</p>
-              <h2 id="server-picker-title" tabindex="-1" autofocus>${escapeHtml(ui("switch_server") || "Switch server")}</h2>
+            <div class="heading"><p class="eyebrow">${escapeHtml(ui("server_spaces"))}</p>
+              <h2 id="server-picker-title" tabindex="-1" autofocus>${escapeHtml(ui("switch_server"))}</h2>
             </div>
-            <button class="button icon" type="button" data-server-picker-close aria-label="${escapeHtml(ui("server_picker_close") || "Close server selection")}">${navigationIcon("x")}</button>
+            <button class="button icon" type="button" data-server-picker-close aria-label="${escapeHtml(ui("server_picker_close"))}">${navigationIcon("x")}</button>
           </header>
           <div class="deck">
             ${[...guilds]
@@ -1018,13 +1014,11 @@
                 const detail = guild.isDirectMessage
                   ? ui("direct_messages_owner")
                   : guildMemberCount(guild.memberCount);
-                const role = guild.canManage
-                  ? ui("server_picker_manage") || "Manage"
-                  : ui("server_picker_member") || "Member";
+                const role = guild.canManage ? ui("server_picker_manage") : ui("server_picker_member");
                 return `<button class="deck-card" aria-current="${guild.id === state.guildId}" type="button" data-guild-select="${escapeHtml(guild.id)}">
                   ${personaSticker({ nickname: guild.name, avatarUrl: guild.iconUrl })}
                   <span class="server-choice-copy"><strong>${escapeHtml(guild.name)}</strong><small>${escapeHtml(detail)}</small></span>
-                  ${guild.setupRequired ? `<span class="badge warning">${escapeHtml(ui("entry_setup_required") || "Setup required")}</span>` : `<span>${escapeHtml(role)}</span>`}
+                  ${guild.setupRequired ? `<span class="badge warning">${escapeHtml(ui("entry_setup_required"))}</span>` : `<span>${escapeHtml(role)}</span>`}
                 </button>`;
               })
               .join("")}
@@ -1101,7 +1095,7 @@
           <header class="panel-header"><div class="heading"><h2 id="memory-dialog-title">${escapeHtml(ui("memory_edit_title"))}</h2></div></header>
           <div class="stack">
             <label class="field">${fieldLabel(ui("memory"))}<textarea name="content" rows="4" required></textarea></label>
-            <label class="field" data-memory-tags>${fieldLabel(ui("memory_tags"), ui("memory_personal_tags_hint"))}<input name="tags" type="text"></label>
+            ${memoryTagField("edit")}
             <div class="subsection" data-memory-channel-scope hidden></div>
           </div>
           <input name="memoryId" type="hidden">
@@ -3612,6 +3606,29 @@
     enhanceDashboard(dialog);
   }
 
+  const memoryTagLimit = 5;
+
+  function memoryTagField(id) {
+    return `<label class="field" data-memory-tags>
+      <span class="field-label"><strong>${escapeHtml(ui("memory_tags"))} <span data-tag-count>0</span> / ${memoryTagLimit}</strong>
+      <small>${escapeHtml(ui("memory_personal_tags_hint"))}</small></span>
+      <input name="tags" type="text" aria-describedby="${id}-tags-error">
+      <span class="error" id="${id}-tags-error" role="alert" hidden></span>
+    </label>`;
+  }
+
+  function updateMemoryTags(input) {
+    const tags = parseTags(input.value, Infinity);
+    const field = input.closest("[data-memory-tags]");
+    field.querySelector("[data-tag-count]").textContent = String(tags.length);
+    const error = field.querySelector(".error");
+    const invalid = tags.length > memoryTagLimit;
+    input.setAttribute("aria-invalid", String(invalid));
+    error.hidden = !invalid;
+    error.textContent = invalid ? ui("memory_tag_limit").replace("{limit}", String(memoryTagLimit)) : "";
+    return invalid ? null : tags;
+  }
+
   function renderMemoryCollection({ personal, global = false, persona = null }) {
     const serverWritesDisabled =
       !personal && !state.overview.canManage && !state.overview.memoryPolicy.serverMemoryTeachingEnabled;
@@ -3627,10 +3644,9 @@
     const transferAttributes = personal
       ? ""
       : ` aria-disabled="true" data-tooltip="${escapeHtml(ui("memory_server_transfer_unavailable"))}"`;
-    const importAttributes =
-      global && personalCreationDisabled
-        ? ` aria-disabled="true" data-tooltip="${escapeHtml(ui("memory_creation_disabled"))}"`
-        : transferAttributes;
+    const importAttributes = personalCreationDisabled
+      ? ` aria-disabled="true" data-tooltip="${escapeHtml(ui("memory_creation_disabled"))}"`
+      : transferAttributes;
     const buttonSize = global ? " small" : "";
     const menuLabel = escapeHtml(ui("persona_memory_actions"));
     const add =
@@ -3665,7 +3681,7 @@
                     <div class="stack">
                       <label class="field">${fieldLabel(ui("memory_add"), ui("memory_compose_hint"))}<textarea name="content" rows="3" required></textarea></label>
                       ${personal ? "" : '<div class="subsection" data-memory-channel-scope hidden></div>'}
-                      ${personal ? `<label class="field">${fieldLabel(ui("memory_tags"), ui("memory_personal_tags_hint"))}<input name="tags"></label>` : ""}
+                      ${personal ? memoryTagField("compose") : ""}
                     </div>
                     <div class="actions"><button class="button small" type="button" data-memory-cancel>${escapeHtml(ui("persona_cancel"))}</button><button class="button small primary" type="submit" data-edit-action data-fx="spark" hidden>${escapeHtml(ui("save"))}</button></div>
                   </form>`
@@ -3707,6 +3723,7 @@
       form.elements.content.focus();
     } else {
       form.reset();
+      if (form.elements.tags) updateMemoryTags(form.elements.tags);
       completeFormSave(form);
       form.querySelector("[data-memory-channel-picker]")?.setAttribute("hidden", "");
       trigger.focus({ preventScroll: true });
@@ -5141,7 +5158,7 @@
   }
 
   function renderPersonaTestChat(persona) {
-    const chat = state.personaTestChats[persona.personaId] || [];
+    const { messages: chat = [], busy = false } = state.personaTestChats[persona.personaId] || {};
     const label = escapeHtml(ui("persona_test_open").replace("{name}", () => persona.nickname));
     return `<aside class="chat-dock${appearance.personaColors ? " tinted" : ""}"${personaTintAttribute(persona)} id="persona-test-chat" data-persona-id="${persona.personaId}" aria-labelledby="persona-test-chat-title"${state.personaChatOpen ? "" : " hidden"}>
       <header class="chat-head">
@@ -5172,13 +5189,13 @@
                 .join("")
             : `<p class="hint">${escapeHtml(ui("persona_test_empty"))}</p>`
         }
-        ${state.personaTestChatBusy ? loadingBar(ui("persona_model_loading")) : ""}
+        ${busy ? loadingBar(ui("persona_model_loading")) : ""}
       </div>
       <div class="chat-foot">
         <form class="composer" id="persona-test-chat-form" data-persona-id="${persona.personaId}">
           <label class="sr-only" for="persona-test-input">${escapeHtml(ui("persona_test_message"))}</label>
-          <textarea id="persona-test-input" name="message" rows="3" maxlength="4000" required${state.personaTestChatBusy ? " disabled" : ""}></textarea>
-          <div class="composer-footer"><span class="hint">${escapeHtml(ui("persona_test_configured_model"))}</span><button class="button small primary" data-fx="spark" type="submit"${state.personaTestChatBusy ? " disabled" : ""}>${escapeHtml(ui("persona_test_send"))}</button></div>
+          <textarea id="persona-test-input" name="message" rows="3" maxlength="4000" required${busy ? " disabled" : ""}></textarea>
+          <div class="composer-footer"><span class="hint">${escapeHtml(ui("persona_test_configured_model"))}</span><button class="button small primary" data-fx="spark" type="submit"${busy ? " disabled" : ""}>${escapeHtml(ui("persona_test_send"))}</button></div>
         </form>
       </div>
     </aside>`;
@@ -6475,7 +6492,6 @@
       contextNote:
         field("contextNote", '<textarea name="channel_note_text" rows="4" maxlength="2000"></textarea>') +
         field("depth", '<input name="channel_note_depth" type="number" min="0" max="100" value="0">'),
-      allowlisted: "",
       cooldown:
         field(
           "cooldown_type",
@@ -6486,15 +6502,14 @@
             [3, "cooldown_server"],
           ])}<option value="4" disabled hidden>${escapeHtml(ui("channel_cooldown_strict"))}</option></select>`,
         ) + field("seconds", '<input name="channel_cooldown_seconds" type="number" min="0" max="86400" value="5">'),
-      persona: field("persona", '<select name="channel_persona_id"></select>'),
       autochatPersona: field("autochatPersona", '<select name="channel_autochat_id"></select>'),
     };
     return `${fields
       .map(
         (key) => `<div class="stack" data-channel-override="${key}">
       <label class="field">${fieldLabel(ui(`channel_${key}`), ui(`channel_${key}_hint`))}<select name="channel_${key}" data-channel-mode="${key}">
-      <option value="keep">${escapeHtml(ui("channel_keep"))}</option><option value="set">${escapeHtml(ui(key === "allowlisted" || key === "persona" ? "channel_add_allowlist" : "channel_set"))}</option><option value="clear">${escapeHtml(ui(key === "allowlisted" || key === "persona" ? "channel_remove_allowlist" : "channel_reset"))}</option></select></label>
-      ${key !== "persona" ? `<label class="toggle" data-channel-single-reset="${key}" hidden><span class="field-label">${escapeHtml(ui("channel_reset"))}</span><input name="channel_reset_${key}" type="checkbox" role="switch"></label>` : ""}
+      <option value="keep">${escapeHtml(ui("channel_keep"))}</option><option value="set">${escapeHtml(ui("channel_set"))}</option><option value="clear">${escapeHtml(ui("channel_reset"))}</option></select></label>
+      <label class="toggle" data-channel-single-reset="${key}" hidden><span class="field-label">${escapeHtml(ui("channel_reset"))}</span><input name="channel_reset_${key}" type="checkbox" role="switch"></label>
       ${key === "cooldown" ? `<div class="notice" data-channel-cooldown-note hidden><div class="stack"><p>${escapeHtml(ui("channel_cooldown_requires_allowlist"))}</p><div class="row"><button class="button small" type="button" data-channel-tab="allowlist">${escapeHtml(ui("channel_allowlisted"))}</button></div></div></div>` : ""}
       <p class="hint" data-channel-current="${key}"></p><div class="stack" data-channel-inputs="${key}" data-search-parent="channel_${key}" hidden>${controls[key]}</div>${key === "autochatPersona" ? '<div class="row" data-channel-persona-preview hidden></div>' : ""}</div>`,
       )
@@ -6531,16 +6546,11 @@
       }
       const rows = Object.values(data.channels);
       for (const field of channelExtraFields) {
-        const values = rows.map((row) => (field === "persona" ? row.personaIds : row[field]));
+        const values = rows.map((row) => row[field]);
         const value = values[0];
         const mixed = values.some((entry) => JSON.stringify(entry) !== JSON.stringify(value));
         let summary = ui("channel_default");
         if (mixed) summary = ui("channel_different");
-        else if (field === "allowlisted") summary = ui(value ? "channel_on_list" : "channel_not_on_list");
-        else if (field === "persona")
-          summary =
-            (value || []).map((id) => data.personas.find((p) => p.id === id)?.label || id).join(", ") ||
-            ui("channel_no_persona_rows");
         else if (value != null)
           summary =
             field === "textModel"
@@ -6576,7 +6586,7 @@
           request.basic[field] = (state.overview.settings.values[sectionId][field] || []).includes(ids[0]);
           form.elements[field].value = request.basic[field] ? "on" : "off";
         }
-        for (const field of channelExtraFields.filter((entry) => entry !== "persona")) {
+        for (const field of channelExtraFields) {
           const reset = form.querySelector(`[data-channel-single-reset="${field}"] input`);
           reset.checked = rows[0][field] == null;
           form.elements[`channel_${field}`].value = "keep";
@@ -6618,7 +6628,7 @@
     for (const key of channelExtraFields) {
       let mode = form.elements[`channel_${key}`].value;
       const workspace = channelWorkspaces.get(form);
-      if (workspace?.singleBaseline && key !== "persona") {
+      if (workspace?.singleBaseline) {
         const row = Object.values(workspace.data.channels)[0];
         const reset = form.querySelector(`[data-channel-single-reset="${key}"] input`).checked;
         if (reset) mode = row[key] == null ? "keep" : "clear";
@@ -6642,11 +6652,7 @@
         }
       }
       if (mode === "keep") continue;
-      if (key === "persona") {
-        patch.personaId = Number(form.elements.channel_persona_id.value);
-        patch.personaAllowed = mode === "set";
-      } else if (key === "allowlisted") patch.allowlisted = mode === "set";
-      else if (mode === "clear") patch[key] = null;
+      if (mode === "clear") patch[key] = null;
       else if (key === "textModel") patch[key] = Number(form.elements.channel_model.value);
       else if (key === "autochatPersona") patch[key] = Number(form.elements.channel_autochat_id.value);
       else if (key === "prompt")
@@ -6824,16 +6830,14 @@
       for (const key of channelExtraFields) {
         const mode = form.elements[`channel_${key}`].value;
         const inputs = form.querySelector(`[data-channel-inputs="${key}"]`);
-        const single = selected.length === 1 && key !== "persona";
+        const single = selected.length === 1;
         const reset = form.querySelector(`[data-channel-single-reset="${key}"]`);
-        if (reset) reset.hidden = !single;
+        reset.hidden = !single;
         form.elements[`channel_${key}`].hidden = single;
         const trigger = form.elements[`channel_${key}`].nextElementSibling;
         if (trigger?.classList.contains("select-trigger")) trigger.hidden = single;
         form.querySelector(`[data-channel-current="${key}"]`).hidden = single;
-        inputs.hidden = single
-          ? reset.querySelector("input").checked
-          : mode !== "set" && !(key === "persona" && mode === "clear");
+        inputs.hidden = single ? reset.querySelector("input").checked : mode !== "set";
         if (key === "autochatPersona") {
           const preview = form.querySelector("[data-channel-persona-preview]");
           const personas = state.overview.personas;
@@ -8649,7 +8653,6 @@
     state.personaSectionViews = {};
     state.personaTestChats = {};
     state.personaChatOpen = false;
-    state.personaTestChatBusy = false;
   }
 
   async function loadCurrentOverview() {
@@ -8685,25 +8688,25 @@
     const guilds = state.session.guilds;
     const canSwitch = !guild || guilds.length > 1;
     const switchServer = canSwitch
-      ? `<button class="button secondary" type="button" data-server-picker-open aria-haspopup="dialog">${escapeHtml(ui("switch_server") || "Switch server")}</button>`
-      : `<a class="button secondary" href="/settings/logout">${escapeHtml(ui("entry_sign_out") || "Sign out")}</a>`;
+      ? `<button class="button secondary" type="button" data-server-picker-open aria-haspopup="dialog">${escapeHtml(ui("switch_server"))}</button>`
+      : `<a class="button secondary" href="/settings/logout">${escapeHtml(ui("entry_sign_out"))}</a>`;
     let action = "";
-    let description = error?.message || ui("entry_unavailable") || "This server is unavailable.";
+    let description = error?.message || ui("entry_unavailable");
     if (setup) {
       guild.setupRequired = true;
       guild.canManage = Boolean(error.setupUrl);
       if (guild.canManage) {
-        description = ui("entry_setup_manager") || "Set up Tomori to get started.";
-        action = `<a class="button primary" href="${escapeHtml(error.setupUrl)}">${escapeHtml(ui("entry_setup_start") || "Start setup")}</a>`;
+        description = ui("entry_setup_manager");
+        action = `<a class="button primary" href="${escapeHtml(error.setupUrl)}">${escapeHtml(ui("entry_setup_start"))}</a>`;
       } else {
-        description = ui("entry_setup_member") || "Ask a server manager to set up Tomori.";
+        description = ui("entry_setup_member");
       }
     } else if (guild) {
-      action = `<button class="button" id="retry-boot" type="button">${escapeHtml(ui("entry_retry") || "Retry")}</button>`;
+      action = `<button class="button" id="retry-boot" type="button">${escapeHtml(ui("entry_retry"))}</button>`;
     }
     renderEntryStatus(
       setup ? "setup" : "failed",
-      setup ? guild.name : ui("entry_load_failed") || "This server could not be loaded.",
+      setup ? guild.name : ui("entry_load_failed"),
       description,
       action + switchServer,
     );
@@ -9498,6 +9501,7 @@
     const form = dialog.querySelector("#memory-edit-form");
     form.elements.content.value = memory.content;
     form.elements.tags.value = (memory.tags || []).join(", ");
+    updateMemoryTags(form.elements.tags);
     form.querySelector("[data-memory-tags]").hidden = state.memoryKind !== "personal";
     renderMemoryChannelScope(form, state.memoryKind === "server" ? state.memoryData : null, memory);
     form.elements.memoryId.value = memory.id;
@@ -9632,6 +9636,35 @@
     });
   }
 
+  async function sendPersonaTestMessage(form) {
+    const personaId = Number(form.dataset.personaId);
+    const previous = state.personaTestChats[personaId];
+    const content = form.elements.message.value.trim();
+    if (!content || previous?.busy) return;
+    form.reset();
+    const messages = [...(previous?.messages || []).slice(-23), { role: "user", content }];
+    const chat = { messages, busy: true };
+    state.personaTestChats[personaId] = chat;
+    updatePersonaTestChat(personaId);
+    try {
+      const result = await api(`/guilds/${state.guildId}/personas/test-chat`, {
+        method: "POST",
+        body: JSON.stringify({ personaId, messages: messages.map(({ role, content }) => ({ role, content })) }),
+      });
+      if (state.personaTestChats[personaId] !== chat) return;
+      chat.messages = [...messages, { role: "assistant", content: result.content, segments: result.segments }].slice(
+        -24,
+      );
+    } catch (error) {
+      if (state.personaTestChats[personaId] === chat && state.personaId === personaId) toast(error.message, "error");
+    } finally {
+      if (state.personaTestChats[personaId] === chat) {
+        chat.busy = false;
+        updatePersonaTestChat(personaId);
+      }
+    }
+  }
+
   function updatePersonaTestChat(personaId) {
     const panel = document.querySelector(`#persona-test-chat[data-persona-id="${personaId}"]`);
     const persona = state.overview?.personas.find((entry) => entry.personaId === personaId);
@@ -9639,10 +9672,11 @@
       const template = document.createElement("template");
       template.innerHTML = renderPersonaTestChat(persona);
       panel.querySelector(".chat-log").replaceChildren(...template.content.querySelector(".chat-log").childNodes);
-      panel.querySelector("[data-test-chat-reset]").disabled = !state.personaTestChats[personaId]?.length;
+      const { messages, busy = false } = state.personaTestChats[personaId] || {};
+      panel.querySelector("[data-test-chat-reset]").disabled = !messages?.length;
       const form = panel.querySelector("form");
-      form.elements.message.disabled = state.personaTestChatBusy;
-      form.querySelector('button[type="submit"]').disabled = state.personaTestChatBusy;
+      form.elements.message.disabled = busy;
+      form.querySelector('button[type="submit"]').disabled = busy;
       scrollTestChat();
     }
   }
@@ -9694,7 +9728,7 @@
 
   async function removeDialogue(personaId, index) {
     const { overview } = state;
-    if (!(await confirmAction("Delete sample dialogue?", "This example will be removed from the persona."))) return;
+    if (!(await confirmAction(ui("persona_delete_sample"), ui("persona_delete_sample_hint")))) return;
     if (overview !== state.overview) return;
     try {
       await api(`/guilds/${state.guildId}/personas/${personaId}/dialogues/${index}`, { method: "DELETE" });
@@ -9796,7 +9830,7 @@
       return;
     }
     const input = event.target instanceof Element ? event.target.closest("#persona-test-input") : null;
-    if (!input || input.disabled || state.personaTestChatBusy) return;
+    if (!input || input.disabled) return;
     event.preventDefault();
     input.form?.requestSubmit();
   });
@@ -9835,6 +9869,7 @@
   });
 
   document.addEventListener("input", (event) => {
+    if (event.target.matches("[data-memory-tags] input")) updateMemoryTags(event.target);
     const lighting = event.target.closest("[data-light-setting]");
     if (lighting?.validity.valid) {
       const light = appearance.lighting[appearance.theme];
@@ -10469,9 +10504,13 @@
     const chatReset = event.target.closest("[data-test-chat-reset]");
     if (chatReset) {
       const personaId = Number(chatReset.dataset.testChatReset);
-      if (state.personaTestChats[personaId]?.length) {
-        if (!(await confirmAction("Reset test chat?", "This clears the local preview conversation."))) return;
-        state.personaTestChats[personaId] = [];
+      const chat = state.personaTestChats[personaId];
+      if (
+        chat?.messages.length &&
+        (await confirmAction(ui("persona_test_reset_title"), ui("persona_test_reset_hint"), ui("persona_test_reset")))
+      ) {
+        if (state.personaTestChats[personaId] !== chat) return;
+        delete state.personaTestChats[personaId];
         updatePersonaTestChat(personaId);
       }
       return;
@@ -11046,34 +11085,7 @@
     }
     if (event.target.id === "persona-test-chat-form") {
       event.preventDefault();
-      if (state.personaTestChatBusy) return;
-      const form = event.target;
-      const personaId = Number(form.dataset.personaId);
-      const content = form.elements.message.value.trim();
-      if (!content) return;
-      form.reset();
-      const chats = state.personaTestChats;
-      const history = [...(chats[personaId] || []).slice(-23), { role: "user", content }];
-      chats[personaId] = history;
-      state.personaTestChatBusy = true;
-      updatePersonaTestChat(personaId);
-      try {
-        const result = await api(`/guilds/${state.guildId}/personas/test-chat`, {
-          method: "POST",
-          body: JSON.stringify({ personaId, messages: history.map(({ role, content }) => ({ role, content })) }),
-        });
-        chats[personaId] = [
-          ...history,
-          { role: "assistant", content: result.content, segments: result.segments },
-        ].slice(-24);
-      } catch (error) {
-        toast(error.message, "error");
-      } finally {
-        if (state.personaTestChats === chats) {
-          state.personaTestChatBusy = false;
-          updatePersonaTestChat(state.personaId);
-        }
-      }
+      await sendPersonaTestMessage(event.target);
       return;
     }
 
@@ -11254,6 +11266,8 @@
       event.preventDefault();
       const form = event.target;
       if (form.hidden) return;
+      const tags = state.memoryKind === "personal" ? updateMemoryTags(form.elements.tags) : [];
+      if (!tags) return form.elements.tags.focus();
       try {
         await withBusyForm(form, () =>
           api(`/guilds/${state.guildId}/memories/${state.memoryKind}`, {
@@ -11261,7 +11275,7 @@
             body: JSON.stringify({
               lineageId: state.lineageId,
               content: form.elements.content.value,
-              tags: state.memoryKind === "personal" ? parseTags(form.elements.tags.value).slice(0, 5) : [],
+              tags,
               ...collectMemoryChannelPatch(form),
             }),
           }),
@@ -11280,6 +11294,8 @@
       event.preventDefault();
       const form = event.target;
       if (event.submitter?.value !== "save") return;
+      const tags = state.memoryKind === "personal" ? updateMemoryTags(form.elements.tags) : [];
+      if (!tags) return form.elements.tags.focus();
       try {
         const channelPatch = collectMemoryChannelPatch(form);
         await withBusyForm(form, () =>
@@ -11288,7 +11304,7 @@
             body: JSON.stringify({
               lineageId: state.lineageId,
               content: form.elements.content.value,
-              tags: state.memoryKind === "personal" ? parseTags(form.elements.tags.value).slice(0, 5) : [],
+              tags,
               ...channelPatch,
             }),
           }),
@@ -11373,11 +11389,6 @@
       const pendingPanels = [...channelForm.querySelectorAll("[data-channel-panel]")]
         .filter((entry) => entry !== panel)
         .map((entry) => [entry, formSnapshot(entry)]);
-      if (
-        (extraPatch.allowlisted !== undefined || extraPatch.personaAllowed !== undefined) &&
-        !(await confirmAction(ui("channel_restrictions"), ui("channel_restrictions_confirm")))
-      )
-        return;
       let saved = false;
       try {
         const applied = await withBusyForm(channelForm, async () => {
@@ -11563,22 +11574,34 @@
     } catch {
       state.publicSite = null;
     }
+    let session;
     try {
-      const session = await api("/session");
-      state.session = session;
-      state.csrfToken = session.csrfToken;
-      if (!session.guilds.length) {
-        if (session.user.isGlobalAdmin && state.publicSite) {
-          setDashboardView("site-admin", true);
-          return renderShell();
-        }
-        return renderNoGuilds();
-      }
-      const guildId = new URLSearchParams(window.location.search).get("guild");
-      await selectGuild(guildId ?? session.guilds[0].id, dashboardViewFromHash(window.location.hash));
-    } catch {
-      renderLoggedOut();
+      session = await api("/session");
+    } catch (error) {
+      if (error.status === 401) return renderLoggedOut();
+      renderEntryStatus(
+        "failed",
+        ui("entry_session_failed"),
+        ui(error.code === "discord_unavailable" ? "entry_discord_unavailable" : "entry_connection_failed"),
+        `<button class="button primary" id="retry-boot" type="button">${escapeHtml(ui("entry_retry"))}</button>`,
+      );
+      document.querySelector("#retry-boot").addEventListener("click", () => {
+        renderBootScreen();
+        boot();
+      });
+      return;
     }
+    state.session = session;
+    state.csrfToken = session.csrfToken;
+    if (!session.guilds.length) {
+      if (session.user.isGlobalAdmin && state.publicSite) {
+        setDashboardView("site-admin", true);
+        return renderShell();
+      }
+      return renderNoGuilds();
+    }
+    const guildId = new URLSearchParams(window.location.search).get("guild");
+    await selectGuild(guildId ?? session.guilds[0].id, dashboardViewFromHash(window.location.hash));
   }
 
   window.addEventListener("popstate", followDashboardLocation);

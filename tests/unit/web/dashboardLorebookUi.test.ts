@@ -203,6 +203,34 @@ describe("dashboard lorebook UI", () => {
     expect(rendered).toBe(1);
   });
 
+  it("shows login only for an expired session and offers retry for service failures", async () => {
+    const source = await dashboardFunction("boot");
+    for (const [failure, expected] of [
+      [{ status: 401 }, "login"],
+      [{ status: 502, code: "discord_unavailable" }, "entry_discord_unavailable"],
+      [new TypeError(), "entry_connection_failed"],
+    ] as const) {
+      let screen = "";
+      const boot = runInNewContext(`(${source})`, {
+        refreshPublicSite: async () => {},
+        api: async () => {
+          throw failure;
+        },
+        renderLoggedOut: () => {
+          screen = "login";
+        },
+        renderEntryStatus: (_screen: string, _title: string, description: string) => {
+          screen = description;
+        },
+        ui: (key: string) => key,
+        escapeHtml: (value: string) => value,
+        document: { querySelector: () => ({ addEventListener: () => {} }) },
+      }) as () => Promise<void>;
+      await boot();
+      expect(screen).toBe(expected);
+    }
+  });
+
   it("opens a settings deep link on the requested shared server without admitting a foreign server", async () => {
     const source = await Promise.all(
       ["boot", "dashboardViewFromHash", "selectGuild", "setDashboardView"].map(dashboardFunction),

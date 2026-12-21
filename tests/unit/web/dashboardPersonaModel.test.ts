@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock } from "bun:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
@@ -74,12 +74,43 @@ describe("dashboard persona actions", () => {
 });
 
 describe("dashboard persona text model", () => {
+  it("ignores replies and errors from a reset test chat while its replacement is pending", async () => {
+    const source = await dashboardFunction("sendPersonaTestMessage");
+    const requests = Array.from({ length: 3 }, () => Promise.withResolvers<{ content: string }>());
+    const state = {
+      personaId: 7,
+      personaTestChats: {} as Record<number, { messages: { content: string }[]; busy: boolean }>,
+    };
+    const toast = mock(() => {});
+    let next = 0;
+    const send = runInNewContext(`(${source})`, {
+      state,
+      api: () => requests[next++].promise,
+      updatePersonaTestChat: () => {},
+      toast,
+    }) as (form: object) => Promise<void>;
+    const form = { dataset: { personaId: "7" }, elements: { message: { value: "Hello" } }, reset: () => {} };
+    const old = send(form);
+    delete state.personaTestChats[7];
+    const failed = send(form);
+    delete state.personaTestChats[7];
+    const current = send(form);
+    requests[0].resolve({ content: "Old" });
+    requests[1].reject(new Error());
+    await Promise.all([old, failed]);
+    expect(toast).not.toHaveBeenCalled();
+    expect(state.personaTestChats[7].busy).toBe(true);
+    requests[2].resolve({ content: "Current" });
+    await current;
+    expect(state.personaTestChats[7].messages.map((entry) => entry.content)).toEqual(["Hello", "Current"]);
+    expect(state.personaTestChats[7].busy).toBe(false);
+  });
+
   it("does not label the test chat with the server primary model", async () => {
     const source = await dashboardFunction("renderPersonaTestChat");
     const render = runInNewContext(`(${source})`, {
       state: {
         personaTestChats: {},
-        personaTestChatBusy: false,
         overview: { guild: { isDirectMessage: false }, modelSummary: { text: { name: "server-primary" } } },
       },
       ui: (key: string) => (key === "persona_test_open" ? "Chat with {name}" : key),
