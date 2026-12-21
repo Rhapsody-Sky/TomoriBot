@@ -244,6 +244,7 @@ export interface ToolAssemblyState {
   activePersonaVoiceId?: string | null;
   activePersonaVoiceSourcePriority?: "design" | "clone";
   llm: ToolAvailabilityLlmState;
+  vision_llm?: Pick<LlmRow, "sees_images">;
   diffusion_model_id?: number | null;
   nai_diffusion_model_id?: number | null;
   video_model_id?: number | null;

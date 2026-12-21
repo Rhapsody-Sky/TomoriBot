@@ -1,8 +1,7 @@
 import type { TomoriState } from "@/types/db/schema";
 import type { ContextPart, MediaDescriptor, StructuredContextItem } from "@/types/misc/context";
-import { getOpenRouterCapabilities, isOpenRouterCapabilityCacheReady } from "@/utils/cache/openrouterCapabilityCache";
 import { log } from "@/utils/misc/logger";
-import { providerUsesApiFamily } from "@/utils/provider/providerInfoRegistry";
+import { resolveEffectiveMediaCapabilities } from "@/utils/provider/mediaCapabilities";
 import { createToolPromptMacroResolverForState } from "@/utils/tools/toolPromptMacros";
 
 interface MediaCapabilities {
@@ -21,7 +20,7 @@ export async function resolveMediaForModel(
   deliberateToolAllowedNames?: readonly string[],
 ): Promise<StructuredContextItem[]> {
   const toolPromptMacroResolver = createToolPromptMacroResolverForState(tomoriState, deliberateToolAllowedNames);
-  const capabilities = resolveEffectiveMediaCapabilities(tomoriState);
+  const capabilities = resolveEffectiveMediaCapabilities(tomoriState.llm.llm_provider, tomoriState.llm);
   const hasVisionTool = !!tomoriState.vision_llm && !capabilities.seesImages;
   const motionIndices = new Map<string, number>();
   const resolvedItems: StructuredContextItem[] = [];
@@ -91,7 +90,7 @@ async function resolveItemMedia(params: {
   const systemParts: ContextPart[] = [];
   const outsideWindow = params.descriptors.filter((descriptor) => !descriptor.withinWindow);
   const usesViewer = (descriptor: MediaDescriptor) =>
-    params.capabilities.seesImages &&
+    (params.capabilities.seesImages || params.hasVisionTool) &&
     (descriptor.kind === "image"
       ? isGifDescriptor(descriptor)
       : !descriptor.isYouTubeLink && !params.capabilities.seesVideos);
@@ -108,7 +107,7 @@ async function resolveItemMedia(params: {
 
   const remainingDescriptors: MediaDescriptor[] = [];
   for (const descriptor of params.descriptors) {
-    if (!usesViewer(descriptor)) {
+    if (!usesViewer(descriptor) || (!viewer && !params.capabilities.seesImages)) {
       remainingDescriptors.push(descriptor);
       continue;
     }
@@ -186,32 +185,6 @@ function resolveOutsideWindowNotice(
   return {
     type: "text",
     text: `[System: This message (${buildMediaIdLabel(descriptors)}) contained ${description}, but it is outside the current media context window and cannot be viewed by the current model. The media ID can still be used with tools that accept media references.]`,
-  };
-}
-
-function resolveEffectiveMediaCapabilities(tomoriState: TomoriState): MediaCapabilities {
-  const baseCapabilities = {
-    seesImages: tomoriState.llm.sees_images,
-    seesVideos:
-      tomoriState.llm.sees_videos && !providerUsesApiFamily(tomoriState.llm.llm_provider, "openai-compatible"),
-  };
-
-  if (
-    tomoriState.llm.llm_provider !== "openrouter" ||
-    tomoriState.llm.llm_codename === "other-model" ||
-    !isOpenRouterCapabilityCacheReady()
-  ) {
-    return baseCapabilities;
-  }
-
-  const apiCapabilities = getOpenRouterCapabilities(tomoriState.llm.llm_codename);
-  if (!apiCapabilities) {
-    return baseCapabilities;
-  }
-
-  return {
-    seesImages: apiCapabilities.seesImages,
-    seesVideos: apiCapabilities.seesVideos,
   };
 }
 

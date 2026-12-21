@@ -48,6 +48,7 @@ function buildToolAssemblyState(context: ToolContext): ToolStateForContext {
     activePersonaVoiceSourcePriority: context.tomoriState.voice_source_priority,
     speechToolState: context.streamContext?.speechToolState ?? { userId: context.internalUserId },
 
+    vision_llm: context.tomoriState.vision_llm,
     diffusion_model_id: config.diffusion_model_id,
     nai_diffusion_model_id: config.nai_diffusion_model_id,
     video_model_id: config.video_model_id,

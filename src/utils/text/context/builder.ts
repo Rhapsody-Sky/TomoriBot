@@ -38,6 +38,7 @@ export async function buildContext(params: BuildContextParams): Promise<BuildCon
                   server_id: tomoriStateForPreset.server_id.toString(),
                   activePersonaHasElevenlabsVoice: false,
                   llm: tomoriStateForPreset.llm,
+                  vision_llm: tomoriStateForPreset.vision_llm,
                   diffusion_model_id: tomoriStateForPreset.config.diffusion_model_id,
                   nai_diffusion_model_id: tomoriStateForPreset.config.nai_diffusion_model_id,
                   video_model_id: tomoriStateForPreset.config.video_model_id,

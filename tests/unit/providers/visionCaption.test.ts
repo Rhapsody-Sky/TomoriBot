@@ -56,7 +56,7 @@ describe("vision chat-completions transport coverage", () => {
       "synthetic-key",
       "vision-model",
       "https://openrouter.ai/api/v1/chat/completions",
-      image,
+      [image],
       "Describe this image",
       AbortSignal.timeout(5_000),
     );
@@ -64,7 +64,7 @@ describe("vision chat-completions transport coverage", () => {
       "synthetic-key",
       "vision-model",
       "https://api.deepseek.com/chat/completions",
-      image,
+      [image],
       "Describe this image",
       AbortSignal.timeout(5_000),
     );
@@ -73,7 +73,7 @@ describe("vision chat-completions transport coverage", () => {
       "synthetic-key",
       "vision-model",
       "https://openrouter.ai/api/v1/chat/completions",
-      image,
+      [image],
       "Describe this image",
       AbortSignal.timeout(5_000),
     );
@@ -85,6 +85,23 @@ describe("vision chat-completions transport coverage", () => {
     expect(headers[1].has("X-OpenRouter-Title")).toBe(false);
     expect(headers[2].has("HTTP-Referer")).toBe(false);
     expect(headers[2].has("X-OpenRouter-Title")).toBe(false);
+  });
+
+  test("sends a motion sequence as one ordered multimodal request", async () => {
+    const images = ["AQ==", "Ag=="].map((data) => ({ data, mimeType: "image/jpeg" }));
+    await callOpenAiCompatibleVision(
+      "synthetic-key",
+      "vision-model",
+      "https://openrouter.ai/api/v1/chat/completions",
+      images,
+      "Describe the sequence",
+      AbortSignal.timeout(5_000),
+    );
+    expect(requests).toHaveLength(1);
+    const messages = JSON.parse(String(requests[0].body)).messages;
+    expect(messages[0].content.slice(1)).toEqual(
+      images.map(({ data }) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${data}` } })),
+    );
   });
 
   test("resolves a dedicated endpoint for every OpenAI-compatible provider", () => {

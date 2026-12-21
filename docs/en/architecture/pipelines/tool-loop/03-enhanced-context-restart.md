@@ -48,6 +48,9 @@ Mutations depend on the restart type suffix:
   - `disableYouTubeProcessing = true`
   - `disableProfilePictureProcessing = true`
   - `disableMotionViewer = true`
+
+  A motion restart carries either the sampled images or the vision model's text description.
+  Both paths use the same restart flag.
   Tool availability and execution checks consume these flags to refuse repeated enrichment in the
   current turn. A new turn initializes fresh flags.
 

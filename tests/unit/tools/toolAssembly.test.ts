@@ -379,17 +379,21 @@ describe("tool schema assembly", () => {
   });
 });
 
-it("requires both image support and Motion Viewer permission", () => {
+it("offers Motion Viewer only with permission and an image-capable chat or vision model", () => {
   const state = createAssemblyState();
   const viewer = new MotionViewerTool();
-  for (const [vision, enabled, expected] of [
-    [true, true, true],
-    [true, false, false],
-    [false, true, false],
-  ]) {
+  for (const [direct, vision, enabled, expected] of [
+    [true, undefined, true, true],
+    [true, true, false, false],
+    [false, true, true, true],
+    [false, true, false, false],
+    [false, false, true, false],
+    [false, undefined, true, false],
+  ] as const) {
     const tools = getAvailableToolsForContext([viewer], "google", {
       ...state,
-      llm: { ...state.llm, sees_images: vision },
+      llm: { ...state.llm, sees_images: direct },
+      vision_llm: vision === undefined ? undefined : { sees_images: vision },
       config: { ...state.config, motion_viewer_enabled: enabled },
     });
     expect(tools.includes(viewer)).toBe(expected);

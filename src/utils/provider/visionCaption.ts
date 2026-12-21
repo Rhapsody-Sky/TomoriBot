@@ -116,10 +116,10 @@ export function resolveVisionApiModelName(
 
 // Callers enforcing their own deadline must pass timeoutMs rather than only abortSignal, since fallback
 // VISION_CAPTION_TIMEOUT_MS can silently win.
-export async function analyzeImageWithVisionModel(input: {
+export async function analyzeImagesWithVisionModel(input: {
   serverId: number;
   locale?: string;
-  image: VisionImage;
+  images: VisionImage[];
   prompt: string;
   // Cached vision row is only a fast-path hint, because a resolved credential for a different model reloads the
   // matching row instead.
@@ -159,7 +159,7 @@ export async function analyzeImageWithVisionModel(input: {
 
   try {
     const text = await withProviderUsageContext(creds.usageContext, async () =>
-      dispatchVisionRequest(provider, creds.provider, creds.apiKey, model, input.image, input.prompt, signal, creds),
+      dispatchVisionRequest(provider, creds.provider, creds.apiKey, model, input.images, input.prompt, signal, creds),
     );
     if (!text.trim()) {
       return { ok: false, provider, model, failure: { reason: "empty_response" } };
@@ -221,17 +221,17 @@ async function dispatchVisionRequest(
   rawProvider: string,
   apiKey: string,
   model: string,
-  image: VisionImage,
+  images: VisionImage[],
   prompt: string,
   signal: AbortSignal,
   creds: Awaited<ReturnType<typeof resolveCapabilityCredentials>>,
 ): Promise<string> {
   if (GOOGLE_SDK_PROVIDERS.has(provider)) {
-    return await callGoogleSdkVision(provider, apiKey, model, image, prompt, signal);
+    return await callGoogleSdkVision(provider, apiKey, model, images, prompt, signal);
   }
 
   if (provider === "anthropic") {
-    return await callAnthropicVision(apiKey, model, image, prompt, signal);
+    return await callAnthropicVision(apiKey, model, images, prompt, signal);
   }
 
   // Pass rawProvider (custom:<id>) rather than canonical custom so resolveChatCompletionsUrl keeps the connection ID.
@@ -244,7 +244,7 @@ async function dispatchVisionRequest(
     apiKey,
     model,
     endpointUrl,
-    image,
+    images,
     prompt,
     signal,
     createProviderUsageRecorder(creds.usageContext, model),
@@ -270,13 +270,13 @@ async function callGoogleSdkVision(
   provider: string,
   apiKey: string,
   model: string,
-  image: VisionImage,
+  images: VisionImage[],
   prompt: string,
   signal: AbortSignal,
 ): Promise<string> {
   const client = buildGoogleClient(provider, apiKey);
 
-  const parts: Part[] = [{ text: prompt }, { inlineData: { data: image.data, mimeType: image.mimeType } }];
+  const parts: Part[] = [{ text: prompt }, ...images.map(({ data, mimeType }) => ({ inlineData: { data, mimeType } }))];
 
   const result = await client.models.generateContent({
     model,
@@ -306,7 +306,7 @@ function buildGoogleClient(provider: string, apiKey: string): GoogleGenAI {
 async function callAnthropicVision(
   apiKey: string,
   model: string,
-  image: VisionImage,
+  images: VisionImage[],
   prompt: string,
   signal: AbortSignal,
 ): Promise<string> {
@@ -324,7 +324,10 @@ async function callAnthropicVision(
         {
           role: "user",
           content: [
-            { type: "image", source: { type: "base64", media_type: image.mimeType, data: image.data } },
+            ...images.map(({ data, mimeType }) => ({
+              type: "image",
+              source: { type: "base64", media_type: mimeType, data },
+            })),
             { type: "text", text: prompt },
           ],
         },
@@ -354,7 +357,7 @@ export async function callOpenAiCompatibleVision(
   apiKey: string,
   model: string,
   endpointUrl: string,
-  image: VisionImage,
+  images: VisionImage[],
   prompt: string,
   signal: AbortSignal,
   onUsage?: (usage: TokenUsage) => void,
@@ -375,7 +378,10 @@ export async function callOpenAiCompatibleVision(
             role: "user",
             content: [
               { type: "text", text: prompt },
-              { type: "image_url", image_url: { url: `data:${image.mimeType};base64,${image.data}` } },
+              ...images.map(({ data, mimeType }) => ({
+                type: "image_url",
+                image_url: { url: `data:${mimeType};base64,${data}` },
+              })),
             ],
           },
         ],

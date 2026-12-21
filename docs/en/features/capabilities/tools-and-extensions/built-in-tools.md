@@ -28,7 +28,7 @@ whether the active model supports tool calling, which usually names the setting 
 | Read document | `{document_tool}` | - | Extract text from a PDF or any UTF-8 text file: source code (`.py`/`.ts`/`.rs`/…), `.json`, `.yaml`, `.md`, `.txt`, and any non-binary attachment. |
 | Reveal message metadata | `{message_metadata_tool}` | - | Annotate recent turns with handles and timestamps for precise targeting. |
 | Process YouTube video | `{youtube_tool}` | model with video support | Analyze a specific YouTube link on demand. |
-| Motion Viewer | `{motion_viewer_tool}` | `motion_viewer_enabled` + model with image support | Inspect an animated GIF or sample a video attachment as timestamped images. |
+| Motion Viewer | `{motion_viewer_tool}` | `motion_viewer_enabled` + image support in the chat model or a separate vision model | Inspect an animated GIF or sample a video attachment as timestamped images. |
 | Analyze image | `{image_analysis_tool}` | configured `vision_llm` | Delegate image understanding to a separate vision model. |
 | Generate image / anime image | `{image_generation_tool}` / `{anime_image_generation_tool}` | `imagegen_enabled` + capable provider | Generate or edit images (see [Media Generation](/features/capabilities/media-generation/image-generation/)). |
 | Danbooru tag lookup | `{tag_search_tool}` | `danbooru_enabled` | Turn character names, nicknames, and tag guesses into exact Danbooru tags (see [Danbooru Tag Lookup](/features/capabilities/tools-and-extensions/danbooru/)). |
@@ -40,9 +40,13 @@ whether the active model supports tool calling, which usually names the setting 
 <!-- anchor: motion-viewer -->
 
 Attach a GIF or video and ask Tomori about the movement. Models with native video support keep their
-usual video input. For an image-capable model, Motion Viewer can sample the video and send contact
-sheets in chronological order. Each tile has a timestamp. The sheets contain pictures only, so they
-cannot tell Tomori what someone said. A brief action between two samples can be missed.
+usual video input. Otherwise, Motion Viewer samples the video into contact sheets. Each tile has a
+timestamp. The samples omit audio and can miss brief actions between frames.
+
+If your chat model accepts images, it receives the samples directly. For a text-only model, choose
+a vision model under `/config` > `Models` > `Switch Models`. Tomori sends the samples and timestamps in one
+request to that model and gives the chat model its description. This extra request can incur a charge
+from your vision provider. Without either image input or a vision model, Motion Viewer is unavailable.
 
 With `Manage Server`, open `Server settings` > `Tools & media` > `Motion Viewer` in the dashboard,
 or open `/config` > `Plugins` > `Motion Viewer` in Discord. Both edit the same server settings.

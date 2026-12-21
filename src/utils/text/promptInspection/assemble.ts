@@ -312,6 +312,7 @@ async function fetchProviderTools(
       sees_youtube: activeLlm.sees_youtube,
       supports_structoutput: activeLlm.supports_structoutput,
     },
+    vision_llm: persona.vision_llm,
     diffusion_model_id: persona.config.diffusion_model_id,
     nai_diffusion_model_id: persona.config.nai_diffusion_model_id,
     video_model_id: persona.config.video_model_id,

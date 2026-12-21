@@ -389,6 +389,7 @@ export function createToolPromptMacroResolverForState(
             server_id: tomoriState.server_id.toString(),
             activePersonaHasElevenlabsVoice: false,
             llm: tomoriState.llm,
+            vision_llm: tomoriState.vision_llm,
             diffusion_model_id: tomoriState.config.diffusion_model_id,
             nai_diffusion_model_id: tomoriState.config.nai_diffusion_model_id,
             video_model_id: tomoriState.config.video_model_id,

@@ -1,8 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { ToolRegistry } from "@/tools/toolRegistry";
+import { getAvailableToolsForContext } from "@/tools/availability";
 import type { Tool, ToolContext } from "@/types/tool/interfaces";
 import { MotionViewerTool } from "@/tools/functionCalls/motionViewerTool";
 import * as decoder from "@/utils/media/motionViewer";
+import * as vision from "@/utils/provider/visionCaption";
 import { takeEnhancedContextItem } from "@/utils/chat/pendingEnhancedContext";
 import { MessageIdMap } from "@/utils/text/messageIdMap";
 import { createGuildTextChannel } from "../../helpers/discordChannels";
@@ -375,7 +377,7 @@ describe("resolveMediaForModel", () => {
       { mimeType: "image/jpeg", data, label: "0:00.000" },
     ]);
     try {
-      const state = makeState({ seesImages: true });
+      const state = makeState({ seesImages: true, hasVisionTool: true });
       const messageIdMap = new MessageIdMap();
       const originalId = "222222222222222222";
       const mediaId = messageIdMap.register(originalId, "media");
@@ -419,6 +421,67 @@ describe("resolveMediaForModel", () => {
       expect(item?.parts.at(-1)).toMatchObject({ type: "image", uri: `data:image/jpeg;base64,${data}` });
       expect(JSON.stringify(result.data)).not.toContain(data);
     } finally {
+      processing.mockRestore();
+      available.mockRestore();
+    }
+  });
+
+  test("a text-only turn sends the ordered samples to vision once and restarts with text only", async () => {
+    const viewer = new MotionViewerTool();
+    const available = spyOn(ToolRegistry, "getAvailableToolsWithMCP").mockImplementation(async (provider, state) => {
+      const builtInTools = getAvailableToolsForContext([viewer], provider, state);
+      return { builtInTools, mcpFunctionNames: [], totalCount: builtInTools.length };
+    });
+    const samples = ["0:00.000", "0:01.000"].map((label, index) => ({
+      mimeType: "image/jpeg" as const,
+      label,
+      data: Buffer.from([255, 216, 255, index]).toString("base64"),
+    }));
+    const processing = spyOn(decoder, "processMotionMedia").mockResolvedValue(samples);
+    const caption = spyOn(vision, "analyzeImagesWithVisionModel").mockResolvedValue({
+      ok: true,
+      text: "A door opens.",
+    });
+    try {
+      const state = makeState({ hasVisionTool: true });
+      const [disabled] = await resolveMediaForModel([videoItem()], state, []);
+      expect(disabled.motionAttachments).toBeUndefined();
+      const contextItems = await resolveMediaForModel([videoItem()], state);
+      expect(contextItems[0].motionAttachments?.[0]).toMatchObject({ mediaId: "media_2", index: 1 });
+      const context: ToolContext = {
+        channel: createGuildTextChannel("1"),
+        client: {} as ToolContext["client"],
+        locale: "de",
+        provider: "openrouter",
+        tomoriState: state,
+        internalUserId: 7,
+        contextItems,
+        suppressProgressNotices: true,
+      };
+      const result = await viewer.execute({ media_id: "media_2" }, context);
+      expect(caption).toHaveBeenCalledTimes(1);
+      const [input] = caption.mock.calls[0];
+      expect(input).toMatchObject({
+        serverId: state.server_id,
+        userId: 7,
+        cachedVisionLlm: state.vision_llm,
+        images: samples,
+      });
+      expect(Array.from(input.prompt.matchAll(/\d+:\d+\.\d+/g), (match) => match[0])).toEqual(
+        samples.map((sample) => sample.label),
+      );
+      expect(result.data).toMatchObject({ type: "context_restart_with_motion" });
+      const item = takeEnhancedContextItem((result.data as { pending_context_key: string }).pending_context_key);
+      expect(item?.parts).toEqual([{ type: "text", text: expect.stringContaining("A door opens.") }]);
+      for (const sample of samples) expect(JSON.stringify({ result, item })).not.toContain(sample.data);
+
+      caption.mockResolvedValueOnce({ ok: false, failure: { reason: "request_failed", detail: "private detail" } });
+      const failed = await viewer.execute({ media_id: "media_2" }, context);
+      expect(failed.success).toBe(false);
+      expect(failed.data).toBeUndefined();
+      expect(JSON.stringify(failed)).not.toContain("private detail");
+    } finally {
+      caption.mockRestore();
       processing.mockRestore();
       available.mockRestore();
     }
