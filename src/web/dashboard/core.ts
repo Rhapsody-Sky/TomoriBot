@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { type HumanizerSettings, pickHumanizerSettings } from "@/constants/humanizer";
 import { replaceStoredCharReference } from "@/utils/storage/charRefOperations";
 import { loadCharRefAsBase64 } from "@/utils/storage/charrefStorage";
@@ -286,7 +287,7 @@ export class TomoriDashboardCore {
       throw new DashboardServiceError(
         "drafting_unavailable",
         404,
-        localizer("en-US", "general.dashboard.interface_drafting_load_failed"),
+        localizer(dashboardLocale(), "general.dashboard.interface_drafting_load_failed"),
       );
     }
     return state;
@@ -294,7 +295,7 @@ export class TomoriDashboardCore {
 
   async loadDraftingSelections(snapshot: DashboardGuildSnapshot) {
     const state = this.requireDraftingState(snapshot);
-    const view = await loadResponseDraftingView(state, "en-US");
+    const view = await loadResponseDraftingView(state, dashboardLocale());
     const scope = { kind: "server" as const, ownerId: state.server_id, state };
     const reviewerId = state.config.response_reviewer_llm_id ?? null;
     const reviewers = view.reviewers.map(({ provider, models }) => ({
@@ -535,7 +536,7 @@ export class TomoriDashboardCore {
       throw new DashboardServiceError(
         "provider_active",
         409,
-        "Select a different text provider before removing this connection.",
+        localizer(dashboardLocale(), "general.dashboard.message_select_a_different_text_provider_before_removing"),
       );
     }
     const removed = result.status === "success";
@@ -809,7 +810,7 @@ export class TomoriDashboardCore {
     for (const kind of Object.keys(options) as DashboardServerModelKind[]) {
       const capability = kind === "imageNai" ? "nai-image" : kind;
       for (const provider of await loadConfigModelProviders(snapshot.serverId, capability)) {
-        for (const model of await loadConfigModelChoices(snapshot.serverId, capability, provider, "en-US")) {
+        for (const model of await loadConfigModelChoices(snapshot.serverId, capability, provider, dashboardLocale())) {
           if (options[kind].some((entry) => entry.id === model.id)) continue;
           options[kind].push({ id: model.id, provider, label: `${getProviderDisplayName(provider)} / ${model.name}` });
         }

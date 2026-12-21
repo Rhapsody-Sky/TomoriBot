@@ -10,7 +10,7 @@ TomoriBot is a Discord AI chatbot built with TypeScript + Bun, with:
 - Direct LLM providers including Anthropic and Google, plus OpenRouter, NovelAI, and custom endpoints
 - Persistent memory and caching
 - Multi-persona behavior and webhook-based persona identity
-- Localization (`en-US`, `ja`, `pt-BR`, `es-419`, `zh-TW`, `zh-CN`, `vi`). Requests for `es-ES` use `es-419`
+- Localization (`en-US`, `de`, `ja`, `pt-BR`, `es-419`, `zh-TW`, `zh-CN`, `vi`). Requests for `es-ES` use `es-419`
 - Tool calling (built-in, REST, MCP)
 - Optional local servers and self-hosting (KoboldCPP, TTS servers, etc.)
 

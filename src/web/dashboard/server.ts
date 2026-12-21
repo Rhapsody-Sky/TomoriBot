@@ -1,3 +1,4 @@
+import { dashboardLocale, dashboardLanguage } from "./locale";
 import {
   ChannelType,
   DiscordAPIError,
@@ -120,7 +121,7 @@ function escapeHtml(value: string): string {
 }
 
 function renderDashboardError(title: string, detail = ""): string {
-  const back = localizer("en-US", "general.dashboard.site_back");
+  const back = localizer(dashboardLocale(), "general.dashboard.site_back");
   return renderDashboardHtml(`<main class="app-main" data-dashboard-entry="failed">
     <div class="stack" data-entry-layout>
       <section class="banner compact" aria-labelledby="entry-title">
@@ -140,8 +141,8 @@ function renderDashboardError(title: string, detail = ""): string {
 
 function renderOAuthError(key: "unconfigured" | "invalid_state" | "failed"): string {
   return renderDashboardError(
-    localizer("en-US", "general.dashboard.site_oauth_title"),
-    localizer("en-US", `general.dashboard.site_oauth_${key}`),
+    localizer(dashboardLocale(), "general.dashboard.site_oauth_title"),
+    localizer(dashboardLocale(), `general.dashboard.site_oauth_${key}`),
   );
 }
 
@@ -238,7 +239,11 @@ function lorebookError(context: Context, error: unknown) {
   const failure =
     error instanceof DashboardServiceError
       ? error
-      : new DashboardServiceError("lorebook_failed", 500, "Lorebook operation failed.");
+      : new DashboardServiceError(
+          "lorebook_failed",
+          500,
+          localizer(dashboardLocale(), "general.dashboard.message_lorebook_operation_failed"),
+        );
   const key =
     failure.code === "lorebook_too_large"
       ? "general.dashboard.lorebook_error_too_large"
@@ -257,7 +262,7 @@ function lorebookError(context: Context, error: unknown) {
                   : failure.status === 422
                     ? "general.dashboard.lorebook_error_invalid"
                     : "general.dashboard.lorebook_error_failed";
-  return jsonError(context, new DashboardServiceError(failure.code, failure.status, localizer("en-US", key)));
+  return jsonError(context, new DashboardServiceError(failure.code, failure.status, localizer(dashboardLocale(), key)));
 }
 
 function parsePositiveInt(value: string | undefined): number | null {
@@ -281,24 +286,24 @@ function parseNonNegativeInt(value: string | undefined): number | null {
 function serializeProfile(actor: DashboardActor) {
   return {
     copy: {
-      serverFallback: localizer("en-US", "general.dashboard.server_fallback"),
-      serverFallbackHint: localizer("en-US", "general.dashboard.server_fallback_hint"),
-      nudgeOptOut: localizer("en-US", "general.dashboard.nudge_opt_out"),
-      nudgeOptOutHint: localizer("en-US", "general.dashboard.nudge_opt_out_hint"),
-      gender: localizer("en-US", "commands.personal.config.modal_gender_label"),
-      genderHint: localizer("en-US", "commands.personal.config.modal_gender_description"),
-      pronouns: localizer("en-US", "commands.personal.config.modal_pronouns_label"),
-      pronounsHint: localizer("en-US", "commands.personal.config.modal_pronouns_description"),
-      prefix: localizer("en-US", "commands.personal.config.modal_prefix_label"),
-      prefixHint: localizer("en-US", "commands.personal.config.modal_prefix_description"),
-      suffix: localizer("en-US", "commands.personal.config.modal_suffix_label"),
-      suffixHint: localizer("en-US", "commands.personal.config.modal_suffix_description"),
-      addressingStyle: localizer("en-US", "commands.personal.config.modal_style_label"),
-      addressingStyleHint: localizer("en-US", "commands.personal.config.modal_style_description"),
-      styleDefault: localizer("en-US", "general.dashboard.style_default"),
-      styleMasculine: localizer("en-US", "commands.personal.config.style_masculine"),
-      styleFeminine: localizer("en-US", "commands.personal.config.style_feminine"),
-      styleNeutral: localizer("en-US", "commands.personal.config.style_neutral"),
+      serverFallback: localizer(dashboardLocale(), "general.dashboard.server_fallback"),
+      serverFallbackHint: localizer(dashboardLocale(), "general.dashboard.server_fallback_hint"),
+      nudgeOptOut: localizer(dashboardLocale(), "general.dashboard.nudge_opt_out"),
+      nudgeOptOutHint: localizer(dashboardLocale(), "general.dashboard.nudge_opt_out_hint"),
+      gender: localizer(dashboardLocale(), "commands.personal.config.modal_gender_label"),
+      genderHint: localizer(dashboardLocale(), "commands.personal.config.modal_gender_description"),
+      pronouns: localizer(dashboardLocale(), "commands.personal.config.modal_pronouns_label"),
+      pronounsHint: localizer(dashboardLocale(), "commands.personal.config.modal_pronouns_description"),
+      prefix: localizer(dashboardLocale(), "commands.personal.config.modal_prefix_label"),
+      prefixHint: localizer(dashboardLocale(), "commands.personal.config.modal_prefix_description"),
+      suffix: localizer(dashboardLocale(), "commands.personal.config.modal_suffix_label"),
+      suffixHint: localizer(dashboardLocale(), "commands.personal.config.modal_suffix_description"),
+      addressingStyle: localizer(dashboardLocale(), "commands.personal.config.modal_style_label"),
+      addressingStyleHint: localizer(dashboardLocale(), "commands.personal.config.modal_style_description"),
+      styleDefault: localizer(dashboardLocale(), "general.dashboard.style_default"),
+      styleMasculine: localizer(dashboardLocale(), "commands.personal.config.style_masculine"),
+      styleFeminine: localizer(dashboardLocale(), "commands.personal.config.style_feminine"),
+      styleNeutral: localizer(dashboardLocale(), "commands.personal.config.style_neutral"),
     },
     limits: {
       nickname: USER_NICKNAME_MAX_LENGTH,
@@ -374,10 +379,25 @@ async function requireActor(
   config: ReturnType<typeof getDashboardRuntimeConfig>,
 ): Promise<{ session: DashboardSession; actor: DashboardActor } | Response> {
   const session = getSession(context, config, sessionStore);
-  if (!session) return jsonError(context, new DashboardServiceError("auth_required", 401, "Sign in required."));
+  if (!session)
+    return jsonError(
+      context,
+      new DashboardServiceError(
+        "auth_required",
+        401,
+        localizer(dashboardLocale(), "general.dashboard.message_sign_in_required"),
+      ),
+    );
   const user = await core.ensureUser(session.user.id, displayName(session.user));
   if (!user?.user_id) {
-    return jsonError(context, new DashboardServiceError("user_registration_failed", 500, "User setup failed."));
+    return jsonError(
+      context,
+      new DashboardServiceError(
+        "user_registration_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_user_setup_failed"),
+      ),
+    );
   }
   return {
     session,
@@ -406,7 +426,14 @@ async function requireGuildContext(
 
   const guildId = context.req.param("guildId");
   if (!guildId) {
-    return jsonError(context, new DashboardServiceError("guild_required", 422, "A server is required."));
+    return jsonError(
+      context,
+      new DashboardServiceError(
+        "guild_required",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_a_server_is_required"),
+      ),
+    );
   }
   const access = await assertGuildAccess(actorResult.session, client, guildId, core, requireManage);
   if (!access) {
@@ -415,7 +442,9 @@ async function requireGuildContext(
       new DashboardServiceError(
         requireManage ? "admin_required" : "guild_forbidden",
         403,
-        requireManage ? "Manage Server permission is required." : "This server is not available.",
+        requireManage
+          ? localizer(dashboardLocale(), "general.dashboard.interface_settings_manage_required")
+          : localizer(dashboardLocale(), "general.dashboard.server_memory_server_unavailable"),
       ),
     );
   }
@@ -427,7 +456,7 @@ async function requireGuildContext(
       {
         error: {
           code: "server_not_setup",
-          message: localizer("en-US", "general.dashboard.interface_entry_setup_required"),
+          message: localizer(dashboardLocale(), "general.dashboard.interface_entry_setup_required"),
           setupUrl: access.guild.canManage ? `${DASHBOARD_SETUP_PATH}?${setupQuery(target)}` : undefined,
         },
       },
@@ -446,7 +475,14 @@ async function requireGuildContext(
 function requireMutationCsrf(context: Context, session: DashboardSession): Response | null {
   return requireCsrf(context, session)
     ? null
-    : jsonError(context, new DashboardServiceError("csrf_failed", 403, "Security token expired. Refresh the page."));
+    : jsonError(
+        context,
+        new DashboardServiceError(
+          "csrf_failed",
+          403,
+          localizer(dashboardLocale(), "general.dashboard.message_security_token_expired_refresh_the_page"),
+        ),
+      );
 }
 
 export function createDashboardApp(client: Client) {
@@ -475,7 +511,7 @@ export function createDashboardApp(client: Client) {
         new DashboardServiceError(
           "spotlight_guild_unavailable",
           403,
-          localizer("en-US", "general.dashboard.spotlight_guild_unavailable"),
+          localizer(dashboardLocale(), "general.dashboard.spotlight_guild_unavailable"),
         ),
       );
     return guild && member ? { ...result, guild, member } : unavailable();
@@ -499,7 +535,7 @@ export function createDashboardApp(client: Client) {
         new DashboardServiceError(
           "moderation_admin_required",
           403,
-          localizer("en-US", "general.dashboard.moderation_admin_required"),
+          localizer(dashboardLocale(), "general.dashboard.moderation_admin_required"),
         ),
       );
     }
@@ -519,7 +555,7 @@ export function createDashboardApp(client: Client) {
         permission === PermissionFlagsBits.Administrator
           ? "persona_replace_admin_required"
           : "persona_manager_required";
-      throw new DashboardServiceError(code, 403, localizer("en-US", `general.dashboard.${code}`));
+      throw new DashboardServiceError(code, 403, localizer(dashboardLocale(), `general.dashboard.${code}`));
     }
     return result;
   };
@@ -536,7 +572,7 @@ export function createDashboardApp(client: Client) {
       throw new DashboardServiceError(
         "admin_required",
         403,
-        localizer("en-US", "general.dashboard.behavior_admin_required"),
+        localizer(dashboardLocale(), "general.dashboard.behavior_admin_required"),
       );
     const channels = channelBound
       ? serializeChannels(
@@ -557,7 +593,7 @@ export function createDashboardApp(client: Client) {
       throw new DashboardServiceError(
         "guild_forbidden",
         403,
-        localizer("en-US", "general.dashboard.server_memory_server_unavailable"),
+        localizer(dashboardLocale(), "general.dashboard.server_memory_server_unavailable"),
       );
     const allowed = new Set(
       context.req.method === "DELETE" ? [] : await core.loadAllowedChannelIds(result.snapshot.serverId),
@@ -577,6 +613,7 @@ export function createDashboardApp(client: Client) {
     };
   };
 
+  app.use("*", dashboardLanguage);
   app.use("*", async (context, next) => {
     await next();
     context.header("X-Content-Type-Options", "nosniff");
@@ -654,14 +691,14 @@ export function createDashboardApp(client: Client) {
       const params = new URLSearchParams({ setup: query });
       return context.html(
         renderDashboardSetupNotice(
-          "en-US",
+          dashboardLocale(),
           target,
-          localizer("en-US", "general.dashboard.setup_sign_in"),
+          localizer(dashboardLocale(), "general.dashboard.setup_sign_in"),
           `${BASE_PATH}/login?${params}`,
         ),
       );
     }
-    const locale = resolveSupportedLocale(session.user.locale ?? "en-US");
+    const locale = dashboardLocale();
     try {
       const setup = await requireSetupContext(context, session, target, locale);
       if (initialSetup(target)) {
@@ -669,11 +706,7 @@ export function createDashboardApp(client: Client) {
         if (health === "already-setup") return context.redirect(setupDestination(target, setup.workspaceKey, true));
         if (health === "broken")
           return context.html(
-            renderDashboardSetupNotice(
-              setup.locale,
-              target,
-              localizer(setup.locale, "general.dashboard.setup_unavailable"),
-            ),
+            renderDashboardSetupNotice(locale, target, localizer(locale, "general.dashboard.setup_unavailable")),
             409,
           );
       }
@@ -682,7 +715,7 @@ export function createDashboardApp(client: Client) {
         return context.redirect(`${DASHBOARD_SETUP_PATH}?${setupQuery(firstSetup)}`);
       }
       const options = await loadDashboardSetupOptions(setup);
-      return context.html(renderDashboardSetup(setup.locale, target, options, session.csrfToken, query));
+      return context.html(renderDashboardSetup(locale, target, options, session.csrfToken, query));
     } catch (error) {
       if (!(error instanceof DashboardServiceError)) log.error("Dashboard setup could not be opened", error);
       const message =
@@ -701,10 +734,18 @@ export function createDashboardApp(client: Client) {
     const session = getSession(context, config, sessions);
     const target = parseSetupTarget(new URL(context.req.url).searchParams);
     if (!target) return context.notFound();
-    if (!session) return jsonError(context, new DashboardServiceError("auth_required", 401, "Sign in required."));
+    if (!session)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "auth_required",
+          401,
+          localizer(dashboardLocale(), "general.dashboard.message_sign_in_required"),
+        ),
+      );
     const csrfError = requireMutationCsrf(context, session);
     if (csrfError) return csrfError;
-    const locale = resolveSupportedLocale(session.user.locale ?? "en-US");
+    const locale = dashboardLocale();
     try {
       const setup = await requireSetupContext(context, session, target, locale);
       const redirect = await finishDashboardSetup(setup, core, await context.req.json().catch(() => null));
@@ -901,7 +942,15 @@ export function createDashboardApp(client: Client) {
 
   app.get(`${BASE_PATH}/api/session`, async (context) => {
     const session = getSession(context, config, sessions);
-    if (!session) return jsonError(context, new DashboardServiceError("auth_required", 401, "Sign in required."));
+    if (!session)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "auth_required",
+          401,
+          localizer(dashboardLocale(), "general.dashboard.message_sign_in_required"),
+        ),
+      );
     try {
       const guilds = await getSharedGuilds(session, client, core);
       return context.json({
@@ -917,7 +966,14 @@ export function createDashboardApp(client: Client) {
       });
     } catch (error) {
       await log.error("Dashboard failed to load shared guilds", error);
-      return jsonError(context, new DashboardServiceError("discord_unavailable", 502, "Discord is unavailable."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "discord_unavailable",
+          502,
+          localizer(dashboardLocale(), "general.dashboard.message_discord_is_unavailable"),
+        ),
+      );
     }
   });
 
@@ -977,7 +1033,7 @@ export function createDashboardApp(client: Client) {
               result.snapshot.rawPersonas.map((persona) => [persona.persona_id, persona.naming_config]),
             ),
             styles: ["neutral", ...addressingStyleSchema.options.filter((style) => style !== "neutral")].map(
-              (value) => ({ value, label: localizer("en-US", `commands.config.panel.style_${value}`) }),
+              (value) => ({ value, label: localizer(dashboardLocale(), `commands.config.panel.style_${value}`) }),
             ),
             maxLength: PERSONA_NAMING_VALUE_MAX_LENGTH,
           }
@@ -986,22 +1042,22 @@ export function createDashboardApp(client: Client) {
         values: await core.loadPersonaNaming(result.actor.user.user_id, result.snapshot),
         maxLength: PERSONA_NAMING_VALUE_MAX_LENGTH,
         copy: {
-          tab: localizer("en-US", "general.dashboard.naming_tab"),
-          title: localizer("en-US", "general.dashboard.naming_title"),
-          description: localizer("en-US", "general.dashboard.naming_description"),
-          nickname: localizer("en-US", "general.dashboard.naming_nickname"),
-          prefix: localizer("en-US", "general.dashboard.naming_prefix"),
-          suffix: localizer("en-US", "general.dashboard.naming_suffix"),
-          inherit: localizer("en-US", "general.dashboard.naming_inherit"),
-          custom: localizer("en-US", "general.dashboard.naming_custom"),
-          none: localizer("en-US", "general.dashboard.naming_none"),
-          hint: localizer("en-US", "general.dashboard.naming_hint"),
-          value: localizer("en-US", "general.dashboard.naming_value"),
-          save: localizer("en-US", "general.dashboard.save"),
-          reset: localizer("en-US", "general.dashboard.reset_defaults"),
-          saved: localizer("en-US", "general.dashboard.naming_saved"),
-          resetTitle: localizer("en-US", "general.dashboard.naming_reset"),
-          resetDetail: localizer("en-US", "general.dashboard.naming_reset_detail"),
+          tab: localizer(dashboardLocale(), "general.dashboard.naming_tab"),
+          title: localizer(dashboardLocale(), "general.dashboard.naming_title"),
+          description: localizer(dashboardLocale(), "general.dashboard.naming_description"),
+          nickname: localizer(dashboardLocale(), "general.dashboard.naming_nickname"),
+          prefix: localizer(dashboardLocale(), "general.dashboard.naming_prefix"),
+          suffix: localizer(dashboardLocale(), "general.dashboard.naming_suffix"),
+          inherit: localizer(dashboardLocale(), "general.dashboard.naming_inherit"),
+          custom: localizer(dashboardLocale(), "general.dashboard.naming_custom"),
+          none: localizer(dashboardLocale(), "general.dashboard.naming_none"),
+          hint: localizer(dashboardLocale(), "general.dashboard.naming_hint"),
+          value: localizer(dashboardLocale(), "general.dashboard.naming_value"),
+          save: localizer(dashboardLocale(), "general.dashboard.save"),
+          reset: localizer(dashboardLocale(), "general.dashboard.reset_defaults"),
+          saved: localizer(dashboardLocale(), "general.dashboard.naming_saved"),
+          resetTitle: localizer(dashboardLocale(), "general.dashboard.naming_reset"),
+          resetDetail: localizer(dashboardLocale(), "general.dashboard.naming_reset_detail"),
         },
       },
       channels,
@@ -1034,18 +1090,18 @@ export function createDashboardApp(client: Client) {
             stmCategories: {
               values: await core.loadStmCategories(result.snapshot.serverId),
               copy: {
-                title: localizer("en-US", "general.dashboard.stm_categories_title"),
-                description: localizer("en-US", "general.dashboard.stm_categories_description"),
-                label: localizer("en-US", "general.dashboard.stm_category_label"),
-                categoryDescription: localizer("en-US", "general.dashboard.stm_category_description"),
-                hint: localizer("en-US", "general.dashboard.stm_categories_hint"),
-                warning: localizer("en-US", "general.dashboard.stm_categories_warning"),
-                confirm: localizer("en-US", "general.dashboard.stm_categories_confirm"),
-                save: localizer("en-US", "general.dashboard.save"),
-                reset: localizer("en-US", "general.dashboard.reset_defaults"),
-                saved: localizer("en-US", "general.dashboard.stm_categories_saved"),
-                resetTitle: localizer("en-US", "general.dashboard.stm_categories_reset"),
-                resetDetail: localizer("en-US", "general.dashboard.stm_categories_reset_detail"),
+                title: localizer(dashboardLocale(), "general.dashboard.stm_categories_title"),
+                description: localizer(dashboardLocale(), "general.dashboard.stm_categories_description"),
+                label: localizer(dashboardLocale(), "general.dashboard.stm_category_label"),
+                categoryDescription: localizer(dashboardLocale(), "general.dashboard.stm_category_description"),
+                hint: localizer(dashboardLocale(), "general.dashboard.stm_categories_hint"),
+                warning: localizer(dashboardLocale(), "general.dashboard.stm_categories_warning"),
+                confirm: localizer(dashboardLocale(), "general.dashboard.stm_categories_confirm"),
+                save: localizer(dashboardLocale(), "general.dashboard.save"),
+                reset: localizer(dashboardLocale(), "general.dashboard.reset_defaults"),
+                saved: localizer(dashboardLocale(), "general.dashboard.stm_categories_saved"),
+                resetTitle: localizer(dashboardLocale(), "general.dashboard.stm_categories_reset"),
+                resetDetail: localizer(dashboardLocale(), "general.dashboard.stm_categories_reset_detail"),
               },
             },
             values: serializeSettingsValues({
@@ -1064,7 +1120,11 @@ export function createDashboardApp(client: Client) {
     if (!DASHBOARD_STATS_TIMEFRAMES.has(requested as DashboardStatsTimeframe)) {
       return jsonError(
         context,
-        new DashboardServiceError("invalid_timeframe", 422, "Choose a valid statistics timeframe."),
+        new DashboardServiceError(
+          "invalid_timeframe",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_choose_a_valid_statistics_timeframe"),
+        ),
       );
     }
     let range: { from: string; through: string } | undefined;
@@ -1079,7 +1139,11 @@ export function createDashboardApp(client: Client) {
       if (!validDay(from) || !validDay(through) || from > through || through > new Date().toISOString().slice(0, 10)) {
         return jsonError(
           context,
-          new DashboardServiceError("invalid_stats_range", 400, "Choose a valid statistics range."),
+          new DashboardServiceError(
+            "invalid_stats_range",
+            400,
+            localizer(dashboardLocale(), "general.dashboard.message_choose_a_valid_statistics_range"),
+          ),
         );
       }
       range = { from, through };
@@ -1090,7 +1154,10 @@ export function createDashboardApp(client: Client) {
       });
     } catch (error) {
       await log.error("Dashboard failed to load server statistics", error);
-      return jsonError(context, "Server statistics could not be loaded.");
+      return jsonError(
+        context,
+        localizer(dashboardLocale(), "general.dashboard.message_server_statistics_could_not_be_loaded"),
+      );
     }
   });
 
@@ -1137,7 +1204,7 @@ export function createDashboardApp(client: Client) {
             throw new DashboardServiceError(
               "invalid_reference",
               422,
-              localizer("en-US", "general.dashboard.interface_character_reference_invalid"),
+              localizer(dashboardLocale(), "general.dashboard.interface_character_reference_invalid"),
             );
           }
           buffer = await convertToPNG(Buffer.from(await file.arrayBuffer()));
@@ -1152,7 +1219,7 @@ export function createDashboardApp(client: Client) {
           context,
           error instanceof DashboardServiceError
             ? error
-            : localizer("en-US", "general.dashboard.interface_character_reference_failed"),
+            : localizer(dashboardLocale(), "general.dashboard.interface_character_reference_failed"),
         );
       }
     },
@@ -1168,7 +1235,12 @@ export function createDashboardApp(client: Client) {
       const updated = await settings.updateProfile(result.actor.user.user_id, result.actor.discordId, body);
       return context.json({ profile: serializeProfile({ ...result.actor, user: updated }) });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Profile update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_profile_update_failed"),
+      );
     }
   });
 
@@ -1237,7 +1309,7 @@ export function createDashboardApp(client: Client) {
       throw new DashboardServiceError(
         "moderation_invalid",
         422,
-        localizer("en-US", "general.dashboard.moderation_invalid"),
+        localizer(dashboardLocale(), "general.dashboard.moderation_invalid"),
       );
     }
     const exact = /^\d{17,20}$/.test(query);
@@ -1275,12 +1347,24 @@ export function createDashboardApp(client: Client) {
     if (result instanceof Response) return result;
     const lineageId = parseLineageId(context.req.query("lineageId"));
     if (lineageId === null) {
-      return jsonError(context, new DashboardServiceError("invalid_lineage", 422, "Invalid memory scope."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_lineage",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_memory_scope"),
+        ),
+      );
     }
     try {
       return context.json(await memories.listPersonal(result.actor, result.snapshot, lineageId));
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Personal memories failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_personal_memories_failed"),
+      );
     }
   });
 
@@ -1291,7 +1375,12 @@ export function createDashboardApp(client: Client) {
       const input = memories.parseMutation(await context.req.json().catch(() => null));
       return context.json({ memory: await memories.addPersonal(result.actor, result.snapshot, input) }, 201);
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Personal memory save failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_personal_memory_save_failed"),
+      );
     }
   });
 
@@ -1299,12 +1388,25 @@ export function createDashboardApp(client: Client) {
     const result = await requireGuildContext(context, client, core, sessions, config);
     if (result instanceof Response) return result;
     const memoryId = parsePositiveInt(context.req.param("memoryId"));
-    if (!memoryId) return jsonError(context, new DashboardServiceError("invalid_memory_id", 422, "Invalid memory."));
+    if (!memoryId)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_memory_id",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_memory"),
+        ),
+      );
     try {
       const input = memories.parseMutation(await context.req.json().catch(() => null));
       return context.json({ memory: await memories.updatePersonal(result.actor, result.snapshot, memoryId, input) });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Personal memory update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_personal_memory_update_failed"),
+      );
     }
   });
 
@@ -1314,13 +1416,25 @@ export function createDashboardApp(client: Client) {
     const memoryId = parsePositiveInt(context.req.param("memoryId"));
     const lineageId = parseLineageId(context.req.query("lineageId"));
     if (!memoryId || lineageId === null) {
-      return jsonError(context, new DashboardServiceError("invalid_memory_id", 422, "Invalid memory."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_memory_id",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_memory"),
+        ),
+      );
     }
     try {
       await memories.removePersonal(result.actor, result.snapshot, memoryId, lineageId);
       return context.json({ deleted: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Personal memory delete failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_personal_memory_delete_failed"),
+      );
     }
   });
 
@@ -1329,7 +1443,14 @@ export function createDashboardApp(client: Client) {
     if (result instanceof Response) return result;
     const lineageId = parseLineageId(context.req.query("lineageId"));
     if (lineageId === null) {
-      return jsonError(context, new DashboardServiceError("invalid_lineage", 422, "Invalid memory scope."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_lineage",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_memory_scope"),
+        ),
+      );
     }
     try {
       return context.json({
@@ -1337,7 +1458,12 @@ export function createDashboardApp(client: Client) {
         channels: result.channels,
       });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Server memories failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_server_memories_failed"),
+      );
     }
   });
 
@@ -1351,7 +1477,12 @@ export function createDashboardApp(client: Client) {
         201,
       );
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Server memory save failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_server_memory_save_failed"),
+      );
     }
   });
 
@@ -1359,14 +1490,27 @@ export function createDashboardApp(client: Client) {
     const result = await requireServerMemoryContext(context);
     if (result instanceof Response) return result;
     const memoryId = parsePositiveInt(context.req.param("memoryId"));
-    if (!memoryId) return jsonError(context, new DashboardServiceError("invalid_memory_id", 422, "Invalid memory."));
+    if (!memoryId)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_memory_id",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_memory"),
+        ),
+      );
     try {
       const input = memories.parseMutation(await context.req.json().catch(() => null), "server");
       return context.json({
         memory: await memories.updateServer(result.actor, result.snapshot, memoryId, input, result.selectableChannels),
       });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Server memory update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_server_memory_update_failed"),
+      );
     }
   });
 
@@ -1376,13 +1520,25 @@ export function createDashboardApp(client: Client) {
     const memoryId = parsePositiveInt(context.req.param("memoryId"));
     const lineageId = parseLineageId(context.req.query("lineageId"));
     if (!memoryId || lineageId === null) {
-      return jsonError(context, new DashboardServiceError("invalid_memory_id", 422, "Invalid memory."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_memory_id",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_memory"),
+        ),
+      );
     }
     try {
       await memories.removeServer(result.actor, result.snapshot, memoryId, lineageId);
       return context.json({ deleted: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Server memory delete failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_server_memory_delete_failed"),
+      );
     }
   });
 
@@ -1392,7 +1548,14 @@ export function createDashboardApp(client: Client) {
     const lineageId = parseLineageId(context.req.query("lineageId"));
     const kind = context.req.query("kind") === "server" ? "server" : "personal";
     if (lineageId === null) {
-      return jsonError(context, new DashboardServiceError("invalid_lineage", 422, "Invalid memory scope."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_lineage",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_memory_scope"),
+        ),
+      );
     }
     if (kind === "server") {
       return jsonError(
@@ -1400,7 +1563,7 @@ export function createDashboardApp(client: Client) {
         new DashboardServiceError(
           "server_memory_transfer_unavailable",
           409,
-          "Server memory transfer is unavailable in the dashboard. Use Discord instead.",
+          localizer(dashboardLocale(), "general.dashboard.message_server_memory_transfer_is_unavailable_in_the"),
         ),
       );
     }
@@ -1415,7 +1578,12 @@ export function createDashboardApp(client: Client) {
         memories: payload.memories.map((memory) => ({ content: memory.content, tags: memory.tags })),
       });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Memory export failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_memory_export_failed"),
+      );
     }
   });
 
@@ -1424,7 +1592,14 @@ export function createDashboardApp(client: Client) {
     if (result instanceof Response) return result;
     const parsed = memoryImportSchema.safeParse(await context.req.json().catch(() => null));
     if (!parsed.success) {
-      return jsonError(context, new DashboardServiceError("invalid_import", 422, "Invalid memory import file."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_import",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_memory_import_file"),
+        ),
+      );
     }
     try {
       if (parsed.data.kind === "personal") {
@@ -1437,14 +1612,19 @@ export function createDashboardApp(client: Client) {
       if (!(error instanceof DashboardServiceError)) {
         await log.error("Dashboard memory import authorization failed", error, undefined, { persist: false });
       }
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Memory import failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_memory_import_failed"),
+      );
     }
     return jsonError(
       context,
       new DashboardServiceError(
         "server_memory_transfer_unavailable",
         409,
-        "Server memory transfer is unavailable in the dashboard. Use Discord instead.",
+        localizer(dashboardLocale(), "general.dashboard.message_server_memory_transfer_is_unavailable_in_the"),
       ),
     );
   });
@@ -1455,7 +1635,14 @@ export function createDashboardApp(client: Client) {
     bodyLimit({
       maxSize: 2 * 1024 * 1024,
       onError: (context) =>
-        lorebookError(context, new DashboardServiceError("lorebook_too_large", 413, "Lorebook import is too large.")),
+        lorebookError(
+          context,
+          new DashboardServiceError(
+            "lorebook_too_large",
+            413,
+            localizer(dashboardLocale(), "general.dashboard.message_lorebook_import_is_too_large"),
+          ),
+        ),
     }),
   );
 
@@ -1465,7 +1652,14 @@ export function createDashboardApp(client: Client) {
     const raw = context.req.query("lineageId");
     const book = context.req.query("bookId");
     if (!raw || !/^\d+$/.test(raw) || (book !== undefined && !/^[1-9]\d*$/.test(book)))
-      return lorebookError(context, new DashboardServiceError("invalid_lorebook", 422, "Invalid lorebook scope."));
+      return lorebookError(
+        context,
+        new DashboardServiceError(
+          "invalid_lorebook",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_lorebook_scope"),
+        ),
+      );
     try {
       return context.json(
         await lorebooks.list(result.snapshot, Number(raw), book === undefined ? undefined : Number(book)),
@@ -1483,7 +1677,14 @@ export function createDashboardApp(client: Client) {
     const raw = context.req.query("lineageId");
     const book = context.req.query("bookId");
     if (!raw || !/^\d+$/.test(raw) || (book !== undefined && !/^[1-9]\d*$/.test(book)))
-      return lorebookError(context, new DashboardServiceError("invalid_lorebook", 422, "Invalid lorebook scope."));
+      return lorebookError(
+        context,
+        new DashboardServiceError(
+          "invalid_lorebook",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_lorebook_scope"),
+        ),
+      );
     try {
       return context.json(
         await lorebooks.export(result.snapshot, Number(raw), book === undefined ? undefined : Number(book)),
@@ -1517,7 +1718,14 @@ export function createDashboardApp(client: Client) {
       const rawBook = context.req.param("bookId");
       const rawEntry = context.req.param("entryId");
       if ((rawBook && !/^[1-9]\d*$/.test(rawBook)) || (rawEntry && !/^[1-9]\d*$/.test(rawEntry)))
-        return lorebookError(context, new DashboardServiceError("invalid_lorebook", 422, "Invalid lorebook request."));
+        return lorebookError(
+          context,
+          new DashboardServiceError(
+            "invalid_lorebook",
+            422,
+            localizer(dashboardLocale(), "general.dashboard.message_invalid_lorebook_request"),
+          ),
+        );
       const allowed = new Set(client.guilds.cache.get(result.guild.id)?.channels.cache.keys() ?? []);
       try {
         if (path.endsWith("/import") && method === "POST")
@@ -1615,7 +1823,11 @@ export function createDashboardApp(client: Client) {
     if (ids.length > 500 || ids.some((id) => !available.has(id)))
       return jsonError(
         context,
-        new DashboardServiceError("invalid_channel_settings", 422, "Invalid channel settings."),
+        new DashboardServiceError(
+          "invalid_channel_settings",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_channel_settings"),
+        ),
       );
     try {
       return context.json({
@@ -1624,7 +1836,10 @@ export function createDashboardApp(client: Client) {
       });
     } catch (error) {
       await log.error("Dashboard channel settings load failed", error, undefined, { persist: false });
-      return jsonError(context, "Channel settings could not be loaded.");
+      return jsonError(
+        context,
+        localizer(dashboardLocale(), "general.dashboard.message_channel_settings_could_not_be_loaded"),
+      );
     }
   });
 
@@ -1641,7 +1856,9 @@ export function createDashboardApp(client: Client) {
         await log.error("Dashboard channel settings save failed", error, undefined, { persist: false });
       return jsonError(
         context,
-        error instanceof DashboardServiceError ? error : "Channel settings could not be saved.",
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_channel_settings_could_not_be_saved"),
       );
     }
   });
@@ -1652,7 +1869,12 @@ export function createDashboardApp(client: Client) {
     try {
       return context.json(await providers.loadPersonalWorkspace(result.actor, result.snapshot));
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Personal providers failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_personal_providers_failed"),
+      );
     }
   });
 
@@ -1662,7 +1884,12 @@ export function createDashboardApp(client: Client) {
     try {
       return context.json(await providers.loadServerWorkspace(result.snapshot));
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Server providers failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_server_providers_failed"),
+      );
     }
   });
 
@@ -1671,7 +1898,11 @@ export function createDashboardApp(client: Client) {
     if (scope !== "personal" && scope !== "server") {
       return jsonError(
         context,
-        new DashboardServiceError("provider_scope_not_found", 404, "Provider scope not found."),
+        new DashboardServiceError(
+          "provider_scope_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_provider_scope_not_found"),
+        ),
       );
     }
     const result = await requireProviderConnectionContext(context, scope);
@@ -1680,7 +1911,12 @@ export function createDashboardApp(client: Client) {
       await providers.saveCredential(scope, result.actor, result.snapshot, await context.req.json().catch(() => null));
       return context.json({ saved: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Provider save failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_provider_save_failed"),
+      );
     }
   });
 
@@ -1691,7 +1927,12 @@ export function createDashboardApp(client: Client) {
       await providers.setServerParameters(result.snapshot, await context.req.json().catch(() => null));
       return context.json({ saved: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Server parameters update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_server_parameters_update_failed"),
+      );
     }
   });
 
@@ -1702,7 +1943,12 @@ export function createDashboardApp(client: Client) {
       await providers.setPersonalParameters(result.actor, await context.req.json().catch(() => null));
       return context.json({ saved: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Personal parameters update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_personal_parameters_update_failed"),
+      );
     }
   });
 
@@ -1713,7 +1959,12 @@ export function createDashboardApp(client: Client) {
       await providers.setPersonalModel(result.actor, await context.req.json().catch(() => null));
       return context.json({ saved: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Personal model update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_personal_model_update_failed"),
+      );
     }
   });
 
@@ -1722,13 +1973,25 @@ export function createDashboardApp(client: Client) {
     if (result instanceof Response) return result;
     const provider = context.req.param("provider");
     if (!provider) {
-      return jsonError(context, new DashboardServiceError("provider_not_found", 404, "Provider not found."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "provider_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_provider_not_found"),
+        ),
+      );
     }
     try {
       await providers.setPersonalCapability(result.actor, provider, await context.req.json().catch(() => null));
       return context.json({ saved: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Provider update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_provider_update_failed"),
+      );
     }
   });
 
@@ -1737,13 +2000,25 @@ export function createDashboardApp(client: Client) {
     if (result instanceof Response) return result;
     const provider = context.req.param("provider");
     if (!provider) {
-      return jsonError(context, new DashboardServiceError("provider_not_found", 404, "Provider not found."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "provider_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_provider_not_found"),
+        ),
+      );
     }
     try {
       await providers.removePersonalProvider(result.actor, provider);
       return context.json({ deleted: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Provider delete failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_provider_delete_failed"),
+      );
     }
   });
 
@@ -1788,7 +2063,7 @@ export function createDashboardApp(client: Client) {
         throw new DashboardServiceError(
           "endpoint_edit_not_found",
           404,
-          localizer("en-US", "general.dashboard.endpoint_edit_not_found"),
+          localizer(dashboardLocale(), "general.dashboard.endpoint_edit_not_found"),
         );
       context.header("Cache-Control", "no-store");
       return context.json(
@@ -1820,7 +2095,7 @@ export function createDashboardApp(client: Client) {
         throw new DashboardServiceError(
           "endpoint_edit_not_found",
           404,
-          localizer("en-US", "general.dashboard.endpoint_edit_not_found"),
+          localizer(dashboardLocale(), "general.dashboard.endpoint_edit_not_found"),
         );
       context.header("Cache-Control", "no-store");
       if (context.req.method === "GET")
@@ -1855,7 +2130,7 @@ export function createDashboardApp(client: Client) {
         throw new DashboardServiceError(
           "endpoint_model_not_found",
           404,
-          localizer("en-US", "general.dashboard.endpoint_model_not_found"),
+          localizer(dashboardLocale(), "general.dashboard.endpoint_model_not_found"),
         );
       context.header("Cache-Control", "no-store");
       return context.json(
@@ -1878,7 +2153,11 @@ export function createDashboardApp(client: Client) {
     if (scope !== "personal" && scope !== "server") {
       return jsonError(
         context,
-        new DashboardServiceError("provider_scope_not_found", 404, "Provider scope not found."),
+        new DashboardServiceError(
+          "provider_scope_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_provider_scope_not_found"),
+        ),
       );
     }
     const result = await requireGuildContext(context, client, core, sessions, config, scope === "server");
@@ -1892,7 +2171,12 @@ export function createDashboardApp(client: Client) {
       );
       return context.json({ endpoint }, 201);
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Endpoint save failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_endpoint_save_failed"),
+      );
     }
   });
 
@@ -1901,20 +2185,36 @@ export function createDashboardApp(client: Client) {
     if (scope !== "personal" && scope !== "server") {
       return jsonError(
         context,
-        new DashboardServiceError("provider_scope_not_found", 404, "Provider scope not found."),
+        new DashboardServiceError(
+          "provider_scope_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_provider_scope_not_found"),
+        ),
       );
     }
     const result = await requireGuildContext(context, client, core, sessions, config, scope === "server");
     if (result instanceof Response) return result;
     const endpointId = parsePositiveInt(context.req.param("endpointId"));
     if (!endpointId) {
-      return jsonError(context, new DashboardServiceError("invalid_endpoint", 422, "Invalid endpoint."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_endpoint",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_endpoint"),
+        ),
+      );
     }
     try {
       await providers.removeEndpoint(scope, result.actor, result.snapshot, endpointId);
       return context.json({ deleted: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Endpoint delete failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_endpoint_delete_failed"),
+      );
     }
   });
 
@@ -1923,7 +2223,11 @@ export function createDashboardApp(client: Client) {
     if (scope !== "personal" && scope !== "server") {
       return jsonError(
         context,
-        new DashboardServiceError("provider_scope_not_found", 404, "Provider scope not found."),
+        new DashboardServiceError(
+          "provider_scope_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_provider_scope_not_found"),
+        ),
       );
     }
     const result = await requireGuildContext(context, client, core, sessions, config, scope === "server");
@@ -1938,7 +2242,12 @@ export function createDashboardApp(client: Client) {
         ),
       );
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "OpenRouter registration failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_openrouter_registration_failed"),
+      );
     }
   });
 
@@ -1947,7 +2256,11 @@ export function createDashboardApp(client: Client) {
     if (scope !== "personal" && scope !== "server") {
       return jsonError(
         context,
-        new DashboardServiceError("provider_scope_not_found", 404, "Provider scope not found."),
+        new DashboardServiceError(
+          "provider_scope_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_provider_scope_not_found"),
+        ),
       );
     }
     const result = await requireGuildContext(context, client, core, sessions, config, scope === "server");
@@ -1961,7 +2274,12 @@ export function createDashboardApp(client: Client) {
       );
       return context.json({ deleted: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "OpenRouter removal failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_openrouter_removal_failed"),
+      );
     }
   });
 
@@ -1972,7 +2290,12 @@ export function createDashboardApp(client: Client) {
       const refs = await providers.setFallbacks(result.snapshot, await context.req.json().catch(() => null));
       return context.json({ refs });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Fallback update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_fallback_update_failed"),
+      );
     }
   });
 
@@ -1983,7 +2306,12 @@ export function createDashboardApp(client: Client) {
       const refs = await providers.setPersonalFallbacks(result.actor, await context.req.json().catch(() => null));
       return context.json({ refs });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Fallback update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_fallback_update_failed"),
+      );
     }
   });
 
@@ -2016,7 +2344,12 @@ export function createDashboardApp(client: Client) {
       const models = await providers.setServerModels(result.snapshot, await context.req.json().catch(() => null));
       return context.json({ models });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Server model update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_server_model_update_failed"),
+      );
     }
   });
 
@@ -2033,7 +2366,9 @@ export function createDashboardApp(client: Client) {
       if (!(error instanceof DashboardServiceError)) log.error("Dashboard STM category update failed", error);
       return jsonError(
         context,
-        error instanceof DashboardServiceError ? error : localizer("en-US", "general.dashboard.stm_categories_failed"),
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.stm_categories_failed"),
       );
     }
   });
@@ -2054,7 +2389,9 @@ export function createDashboardApp(client: Client) {
       if (!(error instanceof DashboardServiceError)) log.error("Dashboard persona naming update failed", error);
       return jsonError(
         context,
-        error instanceof DashboardServiceError ? error : localizer("en-US", "general.dashboard.naming_failed"),
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.naming_failed"),
       );
     }
   });
@@ -2067,7 +2404,7 @@ export function createDashboardApp(client: Client) {
       throw new DashboardServiceError(
         "persona_not_found",
         404,
-        localizer("en-US", "general.dashboard.naming_persona_missing"),
+        localizer(dashboardLocale(), "general.dashboard.naming_persona_missing"),
       );
     const values = await personas.updateNamingHabits(
       result.snapshot,
@@ -2086,7 +2423,7 @@ export function createDashboardApp(client: Client) {
       throw new DashboardServiceError(
         "persona_not_found",
         404,
-        localizer("en-US", "general.dashboard.naming_persona_missing"),
+        localizer(dashboardLocale(), "general.dashboard.naming_persona_missing"),
       );
     context.header("Cache-Control", "no-store");
     return { snapshot: result.snapshot, personaId };
@@ -2100,7 +2437,7 @@ export function createDashboardApp(client: Client) {
       throw new DashboardServiceError(
         "persona_export_invalid_format",
         422,
-        localizer("en-US", "general.dashboard.persona_export_invalid_format"),
+        localizer(dashboardLocale(), "general.dashboard.persona_export_invalid_format"),
       );
     }
     const file = await personas.exportCard(result.snapshot, result.personaId, format);
@@ -2131,7 +2468,7 @@ export function createDashboardApp(client: Client) {
         throw new DashboardServiceError(
           "persona_reference_invalid",
           422,
-          localizer("en-US", "general.dashboard.persona_reference_invalid"),
+          localizer(dashboardLocale(), "general.dashboard.persona_reference_invalid"),
         );
       return context.json(await personas.updateCharacterReference(result.snapshot, result.personaId, file));
     },
@@ -2185,7 +2522,7 @@ export function createDashboardApp(client: Client) {
       throw new DashboardServiceError(
         "persona_not_found",
         404,
-        localizer("en-US", "general.dashboard.naming_persona_missing"),
+        localizer(dashboardLocale(), "general.dashboard.naming_persona_missing"),
       );
     context.header("Cache-Control", "no-store");
     return context.json({ entries: await personas.listConditioning(result.snapshot, personaId) });
@@ -2199,14 +2536,14 @@ export function createDashboardApp(client: Client) {
       throw new DashboardServiceError(
         "persona_not_found",
         404,
-        localizer("en-US", "general.dashboard.naming_persona_missing"),
+        localizer(dashboardLocale(), "general.dashboard.naming_persona_missing"),
       );
     const id = context.req.param("id");
     if (!/^[A-Za-z0-9_-]{8}$/.test(id)) {
       throw new DashboardServiceError(
         "persona_conditioning_changed",
         409,
-        localizer("en-US", "general.dashboard.persona_conditioning_changed"),
+        localizer(dashboardLocale(), "general.dashboard.persona_conditioning_changed"),
       );
     }
     await personas.removeConditioning(result.snapshot, personaId, id);
@@ -2305,7 +2642,7 @@ export function createDashboardApp(client: Client) {
       throw new DashboardServiceError(
         "random_schedule_missing",
         404,
-        localizer("en-US", "general.dashboard.random_schedule_missing"),
+        localizer(dashboardLocale(), "general.dashboard.random_schedule_missing"),
       );
     const ids = new Set(result.channels.map(({ id }) => id));
     if (context.req.method === "DELETE") await removeRandomTrigger(result.snapshot, ids, triggerId);
@@ -2320,7 +2657,11 @@ export function createDashboardApp(client: Client) {
     if (!isSettingsSectionId(sectionId)) {
       return jsonError(
         context,
-        new DashboardServiceError("settings_section_not_found", 404, "Settings section not found."),
+        new DashboardServiceError(
+          "settings_section_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_settings_section_not_found"),
+        ),
       );
     }
     const cachedGuild = client.guilds.cache.get(result.guild.id);
@@ -2337,7 +2678,12 @@ export function createDashboardApp(client: Client) {
         values: serializeSettingsValues(updated as unknown as Record<string, unknown>)[sectionId],
       });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Settings update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_settings_update_failed"),
+      );
     }
   });
 
@@ -2345,7 +2691,15 @@ export function createDashboardApp(client: Client) {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
     const guild = client.guilds.cache.get(result.guild.id);
-    if (!guild) return jsonError(context, new DashboardServiceError("guild_unavailable", 503, "Server unavailable."));
+    if (!guild)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "guild_unavailable",
+          503,
+          localizer(dashboardLocale(), "general.dashboard.message_server_unavailable"),
+        ),
+      );
     try {
       const created = await personas.create(
         result.snapshot,
@@ -2361,7 +2715,12 @@ export function createDashboardApp(client: Client) {
         201,
       );
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Persona creation failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_persona_creation_failed"),
+      );
     }
   });
 
@@ -2406,7 +2765,12 @@ export function createDashboardApp(client: Client) {
       const result = await requirePersonaManager(context, false, PermissionFlagsBits.Administrator);
       if (result instanceof Response) return result;
       const personaId = parsePositiveInt(context.req.param("personaId"));
-      if (!personaId) throw new DashboardServiceError("invalid_persona", 422, "Invalid persona.");
+      if (!personaId)
+        throw new DashboardServiceError(
+          "invalid_persona",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_persona"),
+        );
       const { revision, ...selection } = await context.req.parseBody().catch(() => ({}) as Record<string, unknown>);
       const locale = result.actor.user.language_pref;
       context.header("Cache-Control", "private, no-store");
@@ -2449,12 +2813,27 @@ export function createDashboardApp(client: Client) {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
     const guild = client.guilds.cache.get(result.guild.id);
-    if (!guild) return jsonError(context, new DashboardServiceError("guild_unavailable", 503, "Server unavailable."));
+    if (!guild)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "guild_unavailable",
+          503,
+          localizer(dashboardLocale(), "general.dashboard.message_server_unavailable"),
+        ),
+      );
     try {
       const body = await context.req.parseBody();
       const file = body.file;
       if (!(file instanceof File)) {
-        return jsonError(context, new DashboardServiceError("persona_file_required", 422, "Choose a persona file."));
+        return jsonError(
+          context,
+          new DashboardServiceError(
+            "persona_file_required",
+            422,
+            localizer(dashboardLocale(), "general.dashboard.message_choose_a_persona_file"),
+          ),
+        );
       }
       const identityMode = body.identityMode === "preserve" ? "preserve" : "fork";
       const imported = await personas.import(result.snapshot, guild, result.actor.discordId, file, identityMode);
@@ -2466,7 +2845,12 @@ export function createDashboardApp(client: Client) {
         201,
       );
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Persona import failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_persona_import_failed"),
+      );
     }
   });
 
@@ -2487,7 +2871,11 @@ export function createDashboardApp(client: Client) {
     onError: (context) =>
       jsonError(
         context,
-        new DashboardServiceError("sprite_size", 413, localizer("en-US", "general.dashboard.sprite_errors.size")),
+        new DashboardServiceError(
+          "sprite_size",
+          413,
+          localizer(dashboardLocale(), "general.dashboard.sprite_errors.size"),
+        ),
       ),
   });
   app.use(`${spriteRoot}/*`, spriteBodyLimit);
@@ -2543,11 +2931,24 @@ export function createDashboardApp(client: Client) {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
     const personaId = parsePositiveInt(context.req.param("personaId"));
-    if (!personaId) return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
+    if (!personaId)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_persona",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_persona"),
+        ),
+      );
     try {
       return context.json(await providers.loadPersonaTextModel(result.snapshot, personaId));
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Persona model load failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_persona_model_load_failed"),
+      );
     }
   });
 
@@ -2555,12 +2956,25 @@ export function createDashboardApp(client: Client) {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
     const personaId = parsePositiveInt(context.req.param("personaId"));
-    if (!personaId) return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
+    if (!personaId)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_persona",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_persona"),
+        ),
+      );
     try {
       await providers.setPersonaTextModel(result.snapshot, personaId, await context.req.json().catch(() => null));
       return context.json({ saved: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Persona model update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_persona_model_update_failed"),
+      );
     }
   });
 
@@ -2568,13 +2982,26 @@ export function createDashboardApp(client: Client) {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
     const personaId = parsePositiveInt(context.req.param("personaId"));
-    if (!personaId) return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
+    if (!personaId)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_persona",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_persona"),
+        ),
+      );
     try {
       await personas.replaceAttributes(result.snapshot, personaId, await context.req.json().catch(() => null));
       const snapshot = await core.loadGuildSnapshot(result.guild.id);
       return context.json({ persona: snapshot?.personas.find((persona) => persona.personaId === personaId) ?? null });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Attribute update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_attribute_update_failed"),
+      );
     }
   });
 
@@ -2582,7 +3009,15 @@ export function createDashboardApp(client: Client) {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
     const personaId = parsePositiveInt(context.req.param("personaId"));
-    if (!personaId) return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
+    if (!personaId)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_persona",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_persona"),
+        ),
+      );
     try {
       await personas.addDialogue(result.snapshot, personaId, await context.req.json().catch(() => null));
       const snapshot = await core.loadGuildSnapshot(result.guild.id);
@@ -2591,7 +3026,12 @@ export function createDashboardApp(client: Client) {
         201,
       );
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Sample dialogue creation failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_sample_dialogue_creation_failed"),
+      );
     }
   });
 
@@ -2601,14 +3041,26 @@ export function createDashboardApp(client: Client) {
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const index = parseNonNegativeInt(context.req.param("index"));
     if (!personaId || index === null) {
-      return jsonError(context, new DashboardServiceError("invalid_dialogue", 422, "Invalid sample dialogue."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_dialogue",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_sample_dialogue"),
+        ),
+      );
     }
     try {
       await personas.updateDialogue(result.snapshot, personaId, index, await context.req.json().catch(() => null));
       const snapshot = await core.loadGuildSnapshot(result.guild.id);
       return context.json({ persona: snapshot?.personas.find((persona) => persona.personaId === personaId) ?? null });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Sample dialogue update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_sample_dialogue_update_failed"),
+      );
     }
   });
 
@@ -2618,13 +3070,25 @@ export function createDashboardApp(client: Client) {
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const index = parseNonNegativeInt(context.req.param("index"));
     if (!personaId || index === null) {
-      return jsonError(context, new DashboardServiceError("invalid_dialogue", 422, "Invalid sample dialogue."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_dialogue",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_sample_dialogue"),
+        ),
+      );
     }
     try {
       await personas.removeDialogue(result.snapshot, personaId, index);
       return context.json({ deleted: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Sample dialogue removal failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_sample_dialogue_removal_failed"),
+      );
     }
   });
 
@@ -2634,18 +3098,37 @@ export function createDashboardApp(client: Client) {
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const guild = client.guilds.cache.get(result.guild.id);
     if (!personaId || !guild) {
-      return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_persona",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_persona"),
+        ),
+      );
     }
     try {
       const body = await context.req.parseBody();
       const file = body.file;
       if (!(file instanceof File)) {
-        return jsonError(context, new DashboardServiceError("avatar_required", 422, "Choose an avatar image."));
+        return jsonError(
+          context,
+          new DashboardServiceError(
+            "avatar_required",
+            422,
+            localizer(dashboardLocale(), "general.dashboard.message_choose_an_avatar_image"),
+          ),
+        );
       }
       await personas.setAvatar(result.snapshot, guild, personaId, file);
       return context.json({ updated: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Avatar update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_avatar_update_failed"),
+      );
     }
   });
 
@@ -2655,13 +3138,25 @@ export function createDashboardApp(client: Client) {
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const guild = client.guilds.cache.get(result.guild.id);
     if (!personaId || !guild) {
-      return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_persona",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_persona"),
+        ),
+      );
     }
     try {
       await personas.removeAvatar(result.snapshot, guild, personaId);
       return context.json({ deleted: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Avatar removal failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_avatar_removal_failed"),
+      );
     }
   });
 
@@ -2669,12 +3164,25 @@ export function createDashboardApp(client: Client) {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
     const personaId = parsePositiveInt(context.req.param("personaId"));
-    if (!personaId) return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona."));
+    if (!personaId)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_persona",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_persona"),
+        ),
+      );
     try {
       await personas.remove(result.snapshot, personaId);
       return context.json({ deleted: true });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Persona removal failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_persona_removal_failed"),
+      );
     }
   });
 
@@ -2682,13 +3190,26 @@ export function createDashboardApp(client: Client) {
     const result = await requireGuildContext(context, client, core, sessions, config, true);
     if (result instanceof Response) return result;
     const guild = client.guilds.cache.get(result.guild.id);
-    if (!guild) return jsonError(context, new DashboardServiceError("guild_unavailable", 503, "Server unavailable."));
+    if (!guild)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "guild_unavailable",
+          503,
+          localizer(dashboardLocale(), "general.dashboard.message_server_unavailable"),
+        ),
+      );
     try {
       return context.json(
         await personaChat.reply(result.actor, result.snapshot, guild, await context.req.json().catch(() => null)),
       );
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Persona test chat failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_persona_test_chat_failed"),
+      );
     }
   });
 
@@ -2698,18 +3219,19 @@ export function createDashboardApp(client: Client) {
     const personaId = parsePositiveInt(context.req.param("personaId"));
     const parsedSection = personaSettingsSectionSchema.safeParse(context.req.param("section"));
     if (!personaId || !parsedSection.success) {
-      return jsonError(context, new DashboardServiceError("invalid_persona", 422, "Invalid persona update."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "invalid_persona",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_persona_update"),
+        ),
+      );
     }
     try {
       const body = await context.req.json().catch(() => null);
       const section = parsedSection.data;
-      const notice = await settings.updatePersona(
-        result.snapshot,
-        personaId,
-        section,
-        body,
-        result.actor.user.language_pref,
-      );
+      const notice = await settings.updatePersona(result.snapshot, personaId, section, body, dashboardLocale());
       const editedPersona = result.snapshot.personas.find((persona) => persona.personaId === personaId);
       if (
         section === "identity" &&
@@ -2725,7 +3247,10 @@ export function createDashboardApp(client: Client) {
           const botMember = guild?.members.me ?? (await guild?.members.fetchMe());
           await botMember?.setNickname(body.nickname.trim());
         } catch (error) {
-          log.warn("Dashboard persona rename saved, but the Discord server nickname could not be updated.", error);
+          log.warn(
+            localizer(dashboardLocale(), "general.dashboard.message_dashboard_persona_rename_saved_but_the_discord"),
+            error,
+          );
         }
       }
       const snapshot = await core.loadGuildSnapshot(result.guild.id);
@@ -2734,17 +3259,37 @@ export function createDashboardApp(client: Client) {
         notice,
       });
     } catch (error) {
-      return jsonError(context, error instanceof DashboardServiceError ? error : "Persona update failed.");
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(dashboardLocale(), "general.dashboard.message_persona_update_failed"),
+      );
     }
   });
 
   app.get(`${BASE_PATH}/api/guilds/:guildId/personas/:personaId/avatar`, async (context) => {
     const session = getSession(context, config, sessions);
-    if (!session) return jsonError(context, new DashboardServiceError("auth_required", 401, "Sign in required."));
+    if (!session)
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "auth_required",
+          401,
+          localizer(dashboardLocale(), "general.dashboard.message_sign_in_required"),
+        ),
+      );
     const guildId = context.req.param("guildId");
     if (!guildId) return context.notFound();
     if (!(await assertGuildAccess(session, client, guildId, core))) {
-      return jsonError(context, new DashboardServiceError("guild_forbidden", 403, "This server is not available."));
+      return jsonError(
+        context,
+        new DashboardServiceError(
+          "guild_forbidden",
+          403,
+          localizer(dashboardLocale(), "general.dashboard.server_memory_server_unavailable"),
+        ),
+      );
     }
     const personaId = parsePositiveInt(context.req.param("personaId"));
     if (!personaId) return context.notFound();
@@ -2784,7 +3329,7 @@ export function createDashboardApp(client: Client) {
   app.onError(async (error, context) => {
     if (error instanceof DashboardServiceError) return jsonError(context, error);
     await log.error("Unhandled dashboard request error", error);
-    return jsonError(context, "Dashboard request failed.");
+    return jsonError(context, localizer(dashboardLocale(), "general.dashboard.message_dashboard_request_failed"));
   });
 
   return { app, config };

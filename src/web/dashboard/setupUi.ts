@@ -154,8 +154,8 @@ export function renderDashboardSetup(
           <div class="stack" data-setup-custom hidden>
             <label class="field"><span class="field-label">${setupText("custom_endpoint_api_style_label")}</span>
               <select name="apiStyle">${choices([
-                { value: "openai-compatible", name: "OpenAI compatible" },
-                { value: "ollama-native", name: "Ollama native" },
+                { value: "openai-compatible", name: localizer(locale, "general.dashboard.message_openai_compatible") },
+                { value: "ollama-native", name: localizer(locale, "general.dashboard.message_ollama_native") },
               ])}</select>
             </label>
             <label class="field"><span class="field-label">${setupText("custom_endpoint_label_label")}</span>

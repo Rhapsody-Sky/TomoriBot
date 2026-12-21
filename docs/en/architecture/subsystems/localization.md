@@ -10,6 +10,7 @@ TomoriBot localizes user-facing text through modular category files in `src/loca
 The runtime discovers authored locale directories under `src/locales/`:
 
 - `en-US` (canonical default and fallback)
+- `de` (German)
 - `es-419` (Latin American Spanish, serving `es-ES` as an alias)
 - `ja` (Japanese)
 - `pt-BR` (Brazilian Portuguese)

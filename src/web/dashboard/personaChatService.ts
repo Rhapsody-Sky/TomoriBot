@@ -1,3 +1,5 @@
+import { localizer } from "@/utils/text/localizer";
+import { dashboardLocale } from "./locale";
 import type { BaseGuildTextChannel, Client, Guild, Message, MessageCreateOptions } from "discord.js";
 import { z } from "zod";
 import { humanizerSettingsFromDegree } from "@/constants/humanizer";
@@ -35,7 +37,7 @@ const testChatSchema = z
   })
   .strict()
   .refine((value) => value.messages.at(-1)?.role === "user", {
-    message: "The last test-chat message must come from the user.",
+    error: () => localizer(dashboardLocale(), "general.dashboard.message_the_last_test_chat_message_must_come"),
   });
 
 const activeChats = new Set<string>();
@@ -144,7 +146,11 @@ async function resolveApiKey(state: TomoriState, credentialSource: "personal" | 
     return decryptApiKey(state.config.api_key, state.config.key_version || 1);
   }
   if (!provider.getInfo().requiresApiKey) return "";
-  throw new DashboardServiceError("provider_key_missing", 422, "No usable text-provider credential is configured.");
+  throw new DashboardServiceError(
+    "provider_key_missing",
+    422,
+    localizer(dashboardLocale(), "general.dashboard.message_no_usable_text_provider_credential_is_configured"),
+  );
 }
 
 async function resolveTestChatModel(state: TomoriState, personalTextActive: boolean): Promise<TomoriState> {
@@ -153,7 +159,11 @@ async function resolveTestChatModel(state: TomoriState, personalTextActive: bool
   if (state.persona_llm.llm_provider.toLowerCase() === state.llm.llm_provider.toLowerCase()) return selected;
   const saved = await llmProviderRepo.loadSavedProviderConfig(state.server_id, state.persona_llm.llm_provider);
   if (!saved?.api_key)
-    throw new DashboardServiceError("provider_key_missing", 422, "No usable text-provider credential is configured.");
+    throw new DashboardServiceError(
+      "provider_key_missing",
+      422,
+      localizer(dashboardLocale(), "general.dashboard.message_no_usable_text_provider_credential_is_configured"),
+    );
   return withSavedProviderConfig(selected, saved);
 }
 
@@ -163,14 +173,29 @@ export class DashboardPersonaChatService {
   async reply(actor: DashboardActor, snapshot: DashboardGuildSnapshot, guild: Guild, value: unknown) {
     const parsed = testChatSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_test_chat", 422, parsed.error.issues[0]?.message || "Invalid chat.");
+      throw new DashboardServiceError(
+        "invalid_test_chat",
+        422,
+        parsed.error.issues[0]?.code === "custom"
+          ? parsed.error.issues[0].message
+          : localizer(dashboardLocale(), "general.dashboard.message_invalid_chat"),
+      );
     }
     const basePersona = snapshot.rawPersonas.find((persona) => persona.persona_id === parsed.data.personaId);
-    if (!basePersona) throw new DashboardServiceError("persona_not_found", 404, "Persona not found.");
+    if (!basePersona)
+      throw new DashboardServiceError(
+        "persona_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_persona_not_found"),
+      );
 
     const activeKey = `${snapshot.serverDiscordId}:${actor.discordId}`;
     if (activeChats.has(activeKey)) {
-      throw new DashboardServiceError("test_chat_busy", 409, "A test response is already being generated.");
+      throw new DashboardServiceError(
+        "test_chat_busy",
+        409,
+        localizer(dashboardLocale(), "general.dashboard.message_a_test_response_is_already_being_generated"),
+      );
     }
     activeChats.add(activeKey);
 
@@ -276,7 +301,9 @@ export class DashboardPersonaChatService {
         throw new DashboardServiceError(
           "test_chat_failed",
           result.status === "timeout" ? 504 : 502,
-          result.status === "timeout" ? "The test response timed out." : "The selected model could not answer.",
+          result.status === "timeout"
+            ? localizer(dashboardLocale(), "general.dashboard.message_the_test_response_timed_out")
+            : localizer(dashboardLocale(), "general.dashboard.message_the_selected_model_could_not_answer"),
         );
       }
       const segments = buildPresentation(result.pendingResponse?.presentation ?? [], snapshot);
@@ -288,7 +315,12 @@ export class DashboardPersonaChatService {
             )
             .join("\n")
         : result.pendingResponse?.text.trim() || result.accumulatedText?.trim() || chunks.join("\n").trim();
-      if (!content) throw new DashboardServiceError("test_chat_empty", 502, "The selected model returned no text.");
+      if (!content)
+        throw new DashboardServiceError(
+          "test_chat_empty",
+          502,
+          localizer(dashboardLocale(), "general.dashboard.message_the_selected_model_returned_no_text"),
+        );
       return {
         content,
         segments,
@@ -298,9 +330,17 @@ export class DashboardPersonaChatService {
     } catch (error) {
       if (error instanceof DashboardServiceError) throw error;
       if (controller.signal.aborted) {
-        throw new DashboardServiceError("test_chat_timeout", 504, "The test response timed out.");
+        throw new DashboardServiceError(
+          "test_chat_timeout",
+          504,
+          localizer(dashboardLocale(), "general.dashboard.message_the_test_response_timed_out"),
+        );
       }
-      throw new DashboardServiceError("test_chat_failed", 502, "The selected model could not answer.");
+      throw new DashboardServiceError(
+        "test_chat_failed",
+        502,
+        localizer(dashboardLocale(), "general.dashboard.message_the_selected_model_could_not_answer"),
+      );
     } finally {
       clearTimeout(timeout);
       activeChats.delete(activeKey);

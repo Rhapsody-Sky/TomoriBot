@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import type { Guild } from "discord.js";
 import { z } from "zod";
 import { SETUP_FEATURES } from "@/types/db/schema";
@@ -98,12 +99,11 @@ export function setupDestination(target: SetupTarget, workspaceKey: string, hasW
 }
 
 function setupError(
-  locale: string,
   code: string,
   status: DashboardServiceError["status"] = 422,
   key = `general.dashboard.setup_${code}`,
 ) {
-  return new DashboardServiceError(code, status, localizer(locale, key));
+  return new DashboardServiceError(code, status, localizer(dashboardLocale(), key));
 }
 
 export async function loadDashboardSetupOptions(context: DashboardSetupContext) {
@@ -115,7 +115,7 @@ export async function loadDashboardSetupOptions(context: DashboardSetupContext) 
   const prompts = firstSetup ? await configRepository.loadSystemPromptPresets() : [];
   const catalogs = toSetupSettingsCatalogs(presets, prompts, locale);
   if (!catalogs || (firstSetup && !catalogs.personas.length))
-    throw setupError(locale, "unavailable", 503, `${setupKey}settings_unavailable`);
+    throw setupError("unavailable", 503, `${setupKey}settings_unavailable`);
   const models = firstSetup
     ? {}
     : Object.fromEntries(
@@ -136,21 +136,21 @@ export async function loadDashboardSetupOptions(context: DashboardSetupContext) 
     prompts: catalogs.prompts,
     policies: policyChoices,
     policyLinks: {
-      tos: buildLegalDocUrl(locale, "terms-of-service"),
-      privacy: buildLegalDocUrl(locale, "privacy-policy"),
+      tos: buildLegalDocUrl(dashboardLocale(), "terms-of-service"),
+      privacy: buildLegalDocUrl(dashboardLocale(), "privacy-policy"),
     },
     features: SETUP_FEATURES.map((feature) => ({
       value: feature,
-      name: localizer(locale, `${setupKey}settings_features.${feature}.label`),
+      name: localizer(dashboardLocale(), `${setupKey}settings_features.${feature}.label`),
       checked: target.kind !== "dm" || feature !== "short_term_memory",
     })),
     endpointFeatures: SETUP_ENDPOINT_TEXT_CAPABILITIES.map((value) => ({
       value,
-      name: localizer(locale, SETUP_ENDPOINT_CAPABILITY_KEYS[value].label),
+      name: localizer(dashboardLocale(), SETUP_ENDPOINT_CAPABILITY_KEYS[value].label),
     })),
     humanizers: ["none", "light", "default", "heavy"].map((name, value) => ({
       value,
-      name: localizer(locale, `commands.setup.humanizer_option_${name}_label`),
+      name: localizer(dashboardLocale(), `commands.setup.humanizer_option_${name}_label`),
     })),
   };
 }
@@ -175,14 +175,14 @@ async function loadTextModels(
 type Connection = z.infer<typeof connectionSchema>;
 type CustomConnection = Extract<Connection, { mode: "custom-endpoint" }>;
 
-async function probeCustomConnection(connection: CustomConnection, locale: string) {
+async function probeCustomConnection(connection: CustomConnection) {
   const endpointUrl = normalizeCustomEndpointUrlForStorage(connection.apiStyle, connection.endpointUrl);
   const probe = await validateCustomEndpointReachability({
     apiStyle: connection.apiStyle,
     endpointUrl,
     apiKey: connection.authToken || null,
   });
-  if (!probe.ok) throw setupError(locale, "endpoint_failed");
+  if (!probe.ok) throw setupError("endpoint_failed");
   return endpointUrl;
 }
 
@@ -190,9 +190,9 @@ async function buildInitialProviderAccess(
   connection: Connection,
   context: DashboardSetupContext,
 ): Promise<SetupDraftProviderAccess> {
-  const { locale, workspaceKey, target } = context;
+  const { workspaceKey, target } = context;
   if (connection.mode === "user-byok") {
-    if (target.kind === "dm") throw setupError(locale, "invalid", 422, `${setupKey}provider_byok_guild_only`);
+    if (target.kind === "dm") throw setupError("invalid", 422, `${setupKey}provider_byok_guild_only`);
     return { mode: "user-byok" };
   }
   if (connection.mode === "catalog") {
@@ -204,7 +204,7 @@ async function buildInitialProviderAccess(
         status === "host-restricted" || status === "vertex-config-invalid"
           ? `commands.providers.${status.replaceAll("-", "_")}`
           : "general.dashboard.setup_key_failed";
-      throw setupError(locale, "key_failed", 422, key);
+      throw setupError("key_failed", 422, key);
     }
     const encrypted = await encryptApiKey(connection.apiKey);
     return {
@@ -214,7 +214,7 @@ async function buildInitialProviderAccess(
       keyVersion: encrypted.version,
     };
   }
-  const endpointUrl = await probeCustomConnection(connection, locale);
+  const endpointUrl = await probeCustomConnection(connection);
   const token = connection.authToken ? await encryptApiKey(connection.authToken) : null;
   return {
     mode: "custom-endpoint",
@@ -237,9 +237,8 @@ async function finishInitialSetup(context: DashboardSetupContext, input: z.infer
   const { target, locale, workspaceKey, actor, guild } = context;
   const requiresPolicies = isHostedPolicyEnvironment();
   const policiesAccepted = SETUP_POLICY_CHOICE_VALUES.every((policy) => input.policies?.includes(policy));
-  if (requiresPolicies && !policiesAccepted)
-    throw setupError(locale, "policies_required", 422, `${setupKey}policies_required`);
-  if (!input.settings) throw setupError(locale, "invalid");
+  if (requiresPolicies && !policiesAccepted) throw setupError("policies_required", 422, `${setupKey}policies_required`);
+  if (!input.settings) throw setupError("invalid");
   const [presets, prompts] = await Promise.all([
     configRepository.loadPresetRowsByLocale(locale, { nsfw: false }),
     configRepository.loadSystemPromptPresets(),
@@ -247,7 +246,7 @@ async function finishInitialSetup(context: DashboardSetupContext, input: z.infer
   const catalogs = toSetupSettingsCatalogs(presets, prompts, locale);
   const preset = presets?.find((item) => item.persona_preset_id === input.settings?.presetId);
   if (!catalogs || !preset || !isSetupStartingSettingsResolvable(input.settings, catalogs))
-    throw setupError(locale, "invalid", 422, `${setupKey}settings_persona_stale`);
+    throw setupError("invalid", 422, `${setupKey}settings_persona_stale`);
   const draft: SetupDraftRecord = {
     schemaVersion: SETUP_DRAFT_SCHEMA_VERSION,
     context: target.kind === "dm" ? "dm" : "guild",
@@ -276,21 +275,21 @@ async function finishProviderSetup(
   core: TomoriDashboardCore,
   input: z.infer<typeof setupSubmission>,
 ) {
-  const { target, actor, workspaceKey, snapshot, locale } = context;
+  const { target, actor, workspaceKey, snapshot } = context;
   const personal = target.kind === "personal";
   const state = snapshot?.rawPersonas.find((persona) => !persona.is_alter) ?? null;
   const ownerId = actor.user.user_id;
   const registration = personal ? { scopeKind: "personal" as const, ownerId, state } : state && { state };
-  if (!registration || (!personal && !snapshot)) throw setupError(locale, "unavailable", 409);
+  if (!registration || (!personal && !snapshot)) throw setupError("unavailable", 409);
   const { connection } = input;
-  if (connection.mode === "user-byok") throw setupError(locale, "invalid");
+  if (connection.mode === "user-byok") throw setupError("invalid");
   let provider: string;
   let modelId: number;
   if (connection.mode === "catalog") {
     const model = (await loadTextModels(connection.provider, personal, ownerId, snapshot)).find(
       ({ id }) => id === input.modelId,
     );
-    if (!model) throw setupError(locale, "model_failed");
+    if (!model) throw setupError("model_failed");
     const result = await providerPanelOperations.addServerProvider({
       ...registration,
       serverDiscId: workspaceKey,
@@ -305,12 +304,12 @@ async function finishProviderSetup(
           : result.status === "host-restricted" || result.status === "vertex-config-invalid"
             ? `commands.providers.${result.status.replaceAll("-", "_")}`
             : undefined;
-      throw setupError(locale, "key_failed", 422, key);
+      throw setupError("key_failed", 422, key);
     }
     provider = connection.provider;
     modelId = model.id;
   } else {
-    const endpointUrl = await probeCustomConnection(connection, locale);
+    const endpointUrl = await probeCustomConnection(connection);
     const result = await registerCustomEndpoint({
       scope:
         !personal && snapshot
@@ -331,7 +330,7 @@ async function finishProviderSetup(
       supportsAssistantPrefill: connection.capabilities.includes("assistant_prefill"),
       verbatimToolCalling: connection.capabilities.includes("verbatim_tool_calling"),
     });
-    if (!result?.modelId) throw setupError(locale, "endpoint_failed");
+    if (!result?.modelId) throw setupError("endpoint_failed");
     if (personal) invalidateUserCache(actor.discordId);
     return;
   }
@@ -339,22 +338,22 @@ async function finishProviderSetup(
     invalidateUserCache(actor.discordId);
     if (await core.setPersonalPrimaryModel(ownerId, actor.discordId, "text", provider, modelId)) return;
   } else if (snapshot && (await core.setServerPrimaryModel(snapshot, "text", modelId))) return;
-  throw setupError(locale, "model_failed");
+  throw setupError("model_failed");
 }
 
 export async function finishDashboardSetup(context: DashboardSetupContext, core: TomoriDashboardCore, value: unknown) {
-  const { target, workspaceKey, locale, snapshot } = context;
+  const { target, workspaceKey, snapshot } = context;
   const parsed = setupSubmission.safeParse(value);
-  if (!parsed.success) throw setupError(locale, "invalid");
+  if (!parsed.success) throw setupError("invalid");
   if (parsed.data.connection.mode === "catalog") {
     const { provider } = parsed.data.connection;
     if (!getSetupCatalogProviderChoices().some(({ value }) => value === provider))
-      throw setupError(locale, "invalid", 422, `${setupKey}provider_invalid`);
+      throw setupError("invalid", 422, `${setupKey}provider_invalid`);
   }
   if (initialSetup(target)) {
     const health = await readSetupHealth(workspaceKey);
     if (health === "already-setup") return setupDestination(target, workspaceKey, true);
-    if (health !== "ready") throw setupError(locale, "unavailable", 409);
+    if (health !== "ready") throw setupError("unavailable", 409);
     await finishInitialSetup(context, parsed.data);
   } else {
     await finishProviderSetup(context, core, parsed.data);

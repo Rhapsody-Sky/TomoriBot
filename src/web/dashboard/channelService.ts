@@ -1,3 +1,5 @@
+import { localizer } from "@/utils/text/localizer";
+import { dashboardLocale } from "./locale";
 import { z } from "zod";
 import type { CooldownType } from "@/types/db/schema";
 import { invalidateTomoriStateCache } from "@/utils/cache/tomoriStateCache";
@@ -118,13 +120,18 @@ export class DashboardChannelService {
 
   async patch(snapshot: DashboardGuildSnapshot, input: unknown, available: Set<string>) {
     const parsed = patchSchema.safeParse(input);
-    if (!parsed.success) throw new DashboardServiceError("invalid_channel_settings", 422, "Invalid channel settings.");
+    if (!parsed.success)
+      throw new DashboardServiceError(
+        "invalid_channel_settings",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_invalid_channel_settings"),
+      );
     const { patch } = parsed.data;
     if (patch.personaChannels?.some((entry) => entry.channelIds.length === 0))
       throw new DashboardServiceError(
         "persona_channel_required",
         422,
-        "You need to enable at least one channel for this persona.",
+        localizer(dashboardLocale(), "general.dashboard.interface_persona_channel_required"),
       );
     const ids = [...new Set(parsed.data.channelIds)];
     const invalid =
@@ -148,21 +155,37 @@ export class DashboardChannelService {
         ? await this.core.loadPersonaTextModelWorkspace(snapshot, snapshot.personas[0]?.personaId ?? 0)
         : null;
     if (invalid || (patch.textModel != null && !workspace?.options.some((model) => model.id === patch.textModel)))
-      throw new DashboardServiceError("invalid_channel_settings", 422, "Invalid channel settings.");
+      throw new DashboardServiceError(
+        "invalid_channel_settings",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_invalid_channel_settings"),
+      );
     const rows = await whitelistRepository.getAllWhitelistChannels(snapshot.serverId);
     if (
       patch.allowlisted === false &&
       !rows.some((row) => available.has(row.channel_disc_id) && !ids.includes(row.channel_disc_id))
     )
-      throw new DashboardServiceError("channel_required", 422, "You need to allow at least one channel");
+      throw new DashboardServiceError(
+        "channel_required",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.interface_channel_required"),
+      );
     if (
       patch.cooldown !== undefined &&
       patch.allowlisted !== true &&
       ids.some((id) => !rows.some((row) => row.channel_disc_id === id))
     )
-      throw new DashboardServiceError("invalid_channel_settings", 422, "Cooldown requires an allowlisted channel.");
+      throw new DashboardServiceError(
+        "invalid_channel_settings",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_cooldown_requires_an_allowlisted_channel"),
+      );
     if (patch.allowlisted === false && patch.cooldown != null)
-      throw new DashboardServiceError("invalid_channel_settings", 422, "Cooldown requires an allowlisted channel.");
+      throw new DashboardServiceError(
+        "invalid_channel_settings",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_cooldown_requires_an_allowlisted_channel"),
+      );
     let personaSelection: string[] | undefined;
     if (patch.personaId !== undefined && patch.personaAllowed !== undefined) {
       const current = await whitelistRepository.getPersonaWhitelistChannels(snapshot.serverId, patch.personaId);
@@ -175,7 +198,7 @@ export class DashboardChannelService {
         throw new DashboardServiceError(
           "persona_channel_required",
           422,
-          "You need to enable at least one channel for this persona.",
+          localizer(dashboardLocale(), "general.dashboard.interface_persona_channel_required"),
         );
       personaSelection = [...next];
     }
@@ -276,8 +299,8 @@ export class DashboardChannelService {
         "channel_save_failed",
         500,
         completed
-          ? "Some channel settings were saved before the failure. Refresh before retrying."
-          : "Channel settings could not be saved.",
+          ? localizer(dashboardLocale(), "general.dashboard.message_some_channel_settings_were_saved_before_the")
+          : localizer(dashboardLocale(), "general.dashboard.message_channel_settings_could_not_be_saved"),
       );
     }
     return { saved: true };

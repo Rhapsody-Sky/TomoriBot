@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { log } from "@/utils/misc/logger";
 import { PrivacyLevel } from "@/types/db/schema";
 import { getMemoryLimits, validateMemoryContent } from "@/utils/misc/memoryLimits";
@@ -77,13 +78,21 @@ export class DashboardMemoryService {
   parseMutation(value: unknown, kind: "personal" | "server" = "personal"): MemoryMutationInput {
     const parsed = (kind === "server" ? serverMemoryMutationSchema : memoryMutationSchema).safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_memory", 422, "The memory or its tags are invalid.");
+      throw new DashboardServiceError(
+        "invalid_memory",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_memory_or_its_tags_are_invalid"),
+      );
     }
 
     const content = normalizeContent(parsed.data.content);
     const validation = validateMemoryContent(content);
     if (!validation.isValid) {
-      throw new DashboardServiceError("invalid_memory", 422, validation.error || "The memory is invalid.");
+      throw new DashboardServiceError(
+        "invalid_memory",
+        422,
+        validation.error || localizer(dashboardLocale(), "general.dashboard.message_the_memory_is_invalid"),
+      );
     }
 
     return { ...parsed.data, content };
@@ -92,7 +101,11 @@ export class DashboardMemoryService {
   assertLineage(snapshot: DashboardGuildSnapshot, lineageId: number, allowGlobal: boolean): void {
     if (allowGlobal && lineageId === 0) return;
     if (!snapshot.personas.some((persona) => persona.lineageId === lineageId && lineageId !== 0)) {
-      throw new DashboardServiceError("lineage_forbidden", 403, "That persona is not available in this server.");
+      throw new DashboardServiceError(
+        "lineage_forbidden",
+        403,
+        localizer(dashboardLocale(), "general.dashboard.message_that_persona_is_not_available_in_this"),
+      );
     }
   }
 
@@ -120,7 +133,7 @@ export class DashboardMemoryService {
       throw new DashboardServiceError(
         "privacy_opt_out",
         403,
-        "Personal memory creation is disabled by your privacy setting.",
+        localizer(dashboardLocale(), "general.dashboard.message_personal_memory_creation_is_disabled_by_your"),
       );
     }
   }
@@ -181,7 +194,11 @@ export class DashboardMemoryService {
   private async insertPersonal(actor: DashboardActor, input: MemoryMutationInput, existing: Set<string>) {
     const key = memoryKey(input.content);
     if (existing.has(key)) {
-      throw new DashboardServiceError("duplicate_memory", 409, "That personal memory already exists in this scope.");
+      throw new DashboardServiceError(
+        "duplicate_memory",
+        409,
+        localizer(dashboardLocale(), "general.dashboard.message_that_personal_memory_already_exists_in_this"),
+      );
     }
     const created = await this.core.addPersonalMemory(
       actor.user.user_id,
@@ -191,7 +208,11 @@ export class DashboardMemoryService {
       actor.discordId,
     );
     if (!created) {
-      throw new DashboardServiceError("memory_limit_or_write_failed", 409, "The memory could not be saved.");
+      throw new DashboardServiceError(
+        "memory_limit_or_write_failed",
+        409,
+        localizer(dashboardLocale(), "general.dashboard.message_the_memory_could_not_be_saved"),
+      );
     }
     existing.add(key);
     return serializePersonalMemory(created);
@@ -207,14 +228,23 @@ export class DashboardMemoryService {
     return this.serializePersonalWrite(actor, input.lineageId, async () => {
       const existing = await this.core.listPersonalMemories(actor.user.user_id, input.lineageId);
       const target = existing.find((row) => row.personal_memory_id === memoryId);
-      if (!target) throw new DashboardServiceError("memory_not_found", 404, "Personal memory not found.");
+      if (!target)
+        throw new DashboardServiceError(
+          "memory_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_personal_memory_not_found"),
+        );
 
       if (
         existing.some(
           (row) => row.personal_memory_id !== memoryId && memoryKey(row.content) === memoryKey(input.content),
         )
       ) {
-        throw new DashboardServiceError("duplicate_memory", 409, "That personal memory already exists in this scope.");
+        throw new DashboardServiceError(
+          "duplicate_memory",
+          409,
+          localizer(dashboardLocale(), "general.dashboard.message_that_personal_memory_already_exists_in_this"),
+        );
       }
 
       const updated = await this.core.updatePersonalMemory(
@@ -225,7 +255,12 @@ export class DashboardMemoryService {
         input.tags,
         actor.discordId,
       );
-      if (!updated) throw new DashboardServiceError("memory_not_found", 404, "Personal memory not found.");
+      if (!updated)
+        throw new DashboardServiceError(
+          "memory_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_personal_memory_not_found"),
+        );
       return serializePersonalMemory(updated);
     });
   }
@@ -239,7 +274,12 @@ export class DashboardMemoryService {
     this.assertLineage(snapshot, lineageId, true);
     await this.serializePersonalWrite(actor, lineageId, async () => {
       const removed = await this.core.removePersonalMemory(memoryId, actor.user.user_id, lineageId, actor.discordId);
-      if (!removed) throw new DashboardServiceError("memory_not_found", 404, "Personal memory not found.");
+      if (!removed)
+        throw new DashboardServiceError(
+          "memory_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_personal_memory_not_found"),
+        );
     });
   }
 
@@ -273,16 +313,29 @@ export class DashboardMemoryService {
   ) {
     await this.assertCanAdd(actor, snapshot, input.lineageId, "server");
     if (input.tags.length)
-      throw new DashboardServiceError("invalid_memory", 422, "Server memory tags are not supported.");
+      throw new DashboardServiceError(
+        "invalid_memory",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_server_memory_tags_are_not_supported"),
+      );
     const channelDiscIds = this.validateChannelScope(input.channelDiscIds ?? [], selectableChannels);
 
     const existingContents = await this.core.listServerMemoryContents(snapshot.serverId, input.lineageId);
     if (hasDuplicate(existingContents, input.content)) {
-      throw new DashboardServiceError("duplicate_memory", 409, "That server memory already exists for this persona.");
+      throw new DashboardServiceError(
+        "duplicate_memory",
+        409,
+        localizer(dashboardLocale(), "general.dashboard.message_that_server_memory_already_exists_for_this"),
+      );
     }
 
     const persona = snapshot.personas.find((entry) => entry.lineageId === input.lineageId);
-    if (!persona) throw new DashboardServiceError("persona_not_found", 404, "Persona not found.");
+    if (!persona)
+      throw new DashboardServiceError(
+        "persona_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_persona_not_found"),
+      );
 
     const created = await this.core.addServerMemory(
       snapshot,
@@ -293,7 +346,11 @@ export class DashboardMemoryService {
       channelDiscIds,
     );
     if (!created) {
-      throw new DashboardServiceError("memory_limit_or_write_failed", 409, "The memory could not be saved.");
+      throw new DashboardServiceError(
+        "memory_limit_or_write_failed",
+        409,
+        localizer(dashboardLocale(), "general.dashboard.message_the_memory_could_not_be_saved"),
+      );
     }
     return serializeServerMemory(created, actor.user.user_id, actor.canManage, selectableChannels);
   }
@@ -308,7 +365,11 @@ export class DashboardMemoryService {
     this.assertLineage(snapshot, input.lineageId, false);
     await this.assertCanTeachServerMemory(actor, snapshot);
     if (input.tags.length)
-      throw new DashboardServiceError("invalid_memory", 422, "Server memory tags are not supported.");
+      throw new DashboardServiceError(
+        "invalid_memory",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_server_memory_tags_are_not_supported"),
+      );
 
     const visibleRows = await this.core.listServerMemories(
       snapshot.serverId,
@@ -317,7 +378,11 @@ export class DashboardMemoryService {
     );
     const target = visibleRows.find((row) => row.server_memory_id === memoryId);
     if (!target) {
-      throw new DashboardServiceError("memory_not_found", 404, "Server memory not found.");
+      throw new DashboardServiceError(
+        "memory_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_server_memory_not_found"),
+      );
     }
 
     const contentKey = input.content.trim().toLocaleLowerCase();
@@ -327,7 +392,11 @@ export class DashboardMemoryService {
         (content) => content.trim().toLocaleLowerCase() === contentKey,
       )
     ) {
-      throw new DashboardServiceError("duplicate_memory", 409, "That server memory already exists for this persona.");
+      throw new DashboardServiceError(
+        "duplicate_memory",
+        409,
+        localizer(dashboardLocale(), "general.dashboard.message_that_server_memory_already_exists_for_this"),
+      );
     }
 
     if (input.channelDiscIds !== undefined) {
@@ -336,7 +405,7 @@ export class DashboardMemoryService {
         throw new DashboardServiceError(
           "server_memory_scope_unavailable",
           409,
-          localizer("en-US", "general.dashboard.server_memory_scope_unavailable"),
+          localizer(dashboardLocale(), "general.dashboard.server_memory_scope_unavailable"),
         );
       }
       const result = await serverMemoriesOperations.edit({
@@ -355,11 +424,15 @@ export class DashboardMemoryService {
         return serializeServerMemory(result.row, actor.user.user_id, actor.canManage, selectableChannels);
       }
       if (result.status === "not-found")
-        throw new DashboardServiceError("memory_not_found", 404, "Server memory not found.");
+        throw new DashboardServiceError(
+          "memory_not_found",
+          404,
+          localizer(dashboardLocale(), "general.dashboard.message_server_memory_not_found"),
+        );
       throw new DashboardServiceError(
         "server_memory_scope_save_failed",
         500,
-        localizer("en-US", "general.dashboard.server_memory_scope_save_failed"),
+        localizer(dashboardLocale(), "general.dashboard.server_memory_scope_save_failed"),
       );
     }
 
@@ -370,7 +443,12 @@ export class DashboardMemoryService {
       input.content,
       actor.canManage ? undefined : actor.user.user_id,
     );
-    if (!updated) throw new DashboardServiceError("memory_not_found", 404, "Server memory not found.");
+    if (!updated)
+      throw new DashboardServiceError(
+        "memory_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_server_memory_not_found"),
+      );
     return serializeServerMemory(
       { ...updated, channel_scope_pending: target.channel_scope_pending },
       actor.user.user_id,
@@ -393,7 +471,12 @@ export class DashboardMemoryService {
       lineageId,
       actor.canManage ? undefined : actor.user.user_id,
     );
-    if (!removed) throw new DashboardServiceError("memory_not_found", 404, "Server memory not found.");
+    if (!removed)
+      throw new DashboardServiceError(
+        "memory_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_server_memory_not_found"),
+      );
   }
 
   private validateChannelScope(channelDiscIds: string[], selectableChannels: ReadonlySet<string>): string[] {
@@ -401,7 +484,7 @@ export class DashboardMemoryService {
       throw new DashboardServiceError(
         "server_memory_channel_forbidden",
         422,
-        localizer("en-US", "general.dashboard.server_memory_channel_forbidden"),
+        localizer(dashboardLocale(), "general.dashboard.server_memory_channel_forbidden"),
       );
     return [...new Set(channelDiscIds)];
   }
@@ -412,11 +495,15 @@ export class DashboardMemoryService {
       throw new DashboardServiceError(
         "server_teaching_disabled",
         403,
-        "Server memory teaching is disabled for members.",
+        localizer(dashboardLocale(), "general.dashboard.message_server_memory_teaching_is_disabled_for_members"),
       );
     }
     if (await this.core.isUserBlacklisted(snapshot.serverDiscordId, actor.discordId)) {
-      throw new DashboardServiceError("user_blacklisted", 403, "You cannot teach server memories in this server.");
+      throw new DashboardServiceError(
+        "user_blacklisted",
+        403,
+        localizer(dashboardLocale(), "general.dashboard.message_you_cannot_teach_server_memories_in_this"),
+      );
     }
   }
 }

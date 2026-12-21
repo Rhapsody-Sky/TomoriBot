@@ -115,7 +115,7 @@
     const title = e(ui("nudge_title"));
     const t = (key, vars) => nudgeCopy(settings, ui, key, vars);
     const c = (key, vars) => e(t(key, vars));
-    const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+    const number = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 2 });
     const tabButtons = (items, selected, prefix, attr) =>
       Object.entries(items)
         .map(
@@ -281,7 +281,7 @@
     const categories = nudgeCategories;
     const personaById = new Map(personas.map((persona) => [persona.personaId, persona]));
     const personaIds = [...personaById.keys()];
-    const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+    const number = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 2 });
     let settings;
     let category = "ping_user";
     let studio;

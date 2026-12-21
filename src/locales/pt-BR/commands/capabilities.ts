@@ -1,6 +1,8 @@
 export default {
   capabilities: {
     manage: {
+      motionviewer_option: "Motion Viewer",
+      motionviewer_desc: "Examinar quadros de GIFs e vídeos compartilhados na conversa",
       dicerolling_option: "Rolagem de dados",
       dicerolling_desc: "Role dados publicamente para jogos de mesa e RPG",
       conditioninginteractions_option: `Interações divertidas`,

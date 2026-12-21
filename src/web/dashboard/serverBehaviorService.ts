@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { z } from "zod";
 import { invalidateTomoriStateCache } from "@/utils/cache/tomoriStateCache";
 import { getCachedActivePreset } from "@/utils/cache/stPresetCache";
@@ -47,7 +48,7 @@ const randomTriggerPatch = z
   .refine(({ timerHours, randomOffsetRange }) => timerHours + (randomOffsetRange ?? 0) <= MAX_SCHEDULE_HOURS);
 
 function behaviorError(code: string, status: DashboardServiceError["status"], vars?: Record<string, string | number>) {
-  return new DashboardServiceError(code, status, localizer("en-US", `general.dashboard.${code}`, vars));
+  return new DashboardServiceError(code, status, localizer(dashboardLocale(), `general.dashboard.${code}`, vars));
 }
 
 export async function loadSystemPromptChoices(snapshot: DashboardGuildSnapshot) {
@@ -57,7 +58,7 @@ export async function loadSystemPromptChoices(snapshot: DashboardGuildSnapshot) 
     locked: Boolean(active),
     presets: presets.map((preset) => ({
       id: preset.system_prompt_preset_id,
-      name: resolvePresetDisplayName(preset, "en-US"),
+      name: resolvePresetDisplayName(preset, dashboardLocale()),
       text: preset.preset_prompt_text,
     })),
   };
@@ -77,7 +78,7 @@ export function loadToolTriggers(snapshot: DashboardGuildSnapshot) {
   const saved = snapshot.config.deliberate_tool_triggers ?? {};
   return DELIBERATE_TOOL_TRIGGER_TARGETS.map(({ value, labelKey }) => ({
     target: value,
-    label: localizer("en-US", labelKey),
+    label: localizer(dashboardLocale(), labelKey),
     entries: (saved[value] ?? []).map(describeToolTrigger),
   }));
 }

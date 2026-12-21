@@ -1,6 +1,8 @@
+import { COMMAND_LOCALIZATION_ALIASES } from "@/constants/commandLocalizationAliases";
 import { join } from "node:path";
 import { readFile, readdir } from "node:fs/promises";
 import { Glob } from "bun";
+import { MOTION_VIEWER_NUMBER_FIELDS, motionViewerEditSchema } from "@/types/motionViewer";
 import { PROTOCOL_KEYS } from "@/utils/discord/embedProtocol";
 import { getDiscordTextLength } from "@/utils/text/discordTextLimits";
 import { DISCORD_BUTTON_LABEL_MAX } from "@/utils/discord/ui/componentsV2Limits";
@@ -273,47 +275,14 @@ function isCommandDescriptionKey(key: string): boolean {
 function getLocalizationAliases(key: string): string[] {
   const aliases: string[] = [];
 
-  const staticAliases: Record<string, string> = {
-    "commands.memory.description": "commands.teach.memory.description",
-    "commands.conditioning.reward.description": "commands.reward.description",
-    "commands.conditioning.punish.description": "commands.punish.description",
-    "commands.persona.attribute.description": "commands.teach.attribute.description",
-    "commands.persona.sample-dialogue.description": "commands.teach.sampledialogue.description",
-    "commands.persona.prompt.description": "commands.teach.personaprompt.description",
-    "commands.memory.document.description": "commands.teach.document.description",
-    "commands.memory.personal.description": "commands.teach.memory.personal.description",
-    "commands.memory.server.description": "commands.teach.memory.server.description",
-    "commands.persona.attribute.add.description": "commands.teach.attribute.description",
-    "commands.persona.attribute.remove.description": "commands.forget.attribute.description",
-    "commands.persona.sample-dialogue.add.description": "commands.teach.sampledialogue.description",
-    "commands.persona.sample-dialogue.remove.description": "commands.forget.sampledialogue.description",
-    "commands.persona.prompt.set.description": "commands.teach.personaprompt.description",
-    "commands.persona.prompt.remove.description": "commands.forget.personaprompt.description",
-    "commands.memory.document.add.description": "commands.teach.document.description",
-    "commands.memory.document.remove.description": "commands.forget.document.description",
-    "commands.memory.personal.add.description": "commands.teach.memory.personal.description",
-    "commands.memory.personal.remove.description": "commands.forget.memory.personal.description",
-    "commands.memory.server.add.description": "commands.teach.memory.server.description",
-    "commands.memory.server.remove.description": "commands.forget.memory.server.description",
-    "commands.nsfw.persona.default.type_description": "commands.persona.default.type_description",
-    "commands.nsfw.persona.default.type_choice_default": "commands.persona.default.type_choice_default",
-    "commands.nsfw.persona.default.type_choice_alter": "commands.persona.default.type_choice_alter",
-    "commands.nsfw.persona.import.file_description": "commands.persona.import.file_description",
-    "commands.nsfw.persona.import.type_description": "commands.persona.import.type_description",
-    "commands.nsfw.persona.import.triggers_description": "commands.persona.import.triggers_description",
-    "commands.nsfw.persona.import.memories_description": "commands.persona.import.memories_description",
-    "commands.nsfw.persona.import.type_choice_main": "commands.persona.import.type_choice_main",
-    "commands.nsfw.persona.import.type_choice_alter": "commands.persona.import.type_choice_alter",
-    "commands.nsfw.persona.import.memories_choice_preserve": "commands.persona.import.memories_choice_preserve",
-    "commands.nsfw.persona.import.memories_choice_fork": "commands.persona.import.memories_choice_fork",
-  };
-
-  const staticAlias = staticAliases[key];
+  const staticAlias = COMMAND_LOCALIZATION_ALIASES[key];
   if (staticAlias) {
     aliases.push(staticAlias);
   }
 
   const pathAliases: Record<string, string> = {
+    "commands.conditioning.reward.description": "commands.reward.description",
+    "commands.conditioning.punish.description": "commands.punish.description",
     "commands.config.bot-permissions.description": "commands.config.permissions.description",
     "commands.config.send-limit.description": "commands.config.sendlimit.description",
     "commands.server.always-reply.description": "commands.server.alwaysreply.description",
@@ -1440,6 +1409,13 @@ const DYNAMIC_KEY_PATTERNS = [
 ];
 
 const DYNAMIC_EXACT_KEYS = new Set([
+  ...MOTION_VIEWER_NUMBER_FIELDS.flatMap(({ key }) => [
+    `commands.config.panel.${key}`,
+    `commands.config.panel.${key}_hint`,
+  ]),
+  ...motionViewerEditSchema.shape.motion_viewer_gif_mode.options.map(
+    (mode) => `commands.config.panel.motion_viewer_mode_${mode}`,
+  ),
   "general.duration.now",
   "general.duration.under_a_minute",
   "general.defaults.base_trigger_words",

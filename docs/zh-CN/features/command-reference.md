@@ -72,11 +72,11 @@ TomoriBot 当前注册的全部斜杠指令，由与 Discord 注册所用的同�
 
 ## `/dashboard`
 
-Open the TomoriBot settings dashboard
+打开TomoriBot设置面板
 
 | 指令 | 摘要 |
 |---|---|
-| `/dashboard` | Open the TomoriBot settings dashboard |
+| `/dashboard` | 打开TomoriBot设置面板 |
 
 ## `/donate`
 
@@ -252,7 +252,7 @@ Open the TomoriBot settings dashboard
 | `/persona generate` | 用 AI 生成人格（需要兼容的提供方） |
 | `/persona import` | 从 PNG、JSON、CHARX 或 TomoriBot ZIP 压缩包导入人格 |
 | `/persona remove` | 从服务器移除一个副人格 |
-| `/persona replace` | Replace a persona's character while preserving its identity and memories |
+| `/persona replace` | 替换人格的角色设定，保留其身份和记忆 |
 
 ## `/personal`
 

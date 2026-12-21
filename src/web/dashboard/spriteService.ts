@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { z } from "zod";
 import { configSpriteOperations, loadPersonaSpriteList } from "@/utils/discord/interactions/configSpriteOperations";
 import { PERSONA_SPRITE_LIMITS } from "@/utils/persona/sprites";
@@ -44,7 +45,7 @@ function spriteError(code: string, status: 404 | 422 | 429 | 503 = 422): never {
   throw new DashboardServiceError(
     `sprite_${code}`,
     status,
-    localizer("en-US", `general.dashboard.sprite_errors.${keys[code] || "failed"}`),
+    localizer(dashboardLocale(), `general.dashboard.sprite_errors.${keys[code] || "failed"}`),
   );
 }
 
@@ -122,7 +123,7 @@ export class DashboardSpriteService {
         ? await configSpriteOperations.addSprite(input)
         : await configSpriteOperations.editSprite({ ...input, currentSpriteKey: currentKey });
     if (result.status !== "no-changes") assertResult(result);
-    return { message: localizer("en-US", "general.dashboard.sprite_saved") };
+    return { message: localizer(dashboardLocale(), "general.dashboard.sprite_saved") };
   }
 
   async remove(snapshot: DashboardGuildSnapshot, personaId: number, key: string) {
@@ -132,7 +133,7 @@ export class DashboardSpriteService {
     assertResult(
       await configSpriteOperations.removeSprite({ persona, serverDiscId: snapshot.serverDiscordId, spriteKey: key }),
     );
-    return { message: localizer("en-US", "general.dashboard.sprite_removed") };
+    return { message: localizer(dashboardLocale(), "general.dashboard.sprite_removed") };
   }
 
   async import(snapshot: DashboardGuildSnapshot, personaId: number, actorDiscordId: string, file: unknown) {
@@ -148,7 +149,7 @@ export class DashboardSpriteService {
     );
     return {
       ...result,
-      message: localizer("en-US", "general.dashboard.sprite_imported", {
+      message: localizer(dashboardLocale(), "general.dashboard.sprite_imported", {
         created: String(result.created),
         replaced: String(result.replaced),
         failed: String(result.failed),

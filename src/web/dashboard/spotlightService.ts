@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { z } from "zod";
 import { userRepository } from "@/utils/db/repositories";
 import { personalConfigOperations } from "@/utils/discord/interactions/personalConfigOperations";
@@ -36,7 +37,7 @@ export async function savePersonalSpotlight(
     throw new DashboardServiceError(
       "invalid_spotlight",
       422,
-      localizer("en-US", "general.dashboard.spotlight_invalid"),
+      localizer(dashboardLocale(), "general.dashboard.spotlight_invalid"),
     );
   }
   const { channelId, personaIds, autoTriggerPersonaId, durationHours } = parsed.data;
@@ -44,7 +45,7 @@ export async function savePersonalSpotlight(
     throw new DashboardServiceError(
       "spotlight_channel_unavailable",
       403,
-      localizer("en-US", "general.dashboard.interface_spotlight_channel_unavailable"),
+      localizer(dashboardLocale(), "general.dashboard.interface_spotlight_channel_unavailable"),
     );
   }
   const selected = new Set(personaIds);
@@ -57,7 +58,7 @@ export async function savePersonalSpotlight(
     throw new DashboardServiceError(
       "invalid_spotlight",
       422,
-      localizer("en-US", "general.dashboard.spotlight_invalid"),
+      localizer(dashboardLocale(), "general.dashboard.spotlight_invalid"),
     );
   }
   let expiresAt = durationHours ? new Date(Date.now() + durationHours * 3_600_000) : null;
@@ -67,7 +68,7 @@ export async function savePersonalSpotlight(
       throw new DashboardServiceError(
         "spotlight_not_found",
         409,
-        localizer("en-US", "general.dashboard.spotlight_expired"),
+        localizer(dashboardLocale(), "general.dashboard.spotlight_expired"),
       );
     }
     expiresAt = current.expiresAt;
@@ -87,7 +88,7 @@ export async function savePersonalSpotlight(
     throw new DashboardServiceError(
       "spotlight_save_failed",
       500,
-      localizer("en-US", "general.dashboard.spotlight_save_failed"),
+      localizer(dashboardLocale(), "general.dashboard.spotlight_save_failed"),
     );
   }
   return { channelId, personaIds, autoTriggerPersonaId, expiresAt: expiresAt?.toISOString() ?? null };
@@ -103,7 +104,7 @@ export async function removePersonalSpotlight(
     throw new DashboardServiceError(
       "invalid_spotlight",
       422,
-      localizer("en-US", "general.dashboard.spotlight_invalid"),
+      localizer(dashboardLocale(), "general.dashboard.spotlight_invalid"),
     );
   }
   const result = await personalConfigOperations.removeSpotlights({
@@ -116,7 +117,7 @@ export async function removePersonalSpotlight(
     throw new DashboardServiceError(
       "spotlight_remove_failed",
       500,
-      localizer("en-US", "general.dashboard.spotlight_remove_failed"),
+      localizer(dashboardLocale(), "general.dashboard.spotlight_remove_failed"),
     );
   }
 }

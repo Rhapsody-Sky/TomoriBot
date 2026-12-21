@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { naturalNudgeRepository } from "@/modules/natural-nudges/db/repositories";
@@ -59,8 +60,7 @@ import { localizer } from "@/utils/text/localizer";
 import { DashboardServiceError } from "./errors";
 import type { DashboardGuildSnapshot } from "./types";
 
-const locale = "en-US";
-const text = (key: string, vars?: Record<string, string | number>) => localizer(locale, key, vars);
+const text = (key: string, vars?: Record<string, string | number>) => localizer(dashboardLocale(), key, vars);
 const levels = [0, 1, 2, 3] as const;
 export function loadNaturalNudgeCopy() {
   const keys = [
@@ -277,8 +277,6 @@ export function parseNudgeCategory(value: unknown): Category {
   return parsed.data;
 }
 
-const formatNumber = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-
 function paceText(
   view: Awaited<ReturnType<typeof naturalNudgePanelDependencies.loadSettings>>,
   mode: "idle" | "active",
@@ -294,7 +292,9 @@ function paceText(
     if (Object.values(view.config.category_weights).every((value) => value === 0))
       return text("commands.nudge-studio.idle_pace_no_types");
     return text("general.dashboard.interface_nudge_pace_idle", {
-      per_week: formatNumber.format(Math.round(idleNudgesPerDay(view.heat, level) * 70) / 10),
+      per_week: new Intl.NumberFormat(dashboardLocale(), { maximumFractionDigits: 2 }).format(
+        Math.round(idleNudgesPerDay(view.heat, level) * 70) / 10,
+      ),
       daily_cap: IDLE_NUDGE_DAILY_CAPS[level],
     });
   }
@@ -310,11 +310,11 @@ function paceText(
 
 export async function loadNaturalNudgeSettings(snapshot: DashboardGuildSnapshot, channels: ReadonlySet<string>) {
   const state = chatState(snapshot);
-  const view = await naturalNudgePanelDependencies.loadSettings(snapshot.serverId, locale, state);
+  const view = await naturalNudgePanelDependencies.loadSettings(snapshot.serverId, dashboardLocale(), state);
   const { config } = view;
   const selected = config.channel_disc_ids.filter((id) => channels.has(id));
   const providerLabel = (provider: string) =>
-    providerOptionDisplayName(provider, locale) ?? getProviderDisplayName(provider);
+    providerOptionDisplayName(provider, dashboardLocale()) ?? getProviderDisplayName(provider);
   const textModels = view.plannerModels.flatMap(({ provider, models }) =>
     models.map(({ id, name }) => ({
       provider,
@@ -365,7 +365,7 @@ export async function loadNaturalNudgeSettings(snapshot: DashboardGuildSnapshot,
       pace: levels.map((level) => paceText(view, "active", true, level)),
       off: paceText(view, "active", false, 0),
     },
-    frequencies: levels.map((level) => nudgeFrequencyLabel(locale, level)),
+    frequencies: levels.map((level) => nudgeFrequencyLabel(dashboardLocale(), level)),
     planner: {
       selected: storedSelection("nudge-planner", "llm", config.llm_id),
       resolved:
@@ -449,8 +449,10 @@ export async function loadNaturalNudgeStudio(snapshot: DashboardGuildSnapshot, c
     customCount: view.customCount,
     limit: CUSTOM_IDLE_NUDGE_LIMIT,
     implied: CATEGORY_IMPLIED_PREREQUISITES[category],
-    requirements: Object.fromEntries(NUDGE_PREREQUISITE_IDS.map((key) => [key, prerequisiteLabel(locale, key)])),
-    tools: Object.fromEntries(NUDGE_TOOL_NAMES.map((key) => [key, nudgeToolLabel(locale, key)])),
+    requirements: Object.fromEntries(
+      NUDGE_PREREQUISITE_IDS.map((key) => [key, prerequisiteLabel(dashboardLocale(), key)]),
+    ),
+    tools: Object.fromEntries(NUDGE_TOOL_NAMES.map((key) => [key, nudgeToolLabel(dashboardLocale(), key)])),
     entries: view.entries.map((entry) => {
       const { definition } = entry;
       const owner = definition.ownerPersonaId ?? null;
@@ -460,14 +462,14 @@ export async function loadNaturalNudgeStudio(snapshot: DashboardGuildSnapshot, c
         key: definition.key,
         source: definition.builtIn ? "builtin" : owner === null ? "server" : "persona",
         owner,
-        title: studioEntryTitle(locale, entry),
+        title: studioEntryTitle(dashboardLocale(), entry),
         brief: content.brief,
         agenda: content.agenda_hint ?? "",
         prerequisites: required,
         recommended: content.recommended_tools,
         enabled: entry.enabled,
         scope: entry.scope?.filter((id) => live.has(id)) ?? null,
-        blocker: entry.blocker ? nudgeBlockerLabel(locale, entry.blocker) : null,
+        blocker: entry.blocker ? nudgeBlockerLabel(dashboardLocale(), entry.blocker) : null,
         revision: owner === null ? undefined : computePersonaNudgeFingerprint(owner, content),
       };
     }),
@@ -591,7 +593,7 @@ export async function loadPersonaNudges(snapshot: DashboardGuildSnapshot, person
         prerequisites: nudge.prerequisites.filter((key) => key !== CATEGORY_IMPLIED_PREREQUISITES[nudge.category]),
         recommended: nudge.recommended_tools,
         enabled: !config.disabled_idle_nudge_ids.includes(nudge.id),
-        blocker: blocker ? nudgeBlockerLabel(locale, blocker) : null,
+        blocker: blocker ? nudgeBlockerLabel(dashboardLocale(), blocker) : null,
         revision: computePersonaNudgeFingerprint(personaId, nudge),
       };
     }),
@@ -613,8 +615,10 @@ export async function loadPersonaNudges(snapshot: DashboardGuildSnapshot, person
       NATURAL_NUDGE_CATEGORIES.map((category) => [category, text(`commands.nudge-studio.category_${category}`)]),
     ),
     implied: CATEGORY_IMPLIED_PREREQUISITES,
-    requirements: Object.fromEntries(NUDGE_PREREQUISITE_IDS.map((key) => [key, prerequisiteLabel(locale, key)])),
-    tools: Object.fromEntries(NUDGE_TOOL_NAMES.map((key) => [key, nudgeToolLabel(locale, key)])),
+    requirements: Object.fromEntries(
+      NUDGE_PREREQUISITE_IDS.map((key) => [key, prerequisiteLabel(dashboardLocale(), key)]),
+    ),
+    tools: Object.fromEntries(NUDGE_TOOL_NAMES.map((key) => [key, nudgeToolLabel(dashboardLocale(), key)])),
     copy: loadNaturalNudgeCopy(),
   };
 }

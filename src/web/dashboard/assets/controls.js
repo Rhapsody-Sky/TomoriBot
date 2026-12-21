@@ -100,7 +100,7 @@
     const rect = trigger.getBoundingClientRect();
     const below = innerHeight - rect.bottom - 18;
     const above = rect.top - 18;
-    menu.style.maxHeight = `${Math.max(80, Math.min(260, Math.max(below, above)))}px`;
+    menu.style.maxHeight = `${Math.max(80, Math.min(menu.id === "dashboard-languages" ? innerHeight : 260, Math.max(below, above)))}px`;
     menu.style.left = `${Math.max(12, Math.min(rect.left, innerWidth - menu.offsetWidth - 12))}px`;
     menu.style.top = `${below >= menu.offsetHeight || below >= above ? rect.bottom + 6 : Math.max(12, rect.top - menu.offsetHeight - 6)}px`;
   }

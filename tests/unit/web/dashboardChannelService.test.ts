@@ -1,3 +1,5 @@
+import { initializeLocalizer } from "@/utils/text/localizer";
+import { localizedCopy } from "../../helpers/localeCases";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import {
   channelContextNoteRepo,
@@ -217,6 +219,7 @@ describe("dashboard channel settings", () => {
   });
 
   it("reports partial failure after an earlier write", async () => {
+    await initializeLocalizer();
     const s = setup();
     s.note.mockResolvedValue(false);
     await expect(
@@ -225,7 +228,10 @@ describe("dashboard channel settings", () => {
         { channelIds: ["a"], patch: { prompt: { text: "x", mode: "append" }, contextNote: { text: "y", depth: 0 } } },
         available,
       ),
-    ).rejects.toMatchObject({ code: "channel_save_failed", message: expect.stringContaining("Refresh") });
+    ).rejects.toMatchObject({
+      code: "channel_save_failed",
+      message: localizedCopy("en-US", "general.dashboard.message_some_channel_settings_were_saved_before_the"),
+    });
     expect(s.prompt).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import type {
   CustomEndpointApiStyle,
   CustomEndpointCapability,
@@ -219,7 +220,7 @@ function hasInvalidEndpointModelFields(
 }
 
 function connectionError(code: string, status: DashboardServiceError["status"], key = `general.dashboard.${code}`) {
-  return new DashboardServiceError(code, status, localizer("en-US", key));
+  return new DashboardServiceError(code, status, localizer(dashboardLocale(), key));
 }
 
 const openRouterSchema = z
@@ -437,19 +438,28 @@ export class DashboardProviderService {
 
   async loadPersonaTextModel(snapshot: DashboardGuildSnapshot, personaId: number) {
     const workspace = await this.core.loadPersonaTextModelWorkspace(snapshot, personaId);
-    if (!workspace) throw new DashboardServiceError("persona_not_found", 404, "The persona was not found.");
+    if (!workspace)
+      throw new DashboardServiceError(
+        "persona_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_the_persona_was_not_found"),
+      );
     return workspace;
   }
 
   async setPersonaTextModel(snapshot: DashboardGuildSnapshot, personaId: number, value: unknown): Promise<void> {
     const parsed = z.object({ modelId: z.number().int().positive().nullable() }).strict().safeParse(value);
     if (!parsed.success)
-      throw new DashboardServiceError("invalid_persona_model", 422, "The persona model selection is invalid.");
+      throw new DashboardServiceError(
+        "invalid_persona_model",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_persona_model_selection_is_invalid"),
+      );
     if (!(await this.core.setPersonaTextModelOverride(snapshot, personaId, parsed.data.modelId))) {
       throw new DashboardServiceError(
         "persona_model_unavailable",
         422,
-        "The persona or selected model is unavailable.",
+        localizer(dashboardLocale(), "general.dashboard.message_the_persona_or_selected_model_is_unavailable"),
       );
     }
   }
@@ -477,7 +487,11 @@ export class DashboardProviderService {
       throw connectionError("provider_credentials_failed", 500);
     }
     if (!parsed.success || !this.core.getProviderChoices().some((choice) => choice.value === parsed.data.provider)) {
-      throw new DashboardServiceError("invalid_provider", 422, "The provider credential is invalid.");
+      throw new DashboardServiceError(
+        "invalid_provider",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_provider_credential_is_invalid"),
+      );
     }
     const saved =
       scope === "server"
@@ -494,7 +508,7 @@ export class DashboardProviderService {
       throw new DashboardServiceError(
         "provider_save_failed",
         422,
-        "The key could not be validated or the provider could not be saved.",
+        localizer(dashboardLocale(), "general.dashboard.message_the_key_could_not_be_validated_or"),
       );
     }
   }
@@ -505,7 +519,7 @@ export class DashboardProviderService {
       throw new DashboardServiceError(
         "invalid_personal_capability",
         422,
-        localizer("en-US", "general.dashboard.quick_capability_invalid"),
+        localizer(dashboardLocale(), "general.dashboard.quick_capability_invalid"),
       );
     }
     const { capability, enabled } = parsed.data;
@@ -519,8 +533,8 @@ export class DashboardProviderService {
       throw new DashboardServiceError(
         "personal_capability_missing_model",
         422,
-        localizer("en-US", "commands.personal.config.missing_model_detail", {
-          capability: localizer("en-US", ROUTING_CAPABILITY_LOCALE_KEYS[capability]),
+        localizer(dashboardLocale(), "commands.personal.config.missing_model_detail", {
+          capability: localizer(dashboardLocale(), ROUTING_CAPABILITY_LOCALE_KEYS[capability]),
         }),
       );
     }
@@ -528,7 +542,7 @@ export class DashboardProviderService {
       throw new DashboardServiceError(
         "personal_capability_write_failed",
         500,
-        localizer("en-US", "general.dashboard.quick_capability_failed"),
+        localizer(dashboardLocale(), "general.dashboard.quick_capability_failed"),
       );
     }
     return { enabled };
@@ -537,7 +551,11 @@ export class DashboardProviderService {
   async setPersonalCapability(actor: DashboardActor, provider: string, value: unknown): Promise<void> {
     const parsed = providerCapabilitySchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_provider_capability", 422, "The provider capability is invalid.");
+      throw new DashboardServiceError(
+        "invalid_provider_capability",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_provider_capability_is_invalid"),
+      );
     }
     const saved = await this.core.setPersonalProviderCapability(
       actor.user.user_id,
@@ -550,7 +568,7 @@ export class DashboardProviderService {
       throw new DashboardServiceError(
         "provider_capability_unavailable",
         409,
-        "This provider has no configured model for that capability.",
+        localizer(dashboardLocale(), "general.dashboard.message_this_provider_has_no_configured_model_for"),
       );
     }
   }
@@ -558,19 +576,31 @@ export class DashboardProviderService {
   async setPersonalModel(actor: DashboardActor, value: unknown): Promise<void> {
     const parsed = personalModelSchema.safeParse(value);
     if (!parsed.success)
-      throw new DashboardServiceError("invalid_personal_model", 422, "The personal model selection is invalid.");
+      throw new DashboardServiceError(
+        "invalid_personal_model",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_personal_model_selection_is_invalid"),
+      );
     const { capability, provider, modelId } = parsed.data;
     if (
       !(await this.core.setPersonalPrimaryModel(actor.user.user_id, actor.discordId, capability, provider, modelId))
     ) {
-      throw new DashboardServiceError("personal_model_unavailable", 422, "The selected personal model is unavailable.");
+      throw new DashboardServiceError(
+        "personal_model_unavailable",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_selected_personal_model_is_unavailable"),
+      );
     }
   }
 
   async setPersonalParameters(actor: DashboardActor, value: unknown): Promise<void> {
     const parsed = personalParametersSchema.safeParse(value);
     if (!parsed.success)
-      throw new DashboardServiceError("invalid_personal_parameters", 422, "The personal model parameters are invalid.");
+      throw new DashboardServiceError(
+        "invalid_personal_parameters",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_personal_model_parameters_are_invalid"),
+      );
     const result = await this.core.setPersonalProviderParameters(
       actor.user.user_id,
       actor.discordId,
@@ -581,7 +611,7 @@ export class DashboardProviderService {
       throw new DashboardServiceError(
         "personal_parameters_unavailable",
         422,
-        "The personal model parameters could not be saved.",
+        localizer(dashboardLocale(), "general.dashboard.message_the_personal_model_parameters_could_not_be"),
       );
     }
   }
@@ -589,19 +619,27 @@ export class DashboardProviderService {
   async setServerParameters(snapshot: DashboardGuildSnapshot, value: unknown): Promise<void> {
     const parsed = personalParametersSchema.safeParse(value);
     if (!parsed.success)
-      throw new DashboardServiceError("invalid_server_parameters", 422, "The server model parameters are invalid.");
+      throw new DashboardServiceError(
+        "invalid_server_parameters",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_server_model_parameters_are_invalid"),
+      );
     const result = await this.core.setServerProviderParameters(snapshot, parsed.data.provider, parsed.data.patch);
     if (result.status !== "success" && result.status !== "no-changes")
       throw new DashboardServiceError(
         "server_parameters_unavailable",
         422,
-        "The server model parameters could not be saved.",
+        localizer(dashboardLocale(), "general.dashboard.message_the_server_model_parameters_could_not_be"),
       );
   }
 
   async removePersonalProvider(actor: DashboardActor, provider: string): Promise<void> {
     if (!(await this.core.removePersonalProvider(actor.user.user_id, actor.discordId, provider))) {
-      throw new DashboardServiceError("provider_not_found", 404, "The provider was not found.");
+      throw new DashboardServiceError(
+        "provider_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_the_provider_was_not_found"),
+      );
     }
   }
 
@@ -692,7 +730,11 @@ export class DashboardProviderService {
   ) {
     const parsed = customEndpointSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_endpoint", 422, "The custom endpoint settings are invalid.");
+      throw new DashboardServiceError(
+        "invalid_endpoint",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_custom_endpoint_settings_are_invalid"),
+      );
     }
     const input = parsed.data as DashboardCustomEndpointInput;
     const reachability = await this.core.validateCustomEndpoint(input);
@@ -700,11 +742,16 @@ export class DashboardProviderService {
       throw new DashboardServiceError(
         "endpoint_unreachable",
         422,
-        `TomoriBot could not reach this endpoint: ${reachability.reason}`,
+        localizer(dashboardLocale(), "general.dashboard.message_endpoint_unreachable", { reason: reachability.reason }),
       );
     }
     const result = await this.core.registerDashboardCustomEndpoint(this.scope(scopeKind, actor, snapshot), input);
-    if (!result) throw new DashboardServiceError("endpoint_save_failed", 500, "The endpoint was not saved.");
+    if (!result)
+      throw new DashboardServiceError(
+        "endpoint_save_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_the_endpoint_was_not_saved"),
+      );
     return serializeEndpoint(result.customEndpoint);
   }
 
@@ -719,9 +766,18 @@ export class DashboardProviderService {
         ? await this.core.loadServerCustomEndpoints(snapshot.serverId)
         : await this.core.loadPersonalCustomEndpoints(actor.user.user_id);
     const endpoint = endpoints.find((entry) => entry.custom_endpoint_id === endpointId);
-    if (!endpoint) throw new DashboardServiceError("endpoint_not_found", 404, "The endpoint was not found.");
+    if (!endpoint)
+      throw new DashboardServiceError(
+        "endpoint_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_the_endpoint_was_not_found"),
+      );
     if (!(await this.core.removeDashboardCustomEndpoint(this.scope(scopeKind, actor, snapshot), endpoint))) {
-      throw new DashboardServiceError("endpoint_delete_failed", 500, "The endpoint was not removed.");
+      throw new DashboardServiceError(
+        "endpoint_delete_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_the_endpoint_was_not_removed"),
+      );
     }
   }
 
@@ -1045,7 +1101,11 @@ export class DashboardProviderService {
   ) {
     const parsed = openRouterRegistrationSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_openrouter_model", 422, "The OpenRouter model is invalid.");
+      throw new DashboardServiceError(
+        "invalid_openrouter_model",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_openrouter_model_is_invalid"),
+      );
     }
     const result = await this.core.registerDashboardOpenRouterModel(
       this.scope(scopeKind, actor, snapshot),
@@ -1056,14 +1116,22 @@ export class DashboardProviderService {
       throw new DashboardServiceError(
         "openrouter_key_required",
         422,
-        localizer("en-US", "general.dashboard.openrouter_transcription_key_required"),
+        localizer(dashboardLocale(), "general.dashboard.openrouter_transcription_key_required"),
       );
     }
     if (result.status === "invalid_model") {
-      throw new DashboardServiceError("openrouter_model_not_found", 404, "OpenRouter did not return that model.");
+      throw new DashboardServiceError(
+        "openrouter_model_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_openrouter_did_not_return_that_model"),
+      );
     }
     if (result.status === "write_failed") {
-      throw new DashboardServiceError("openrouter_save_failed", 500, "The model registration was not saved.");
+      throw new DashboardServiceError(
+        "openrouter_save_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_the_model_registration_was_not_saved"),
+      );
     }
     return result;
   }
@@ -1076,7 +1144,11 @@ export class DashboardProviderService {
   ): Promise<void> {
     const parsed = openRouterSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_openrouter_model", 422, "The OpenRouter model is invalid.");
+      throw new DashboardServiceError(
+        "invalid_openrouter_model",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_openrouter_model_is_invalid"),
+      );
     }
     const result = await this.core.removeDashboardOpenRouterModel(
       this.scope(scopeKind, actor, snapshot),
@@ -1084,17 +1156,29 @@ export class DashboardProviderService {
       parsed.data.modelName,
     );
     if (result.status === "write_failed") {
-      throw new DashboardServiceError("openrouter_delete_failed", 500, "The model registration was not removed.");
+      throw new DashboardServiceError(
+        "openrouter_delete_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_the_model_registration_was_not_removed"),
+      );
     }
     if (result.status !== "removed") {
-      throw new DashboardServiceError("openrouter_model_not_found", 404, "The registration was not found.");
+      throw new DashboardServiceError(
+        "openrouter_model_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_the_registration_was_not_found"),
+      );
     }
   }
 
   async setFallbacks(snapshot: DashboardGuildSnapshot, value: unknown): Promise<FallbackModelRef[]> {
     const parsed = fallbackSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_fallbacks", 422, "The fallback chain is invalid.");
+      throw new DashboardServiceError(
+        "invalid_fallbacks",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_fallback_chain_is_invalid"),
+      );
     }
     const options = await this.core.loadServerFallbackOptions(snapshot);
     const allowed = new Set(options.map((option) => `${option.ref.type}:${option.ref.id}`));
@@ -1102,13 +1186,21 @@ export class DashboardProviderService {
     for (const ref of parsed.data.refs) {
       const key = `${ref.type}:${ref.id}`;
       if (!allowed.has(key) || seen.has(key) || (ref.type === "llm" && ref.id === snapshot.config.llm_id)) {
-        throw new DashboardServiceError("invalid_fallbacks", 422, "The fallback chain contains an invalid model.");
+        throw new DashboardServiceError(
+          "invalid_fallbacks",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_the_fallback_chain_contains_an_invalid_model"),
+        );
       }
       seen.add(key);
     }
     const refs = parsed.data.refs as FallbackModelRef[];
     if (!(await this.core.setServerFallbacks(snapshot, refs))) {
-      throw new DashboardServiceError("fallback_save_failed", 500, "The fallback chain was not saved.");
+      throw new DashboardServiceError(
+        "fallback_save_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_the_fallback_chain_was_not_saved"),
+      );
     }
     return refs;
   }
@@ -1116,7 +1208,11 @@ export class DashboardProviderService {
   async setPersonalFallbacks(actor: DashboardActor, value: unknown): Promise<FallbackModelRef[]> {
     const parsed = fallbackSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_fallbacks", 422, "The fallback chain is invalid.");
+      throw new DashboardServiceError(
+        "invalid_fallbacks",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_fallback_chain_is_invalid"),
+      );
     }
     const { fallbackOptions } = await this.core.loadPersonalFallbackWorkspace(actor.user.user_id);
     const allowed = new Set(fallbackOptions.map((option) => `${option.ref.type}:${option.ref.id}`));
@@ -1124,12 +1220,20 @@ export class DashboardProviderService {
     for (const ref of parsed.data.refs) {
       const key = `${ref.type}:${ref.id}`;
       if (!allowed.has(key) || seen.has(key)) {
-        throw new DashboardServiceError("invalid_fallbacks", 422, "The fallback chain contains an invalid model.");
+        throw new DashboardServiceError(
+          "invalid_fallbacks",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_the_fallback_chain_contains_an_invalid_model"),
+        );
       }
       seen.add(key);
     }
     if (!(await this.core.setPersonalFallbacks(actor.user.user_id, actor.discordId, parsed.data.refs))) {
-      throw new DashboardServiceError("fallback_save_failed", 500, "The fallback chain was not saved.");
+      throw new DashboardServiceError(
+        "fallback_save_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_the_fallback_chain_was_not_saved"),
+      );
     }
     return parsed.data.refs;
   }
@@ -1137,7 +1241,11 @@ export class DashboardProviderService {
   async setServerModels(snapshot: DashboardGuildSnapshot, value: unknown) {
     const parsed = serverModelsSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_server_models", 422, "The server model selection is invalid.");
+      throw new DashboardServiceError(
+        "invalid_server_models",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_server_model_selection_is_invalid"),
+      );
     }
 
     const workspace = await this.core.loadServerModelWorkspace(snapshot);
@@ -1152,7 +1260,7 @@ export class DashboardProviderService {
       throw new DashboardServiceError(
         "invalid_server_models",
         422,
-        localizer("en-US", "general.dashboard.transcription_unavailable"),
+        localizer(dashboardLocale(), "general.dashboard.transcription_unavailable"),
       );
     }
     for (const kind of kinds) {
@@ -1183,7 +1291,7 @@ export class DashboardProviderService {
           throw new DashboardServiceError(
             "server_model_save_failed",
             500,
-            localizer("en-US", "general.dashboard.transcription_save_failed"),
+            localizer(dashboardLocale(), "general.dashboard.transcription_save_failed"),
           );
         }
       }

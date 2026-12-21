@@ -21,9 +21,19 @@ The Discord commands are available on installations with or without a dashboard.
 
 ## Current Coverage
 
-The dashboard HTML includes the English `interface_` strings as a JSON data
-block. The browser reads it once, independently of public pages and server
-overviews. A failed session lookup offers a retry at the same address.
+The small language button beside **Your design** changes the dashboard in this
+browser. Automatic follows the browser's preferred languages and falls back to
+English. A manual choice sets the `tomori_dashboard_language` preference cookie
+for one year under `/settings`. Selecting Automatic removes it. Changing languages
+reloads the current address after a warning about unsaved edits.
+
+The language middleware keeps the resolved locale local to the request. The
+HTML includes the translated `interface_` strings in a JSON data block. API
+responses use the same locale for labels, hints and errors. The search index
+uses the translated field names. Keep the saved Discord language separate.
+It still controls Discord messages and the persona presets offered during setup.
+Server content, prompts and custom legal pages stay as their authors wrote them.
+A failed session lookup offers a retry at the same address.
 Only a 401 response opens Discord sign-in.
 
 The sidebar opens with the selected server's workspace. `My account` holds

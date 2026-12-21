@@ -72,11 +72,11 @@ Encuentra el código fuente y las formas de ayudar a construir TomoriBot.
 
 ## `/dashboard`
 
-Open the TomoriBot settings dashboard
+Abre el panel de configuración de TomoriBot
 
 | Comando | Resumen |
 |---|---|
-| `/dashboard` | Open the TomoriBot settings dashboard |
+| `/dashboard` | Abre el panel de configuración de TomoriBot |
 
 ## `/donate`
 
@@ -252,7 +252,7 @@ Administra los preajustes de personalidad
 | `/persona generate` | Generación de personalidad con IA (requiere un proveedor compatible) |
 | `/persona import` | Importa una persona desde un PNG, JSON, CHARX o paquete ZIP de TomoriBot |
 | `/persona remove` | Elimina un alter del servidor |
-| `/persona replace` | Replace a persona's character while preserving its identity and memories |
+| `/persona replace` | Cambia el personaje de una persona y conserva su identidad y sus memorias |
 
 ## `/personal`
 

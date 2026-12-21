@@ -72,11 +72,11 @@ TomoriBotのソースコードと貢献方法を確認します。
 
 ## `/dashboard`
 
-Open the TomoriBot settings dashboard
+TomoriBotの設定ダッシュボードを開きます
 
 | コマンド | 概要 |
 |---|---|
-| `/dashboard` | Open the TomoriBot settings dashboard |
+| `/dashboard` | TomoriBotの設定ダッシュボードを開きます |
 
 ## `/donate`
 

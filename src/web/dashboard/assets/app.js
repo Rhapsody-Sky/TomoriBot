@@ -3,37 +3,40 @@
   const app = document.querySelector("#app");
   const initialLoadingScreen = app.querySelector('[data-dashboard-entry="loading"]');
   const toastRegion = document.querySelector("#toast-region");
+  const interfaceCopy = JSON.parse(document.getElementById("dashboard-copy").textContent);
+  const ui = (key) => interfaceCopy[key];
+  const displayLocale = document.documentElement.lang;
   const loginMessages = [
-    "Not today satan",
-    "Vibing",
-    "What do you want",
-    "Beep boop motherfucker",
-    "Touch grass",
-    "Skill issue",
-    "Who summoned me",
-    "I'm literally right here",
-    "Bro...",
-    "Send help (and snacks)",
-    "Tomori.exe has stopped responding",
-    "Out of office: permanently",
-    "Loading... just kidding i'm already here",
-    "This is fine",
-    "Error 404: filter not found",
-    "I'm baby",
-    "BRB fighting a god",
-    "Cosplaying as a functional adult",
-    "I don't have adhd i have... oh look a bird",
-    "Currently accepting headpats",
-    "Do not cite the deep magic to me",
-    "I heard someone was talking about me",
-    "No thoughts just vibes",
-    "Grr i'm scary",
-    "I'm not arguing i'm just explaining why i'm right",
-    "Yapping mode: activated",
-    "I need an adult",
-    "I am an adult... wait",
-    "Dramatic chipmunk energy",
-    "I'm in your walls",
+    ui("not_today_satan"),
+    ui("vibing"),
+    ui("what_do_you_want"),
+    ui("beep_boop_motherfucker"),
+    ui("touch_grass"),
+    ui("skill_issue"),
+    ui("who_summoned_me"),
+    ui("i_m_literally_right_here"),
+    ui("bro"),
+    ui("send_help_and_snacks"),
+    ui("tomori_exe_has_stopped_responding"),
+    ui("out_of_office_permanently"),
+    ui("loading_just_kidding_i_m_already_here"),
+    ui("this_is_fine"),
+    ui("error_404_filter_not_found"),
+    ui("i_m_baby"),
+    ui("brb_fighting_a_god"),
+    ui("cosplaying_as_a_functional_adult"),
+    ui("i_don_t_have_adhd_i_have"),
+    ui("currently_accepting_headpats"),
+    ui("do_not_cite_the_deep_magic_to"),
+    ui("i_heard_someone_was_talking_about_me"),
+    ui("no_thoughts_just_vibes"),
+    ui("grr_i_m_scary"),
+    ui("i_m_not_arguing_i_m_just"),
+    ui("yapping_mode_activated"),
+    ui("i_need_an_adult"),
+    ui("i_am_an_adult_wait"),
+    ui("dramatic_chipmunk_energy"),
+    ui("i_m_in_your_walls"),
   ];
   let loginMessage = loginMessages[Math.floor(Math.random() * loginMessages.length)];
 
@@ -129,7 +132,7 @@
   function updateDesignLightLabels(light) {
     const spread = document.querySelector("[data-design-light-spread]");
     const intensity = document.querySelector("[data-design-light-intensity]");
-    if (spread) spread.value = `${(light.spread / 100).toLocaleString()}×`;
+    if (spread) spread.value = `${(light.spread / 100).toLocaleString(displayLocale)}×`;
     if (intensity) intensity.value = `${light.intensity}%`;
   }
 
@@ -140,9 +143,6 @@
     const toggle = document.querySelector("[data-design-remember]");
     if (toggle) toggle.checked = false;
   });
-
-  const interfaceCopy = JSON.parse(document.getElementById("dashboard-copy").textContent);
-  const ui = (key) => interfaceCopy[key];
 
   const settingsGroups = [
     {
@@ -381,17 +381,17 @@
     const date = new Date(value);
     return Number.isNaN(date.getTime())
       ? ""
-      : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+      : new Intl.DateTimeFormat(displayLocale, { dateStyle: "medium", timeStyle: "short" }).format(date);
   };
 
   const formatStatNumber = (value) =>
-    new Intl.NumberFormat(undefined, {
+    new Intl.NumberFormat(displayLocale, {
       notation: Math.abs(Number(value) || 0) >= 10000 ? "compact" : "standard",
       maximumFractionDigits: 1,
     }).format(Number(value) || 0);
 
   const formatUsd = (value) =>
-    new Intl.NumberFormat(undefined, {
+    new Intl.NumberFormat(displayLocale, {
       style: "currency",
       currency: "USD",
       minimumFractionDigits: Number(value) > 0 && Number(value) < 0.01 ? 4 : 2,
@@ -435,7 +435,7 @@
       const dismiss = document.createElement("button");
       dismiss.type = "button";
       dismiss.textContent = "\u00d7";
-      dismiss.setAttribute("aria-label", state.overview ? ui("dismiss") : "Dismiss message");
+      dismiss.setAttribute("aria-label", state.overview ? ui("dismiss") : ui("dismiss"));
       dismiss.addEventListener("click", () => element.remove());
       element.append(dismiss);
     }
@@ -759,7 +759,7 @@
     const response = await fetch(`${BASE}${path}`, { ...options, headers });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      const error = new Error(data?.error?.message || `Request failed (${response.status})`);
+      const error = new Error(data?.error?.message || `${ui("request_failed")} (${response.status})`);
       error.code = data?.error?.code || "request_failed";
       error.status = response.status;
       error.setupUrl = data?.error?.setupUrl;
@@ -772,7 +772,7 @@
     const response = await fetch(`${BASE}${path}`);
     if (!response.ok) {
       const data = await response.json().catch(() => null);
-      throw new Error(data?.error?.message || `Request failed (${response.status})`);
+      throw new Error(data?.error?.message || `${ui("request_failed")} (${response.status})`);
     }
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
@@ -995,7 +995,7 @@
 
   function guildMemberCount(count) {
     const template = ui(count === 1 ? "overview_member_count_one" : "overview_member_count");
-    return template.replace("{count}", count == null ? "?" : new Intl.NumberFormat().format(count));
+    return template.replace("{count}", count == null ? "?" : new Intl.NumberFormat(displayLocale).format(count));
   }
 
   function serverPickerDialog(guilds) {
@@ -1047,12 +1047,29 @@
       : "";
     const navigationButton = `<button class="button icon menu-toggle" type="button" data-navigation-menu="dashboard-navigation" aria-label="${escapeHtml(ui("navigation_menu"))}">${navigationIcon("menu")}</button>`;
     const home = selected ? "overview" : "site-admin";
-    const brand = `<a class="frame-brand" href="#${home}" data-nav="${home}" aria-label="${escapeHtml(selected ? ui("overview_title") : state.publicSite.copy.title)}"><img src="/settings/assets/tomori_companion_logo.svg" alt=""><span><strong>TomoriBot</strong><small>companion control</small></span></a>`;
+    const brand = `<a class="frame-brand" href="#${home}" data-nav="${home}" aria-label="${escapeHtml(selected ? ui("overview_title") : state.publicSite.copy.title)}"><img src="/settings/assets/tomori_companion_logo.svg" alt=""><span><strong>TomoriBot</strong><small>${escapeHtml(ui("companion_control"))}</small></span></a>`;
+    const languageLabel = escapeHtml(ui("dashboard_language"));
+    const chosen =
+      document.cookie
+        .split("; ")
+        .find((cookie) => cookie.startsWith("tomori_dashboard_language="))
+        ?.split("=")[1] === displayLocale
+        ? displayLocale
+        : "";
+    const automatic = { value: "", label: ui("language_auto") };
+    const languages = [automatic, ...interfaceCopy.languages];
+    const shortName = displayLocale.startsWith("zh-")
+      ? displayLocale.slice(3)
+      : displayLocale.split("-")[0].toUpperCase();
+    const languageButton = `<button class="button small" type="button" popovertarget="dashboard-languages" aria-label="${languageLabel}" data-tooltip="${languageLabel}" aria-expanded="false">${escapeHtml(shortName)}</button>
+      <div id="dashboard-languages" class="action-menu" popover aria-label="${languageLabel}">
+        ${languages.map(({ value, label }) => `<button class="button" type="button" lang="${escapeHtml(value || displayLocale)}" data-dashboard-language="${escapeHtml(value)}" aria-pressed="${value === chosen}">${escapeHtml(label)}${value === chosen ? navigationIcon("check") : ""}</button>`).join("")}
+      </div>`;
     const designButton = `<button class="button" id="design-trigger" type="button" popovertarget="design-settings" aria-label="${escapeHtml(ui("design_title"))}" data-tooltip="${escapeHtml(ui("design_title"))}"><span class="palette-orb" aria-hidden="true"></span><span class="design-label">${escapeHtml(ui("design_title"))}</span></button>`;
     app.innerHTML = `
       <div class="app-frame">
         <header class="topbar">
-          <div class="row">${navigationButton}${brand}</div>${serverButton}<div class="row topbar-end">${designButton}</div>
+          <div class="row">${navigationButton}${brand}</div>${serverButton}<div class="row topbar-end">${languageButton}${designButton}</div>
         </header>
         <div class="shell"><div class="sidebar-rail"><aside class="sidebar" data-variant="detailed">
           ${state.overview || (state.session?.user.isGlobalAdmin && state.publicSite) ? `<button class="button sidebar-search" type="button" data-settings-search-open aria-haspopup="dialog">${navigationIcon("search")}${escapeHtml(ui("settings_search"))}</button>` : ""}
@@ -1083,10 +1100,10 @@
       ${serverPickerDialog(guilds)}
       <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
         <form method="dialog" class="stack">
-          <header class="panel-header"><div class="heading"><p class="eyebrow">Please confirm</p><h2 id="confirm-title">Confirm action</h2><p id="confirm-message"></p></div></header>
+          <header class="panel-header"><div class="heading"><p class="eyebrow">${escapeHtml(ui("please_confirm"))}</p><h2 id="confirm-title">${escapeHtml(ui("confirm_action_2"))}</h2><p id="confirm-message"></p></div></header>
           <div class="actions">
-            <button value="cancel" class="button ">Cancel</button>
-            <button value="confirm" class="button danger">Confirm</button>
+            <button value="cancel" class="button ">${escapeHtml(ui("persona_permissions_cancel"))}</button>
+            <button value="confirm" class="button danger">${escapeHtml(ui("confirm_action"))}</button>
           </div>
         </form>
       </dialog>
@@ -1107,39 +1124,39 @@
       </dialog>
       <dialog id="persona-create-dialog" class="dialog wide" aria-labelledby="persona-create-title">
         <form class="stack" id="persona-create-form">
-          <header class="panel-header"><div class="heading"><p class="eyebrow">New alter persona</p><h2 id="persona-create-title">Create a persona</h2><p>The new persona starts with this server's model configuration. You can refine every field afterward.</p></div></header>
+          <header class="panel-header"><div class="heading"><p class="eyebrow">${escapeHtml(ui("new_alter_persona"))}</p><h2 id="persona-create-title">${escapeHtml(ui("create_a_persona"))}</h2><p>${escapeHtml(ui("new_persona_hint"))}</p></div></header>
           <div class="grid">
-            <label class="field">${fieldLabel("Name", "The display name and first trigger word.")}<input name="nickname" maxlength="100" required></label>
-            <label class="field">${fieldLabel("Trigger words", "Additional comma-separated names or phrases.")}<input name="triggerWords" placeholder="nickname, alias"></label>
-            <label class="field span-all">${fieldLabel("Description", "A concise identity attribute used in conversation context.")}<textarea name="description" rows="3" required></textarea></label>
+            <label class="field">${fieldLabel(ui("nudge_name"), ui("the_display_name_and_first_trigger_word"))}<input name="nickname" maxlength="100" required></label>
+            <label class="field">${fieldLabel(ui("trigger_words"), ui("additional_comma_separated_names_or_phrases"))}<input name="triggerWords" placeholder="${escapeHtml(ui("nickname_alias"))}"></label>
+            <label class="field span-all">${fieldLabel(ui("nudge_persona_interest_description"), ui("a_concise_identity_attribute_used_in_conversation"))}<textarea name="description" rows="3" required></textarea></label>
             <label class="field span-all">${fieldLabel(ui("persona_character_prompt"), ui("persona_character_prompt_hint"))}<textarea name="personaPrompt" rows="5"></textarea></label>
-            <label class="field">${fieldLabel("Sample user message", "Optional first half of an example exchange.")}<textarea name="sampleInput" rows="3"></textarea></label>
-            <label class="field">${fieldLabel("Sample persona reply", "Required when a sample user message is provided.")}<textarea name="sampleOutput" rows="3"></textarea></label>
+            <label class="field">${fieldLabel(ui("sample_user_message"), ui("optional_first_half_of_an_example_exchange"))}<textarea name="sampleInput" rows="3"></textarea></label>
+            <label class="field">${fieldLabel(ui("sample_persona_reply"), ui("required_when_a_sample_user_message_is"))}<textarea name="sampleOutput" rows="3"></textarea></label>
           </div>
           <div class="actions">
-            <button type="button" class="button " data-dialog-close="persona-create-dialog">Cancel</button>
-            <button type="submit" class="button primary">Create persona</button>
+            <button type="button" class="button " data-dialog-close="persona-create-dialog">${escapeHtml(ui("persona_permissions_cancel"))}</button>
+            <button type="submit" class="button primary">${escapeHtml(ui("create_persona"))}</button>
           </div>
         </form>
       </dialog>
       <dialog id="persona-import-dialog" class="dialog" aria-labelledby="persona-import-title">
         <form class="stack" id="persona-import-form">
-          <header class="panel-header"><div class="heading"><h2 id="persona-import-title" tabindex="-1">${escapeHtml(ui("persona_import_title"))}</h2><p>Tomori persona exports and SillyTavern cards are supported as PNG or JSON.</p></div></header>
-          <label class="field">${fieldLabel("Persona file", "The embedded avatar is imported when the PNG contains one.")}<input name="file" type="file" accept=".png,.json,image/png,application/json" required></label>
+          <header class="panel-header"><div class="heading"><h2 id="persona-import-title" tabindex="-1">${escapeHtml(ui("persona_import_title"))}</h2><p>${escapeHtml(ui("tomori_persona_exports_and_sillytavern_cards_are"))}</p></div></header>
+          <label class="field">${fieldLabel(ui("persona_file"), ui("the_embedded_avatar_is_imported_when_the"))}<input name="file" type="file" accept=".png,.json,image/png,application/json" required></label>
           <fieldset class="stack">
-            <legend>Memory identity</legend>
+            <legend>${escapeHtml(ui("memory_identity"))}</legend>
             <label class="choice">
               <input type="radio" name="identityMode" value="fork" checked>
-              <span class="field-label">New identity<small>Starts a separate personal-memory lineage.</small></span>
+              <span class="field-label">${escapeHtml(ui("new_identity"))}<small>${escapeHtml(ui("starts_a_separate_personal_memory_lineage"))}</small></span>
             </label>
             <label class="choice">
               <input type="radio" name="identityMode" value="preserve">
-              <span class="field-label">Preserve identity<small>Reuses the imported lineage when it is available.</small></span>
+              <span class="field-label">${escapeHtml(ui("preserve_identity"))}<small>${escapeHtml(ui("reuses_the_imported_lineage_when_it_is"))}</small></span>
             </label>
           </fieldset>
           <div class="actions">
-            <button type="button" class="button " data-dialog-close="persona-import-dialog">Cancel</button>
-            <button type="submit" class="button primary">Import persona</button>
+            <button type="button" class="button " data-dialog-close="persona-import-dialog">${escapeHtml(ui("persona_permissions_cancel"))}</button>
+            <button type="submit" class="button primary">${escapeHtml(ui("import_persona"))}</button>
           </div>
         </form>
       </dialog>
@@ -1967,14 +1984,15 @@
   }
 
   function filterSettingsSearch(entries, query) {
-    const needle = query.trim().toLocaleLowerCase();
+    const normalize = (value) => value.toLocaleLowerCase().replace(/(\p{L})-(?=\p{L})/gu, "$1");
+    const needle = normalize(query.trim());
     const words = needle.split(/\s+/).filter(Boolean);
     return entries
       .map((entry) => {
-        const title = entry.title.toLocaleLowerCase();
-        const aliases = entry.alias?.toLocaleLowerCase().split("\n") ?? [];
-        const location = `${title} ${entry.path}`.toLocaleLowerCase();
-        const text = `${location} ${aliases.join(" ")} ${entry.hint || ""}`.toLocaleLowerCase();
+        const title = normalize(entry.title);
+        const aliases = entry.alias ? normalize(entry.alias).split("\n") : [];
+        const location = normalize(`${title} ${entry.path}`);
+        const text = normalize(`${location} ${aliases.join(" ")} ${entry.hint || ""}`);
         return {
           entry,
           score: words.every((word) => text.includes(word))
@@ -2238,7 +2256,7 @@
             <p class="banner-text">${escapeHtml(ui("overview_hint"))}</p>
             <div class="chips">
               ${!guild.isDirectMessage && guild.memberCount != null ? `<span class="chip">${navigationIcon("users-round")}${escapeHtml(guildMemberCount(guild.memberCount))}</span>` : ""}
-              <span class="chip">${navigationIcon("user-round")}${escapeHtml(ui(personas.length === 1 ? "overview_persona_count_one" : "overview_persona_count").replace("{count}", new Intl.NumberFormat().format(personas.length)))}</span>
+              <span class="chip">${navigationIcon("user-round")}${escapeHtml(ui(personas.length === 1 ? "overview_persona_count_one" : "overview_persona_count").replace("{count}", new Intl.NumberFormat(displayLocale).format(personas.length)))}</span>
             </div>
           </div>
           <div class="quickbar">
@@ -2334,13 +2352,13 @@
     const usage = statsModelUsage(stats, selectedModel);
     const { models } = usage;
     const totalTokens = usage.inputTokens + usage.outputTokens;
-    const exactNumber = (value) => new Intl.NumberFormat().format(value);
+    const exactNumber = (value) => new Intl.NumberFormat(displayLocale).format(value);
     const row = (model, total = false) => {
       const tokens = model.inputTokens + model.outputTokens;
       const share = totalTokens > 0 ? Math.min(100, (tokens / totalTokens) * 100) : 0;
       return `<tr>
         <th scope="row"><strong>${escapeHtml(model.name)}</strong></th>
-        <td class="num model-share-cell" data-label="${escapeHtml(ui("stats_model_share"))}">${total ? "" : `<span>${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(share)}%</span><div class="share-track" aria-hidden="true"><span data-share-value="${share}"></span></div>`}</td>
+        <td class="num model-share-cell" data-label="${escapeHtml(ui("stats_model_share"))}">${total ? "" : `<span>${new Intl.NumberFormat(displayLocale, { maximumFractionDigits: 1 }).format(share)}%</span><div class="share-track" aria-hidden="true"><span data-share-value="${share}"></span></div>`}</td>
         <td class="num" data-label="${escapeHtml(ui("stats_input"))}">${exactNumber(model.inputTokens)}</td>
         <td class="num" data-label="${escapeHtml(ui("stats_output"))}">${exactNumber(model.outputTokens)}</td>
         <td class="num" data-label="${escapeHtml(ui("stats_total_tokens"))}">${exactNumber(tokens)}</td>
@@ -2393,7 +2411,7 @@
   }
 
   function historyDate(date) {
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(displayLocale, {
       day: "numeric",
       month: "short",
       year: "numeric",
@@ -2408,7 +2426,7 @@
   }
 
   function historyPointValues(point) {
-    const number = (value) => new Intl.NumberFormat().format(value);
+    const number = (value) => new Intl.NumberFormat(displayLocale).format(value);
     return `<strong>${escapeHtml(historyPointLabel(point))}</strong><div class="row"><span>${escapeHtml(ui("stats_input"))}: <b>${number(point.inputTokens)}</b></span><span>${escapeHtml(ui("stats_output"))}: <b>${number(point.outputTokens)}</b></span><span>${escapeHtml(ui("stats_total_tokens"))}: <b>${number(point.inputTokens + point.outputTokens)}</b></span></div>`;
   }
 
@@ -2460,7 +2478,7 @@
     const maximum = Math.max(1, ...points.map((point) => point.inputTokens + point.outputTokens));
     const peakIndex = points.findIndex((point) => point.inputTokens + point.outputTokens === maximum);
     const selectedIndex = Math.max(0, peakIndex);
-    const number = (value) => new Intl.NumberFormat().format(value);
+    const number = (value) => new Intl.NumberFormat(displayLocale).format(value);
     const totalTokens = usage.inputTokens + usage.outputTokens;
     return `<div class="split">
       <section class="card" data-usage-history>
@@ -2497,7 +2515,7 @@
                   const share = totalTokens
                     ? Math.min(100, ((model.inputTokens + model.outputTokens) / totalTokens) * 100)
                     : 0;
-                  return `<div><div class="share-line"><strong>${escapeHtml(model.name)}</strong><span>${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(share)}%</span></div><div class="share-track" aria-hidden="true"><span data-share-value="${share}"></span></div></div>`;
+                  return `<div><div class="share-line"><strong>${escapeHtml(model.name)}</strong><span>${new Intl.NumberFormat(displayLocale, { maximumFractionDigits: 1 }).format(share)}%</span></div><div class="share-track" aria-hidden="true"><span data-share-value="${share}"></span></div></div>`;
                 })
                 .join("")
             : `<p class="hint">${escapeHtml(ui("stats_empty"))}</p>`
@@ -3050,7 +3068,7 @@
       ? ui("spotlight_expires").replace("{date}", () => formatDate(expiresAt))
       : ui("spotlight_permanent");
     const shortDate = expiresAt
-      ? new Intl.DateTimeFormat(undefined, { day: "numeric", month: "numeric" }).format(new Date(expiresAt))
+      ? new Intl.DateTimeFormat(displayLocale, { day: "numeric", month: "numeric" }).format(new Date(expiresAt))
       : "";
     const auto = personas.find(({ personaId }) => personaId === spotlight.autoTriggerPersonaId);
     const trigger = auto ? escapeHtml(ui("spotlight_auto_summary").replace("{persona}", () => auto.nickname)) : "";
@@ -3637,10 +3655,11 @@
     const copy = global
       ? ""
       : personal
-        ? "Private facts about you that are only available to this persona when you are around."
-        : state.overview.canManage
-          ? `Shared facts for ${persona.nickname}. As an administrator, you can manage every entry.`
-          : `Shared facts you personally taught ${persona.nickname}. Other members' entries remain hidden.`;
+        ? ui("private_facts_about_you_that_are_only")
+        : ui(state.overview.canManage ? "memory_shared_admin" : "memory_shared_own").replace(
+            "{persona}",
+            () => persona.nickname,
+          );
     const transferAttributes = personal
       ? ""
       : ` aria-disabled="true" data-tooltip="${escapeHtml(ui("memory_server_transfer_unavailable"))}"`;
@@ -3759,7 +3778,7 @@
     status.innerHTML = loadingBar(ui("memory_loading"));
     try {
       const { count } = await api(personalStmPath);
-      status.textContent = ui("personal_stm_count").replace("{count}", count.toLocaleString());
+      status.textContent = ui("personal_stm_count").replace("{count}", count.toLocaleString(displayLocale));
     } catch {
       status.textContent = ui("personal_stm_load_failed");
     } finally {
@@ -4024,7 +4043,7 @@
         const totals = document.querySelector("[data-lorebook-totals]");
         if (totals) {
           const entries = data.books.reduce((sum, book) => sum + book.entryCount, 0);
-          const count = new Intl.NumberFormat();
+          const count = new Intl.NumberFormat(displayLocale);
           totals.innerHTML = `<span class="chip">${navigationIcon("book-open")}${escapeHtml(ui(data.books.length === 1 ? "lorebook_book_count_one" : "lorebook_book_count").replace("{count}", count.format(data.books.length)))}</span>
             <span class="chip">${escapeHtml(ui(entries === 1 ? "lorebook_collection_entry_count_one" : "lorebook_collection_entry_count").replace("{count}", count.format(entries)))}</span>`;
           totals.hidden = false;
@@ -4168,7 +4187,7 @@
     if (!entry.enabled) return ui("lorebook_usage_disabled");
     if (entry.trigger_chance === 0) return ui("lorebook_usage_zero");
     if (entry.constant) return ui("lorebook_usage_always");
-    const list = new Intl.ListFormat("en-US", { style: "long", type: "conjunction" });
+    const list = new Intl.ListFormat(displayLocale, { style: "long", type: "conjunction" });
     const words = (keys) => list.format(keys.map((key) => `"${key}"`));
     const sentences = [
       ui("lorebook_usage_keys")
@@ -6315,7 +6334,7 @@
 
   function selectOptions(field, value) {
     if (field.type === "persona") {
-      return `<option value="">None</option>${state.overview.personas
+      return `<option value="">${escapeHtml(ui("channel_none"))}</option>${state.overview.personas
         .map(
           (persona) =>
             `<option value="${persona.personaId}"${Number(value) === persona.personaId ? " selected" : ""}>${escapeHtml(persona.nickname)}</option>`,
@@ -7012,7 +7031,7 @@
   }
 
   function showMotionPreview(form, preview) {
-    const seconds = new Intl.NumberFormat(undefined, {
+    const seconds = new Intl.NumberFormat(displayLocale, {
       style: "unit",
       unit: "second",
       unitDisplay: "narrow",
@@ -7450,7 +7469,7 @@
             : "",
         ) +
         (triggers.length
-          ? `<div class="rows">${triggers.map((entry, index) => `<div class="item"><div><strong>#${escapeHtml(channelName(entry.channel_disc_id))}</strong><div class="item-meta"><span>${escapeHtml(personaName(entry.persona_id))}</span><span>${escapeHtml(ui("random_schedule_next"))} <time datetime="${escapeHtml(entry.next_trigger_at)}">${escapeHtml(new Date(entry.next_trigger_at).toLocaleString())}</time></span></div></div><div class="item-actions"><button class="button small" type="button" data-schedule-edit="${index}" aria-haspopup="dialog">${escapeHtml(ui("random_schedule_edit"))}</button><button class="button small icon danger" type="button" data-schedule-remove="${index}" aria-label="${escapeHtml(ui("random_schedule_remove"))}" data-tooltip="${escapeHtml(ui("random_schedule_remove"))}">${navigationIcon("trash-2")}</button></div></div>`).join("")}</div>`
+          ? `<div class="rows">${triggers.map((entry, index) => `<div class="item"><div><strong>#${escapeHtml(channelName(entry.channel_disc_id))}</strong><div class="item-meta"><span>${escapeHtml(personaName(entry.persona_id))}</span><span>${escapeHtml(ui("random_schedule_next"))} <time datetime="${escapeHtml(entry.next_trigger_at)}">${escapeHtml(new Date(entry.next_trigger_at).toLocaleString(displayLocale))}</time></span></div></div><div class="item-actions"><button class="button small" type="button" data-schedule-edit="${index}" aria-haspopup="dialog">${escapeHtml(ui("random_schedule_edit"))}</button><button class="button small icon danger" type="button" data-schedule-remove="${index}" aria-label="${escapeHtml(ui("random_schedule_remove"))}" data-tooltip="${escapeHtml(ui("random_schedule_remove"))}">${navigationIcon("trash-2")}</button></div></div>`).join("")}</div>`
           : `<p class="hint">${escapeHtml(ui("random_schedule_empty"))}</p>`);
       const openEditor = (button, entry) =>
         openRandomScheduleEditor(button, host, path, candidates, personas, entry, channelName, personaName);
@@ -7742,7 +7761,7 @@
           <th scope="row">${escapeHtml(name)}</th>
           <td>${escapeHtml(ui(`model_${endpoint.capability}`))}</td>
           <td>${escapeHtml(endpoint.apiStyle)}</td>
-          <td class="num">${endpoint.numCtx ? new Intl.NumberFormat().format(endpoint.numCtx) : "&ndash;"}</td>
+          <td class="num">${endpoint.numCtx ? new Intl.NumberFormat(displayLocale).format(endpoint.numCtx) : "&ndash;"}</td>
           <td>${renderProviderModelFeatures({ ...endpoint, supportsStructuredOutput: endpoint.supportsStructOutput })}</td>
           <td data-provider-model-actions>${edit}</td>
         </tr>`;
@@ -7793,16 +7812,16 @@
     const workspace = data.models;
     if (!workspace) return "";
     const fields = [
-      ["text", "Primary text model", "Used for normal server conversations.", false],
-      ["vision", "Vision model", "Used when the primary text model cannot inspect images.", true],
-      ["embedding", "Embedding model", "Creates and searches vectors for memories and documents.", false],
-      ["image", "Image model", "Default model for standard image generation providers.", true],
-      ["imageNai", "NovelAI image model", "Dedicated model used by the NovelAI image pipeline.", true],
-      ["video", "Video model", "Default model used for video generation.", false],
+      ["text", ui("fallback_primary"), ui("used_for_normal_server_conversations"), false],
+      ["vision", ui("model_vision"), ui("used_when_the_primary_text_model_cannot"), true],
+      ["embedding", ui("model_embedding"), ui("creates_and_searches_vectors_for_memories_and"), false],
+      ["image", ui("model_image"), ui("default_model_for_standard_image_generation_providers"), true],
+      ["imageNai", ui("model_image_nai"), ui("dedicated_model_used_by_the_novelai_image"), true],
+      ["video", ui("model_video"), ui("default_model_used_for_video_generation"), false],
     ];
     const renderOptions = (kind, allowNone) => {
       const selected = workspace.selected?.[kind] ?? null;
-      const noneLabel = selected === null && !allowNone ? "Not configured" : "Disabled";
+      const noneLabel = selected === null && !allowNone ? ui("not_configured") : ui("channel_off");
       const none = allowNone || selected === null ? `<option value="">${noneLabel}</option>` : "";
       const options = (workspace.options?.[kind] || [])
         .map(
@@ -8064,7 +8083,7 @@
               value && !(data.fallbackOptions || []).some((option) => `${option.ref.type}:${option.ref.id}` === value)
                 ? `<option value="${value}" selected>${escapeHtml(ui("fallback_unavailable"))} (${escapeHtml(value)})</option>`
                 : "";
-            return `<li data-fallback-slot${index > lastFilled + 1 ? " hidden" : ""}><label class="field">${fieldLabel(`Fallback ${index + 1}`)}<select name="fallback-${index}"><option value="">None</option>${unavailable}${options}</select></label></li>`;
+            return `<li data-fallback-slot${index > lastFilled + 1 ? " hidden" : ""}><label class="field">${fieldLabel(ui("fallback_position").replace("{position}", index + 1))}<select name="fallback-${index}"><option value="">${escapeHtml(ui("channel_none"))}</option>${unavailable}${options}</select></label></li>`;
           })
           .join("")}
       </ol>
@@ -8359,17 +8378,17 @@
 
   function renderProviderEndpointFields() {
     return `<div class="grid">
-            <label class="field">${fieldLabel("Internal label", "Stable letters, numbers, underscores, or dashes used to identify this endpoint.")}<input name="label" pattern="[A-Za-z0-9_\\-]+" maxlength="48" required></label>
-            <label class="field span-all">${fieldLabel("Endpoint URL", "Base URL Tomori connects to. It is tested before registration.")}<input name="endpointUrl" type="url" required></label>
-            <label class="field">${fieldLabel("Capability", "Type of generation or processing this connection provides.")}<select name="capability">
-              <option value="text">Text</option><option value="embedding">Embeddings</option><option value="image">Images</option><option value="video">Video</option><option value="speech">Speech</option><option value="transcription">Transcription</option>
+            <label class="field">${fieldLabel(ui("internal_label"), ui("stable_letters_numbers_underscores_or_dashes_used"))}<input name="label" pattern="[A-Za-z0-9_\\-]+" maxlength="48" required></label>
+            <label class="field span-all">${fieldLabel(ui("endpoint_edit_url"), ui("base_url_tomori_connects_to_it_is"))}<input name="endpointUrl" type="url" required></label>
+            <label class="field">${fieldLabel(ui("connection_model_capability"), ui("type_of_generation_or_processing_this_connection"))}<select name="capability">
+              <option value="text">${escapeHtml(ui("nudge_text_models"))}</option><option value="embedding">${escapeHtml(ui("embeddings"))}</option><option value="image">${escapeHtml(ui("persona_images_tab"))}</option><option value="video">${escapeHtml(ui("motion_source"))}</option><option value="speech">${escapeHtml(ui("speech"))}</option><option value="transcription">${escapeHtml(ui("transcription"))}</option>
             </select></label>
-            <label class="field">${fieldLabel("API style", "Protocol and request format implemented by the endpoint.")}<select name="apiStyle">
-              <option value="openai-compatible">OpenAI compatible</option><option value="comfyui">ComfyUI</option><option value="ollama-native">Ollama native</option><option value="elevenlabs">ElevenLabs</option><option value="elevenlabs-transcription">ElevenLabs transcription</option><option value="tts-clone">TTS clone</option><option value="openai-compatible-transcription">OpenAI transcription</option>
+            <label class="field">${fieldLabel(ui("connection_model_api_style"), ui("protocol_and_request_format_implemented_by_the"))}<select name="apiStyle">
+              <option value="openai-compatible">${escapeHtml(ui("openai_compatible"))}</option><option value="comfyui">ComfyUI</option><option value="ollama-native">${escapeHtml(ui("ollama_native"))}</option><option value="elevenlabs">ElevenLabs</option><option value="elevenlabs-transcription">${escapeHtml(ui("elevenlabs_transcription"))}</option><option value="tts-clone">${escapeHtml(ui("tts_clone"))}</option><option value="openai-compatible-transcription">${escapeHtml(ui("openai_transcription"))}</option>
             </select></label>
-            <label class="field">${fieldLabel("Model name", "Optional model identifier sent to endpoints that host more than one model.")}<input name="modelName" maxlength="180"></label>
-            <label class="field">${fieldLabel("Auth token", "Optional bearer token or API secret, stored encrypted.")}<input name="authToken" type="password" autocomplete="new-password"></label>
-            <label class="field">${fieldLabel("Context size", "Maximum context window reported for this text model, in tokens.")}<input name="numCtx" type="number" min="512" max="2000000"></label>
+            <label class="field">${fieldLabel(ui("model_name"), ui("optional_model_identifier_sent_to_endpoints_that"))}<input name="modelName" maxlength="180"></label>
+            <label class="field">${fieldLabel(ui("auth_token"), ui("optional_bearer_token_or_api_secret_stored"))}<input name="authToken" type="password" autocomplete="new-password"></label>
+            <label class="field">${fieldLabel(ui("context_size"), ui("maximum_context_window_reported_for_this_text"))}<input name="numCtx" type="number" min="512" max="2000000"></label>
           </div>
           <fieldset class="subsection">
             <legend>${escapeHtml(ui("endpoint_features"))}</legend>
@@ -8396,9 +8415,9 @@
     return `<dialog id="provider-dialog" aria-labelledby="provider-dialog-title">
         <form class="stack" id="provider-credential-form" data-provider-scope="${scope}">
           <div class="panel-header"><div class="heading"><p class="eyebrow">${escapeHtml(ui("connections"))}</p><h2 id="provider-dialog-title">${escapeHtml(ui("add_provider"))}</h2></div></div>
-          <label class="field">${fieldLabel("Provider", "Service this credential belongs to and the capabilities it may unlock.")}<select name="provider">${providerChoiceOptions(data)}<option value="other">${escapeHtml(ui("provider_other"))}</option></select></label>
+          <label class="field">${fieldLabel(ui("connection_provider"), ui("service_this_credential_belongs_to_and_the"))}<select name="provider">${providerChoiceOptions(data)}<option value="other">${escapeHtml(ui("provider_other"))}</option></select></label>
           <fieldset data-provider-key-fields>
-            <label class="field">${fieldLabel("API key", ui("provider_key_hint"))}<input name="apiKey" type="password" autocomplete="new-password" minlength="10" required></label>
+            <label class="field">${fieldLabel(ui("api_key"), ui("provider_key_hint"))}<input name="apiKey" type="password" autocomplete="new-password" minlength="10" required></label>
           </fieldset>
           <fieldset class="stack" data-provider-endpoint-fields hidden disabled>
             <legend>${escapeHtml(ui("endpoint_register_new"))}</legend>
@@ -8584,7 +8603,7 @@
       state.providerData[scope] = data;
       const expectedView = scope === "personal" ? "personal-providers" : "server-providers";
       if (state.view === expectedView) renderView();
-      if (notify) toast("Providers refreshed");
+      if (notify) toast(ui("providers_refreshed"));
       return true;
     } catch (error) {
       if (!current()) return false;
@@ -8740,7 +8759,7 @@
     }
   }
 
-  async function refreshOverview(message = "Dashboard refreshed", discardKeys = []) {
+  async function refreshOverview(message = ui("dashboard_refreshed"), discardKeys = []) {
     if (!(await loadCurrentOverview())) return;
     discardKeys.forEach((key) => {
       drafts.delete(key);
@@ -8783,12 +8802,12 @@
   }
 
   async function deleteProvider(provider) {
-    if (!(await confirmAction("Remove provider?", "The encrypted personal provider profile will be deleted."))) return;
+    if (!(await confirmAction(ui("remove_provider"), ui("the_encrypted_personal_provider_profile_will_be")))) return;
     try {
       await api(`/guilds/${state.guildId}/providers/personal/${encodeURIComponent(provider)}`, {
         method: "DELETE",
       });
-      await refreshProviders("personal", "Provider removed");
+      await refreshProviders("personal", ui("provider_removed"));
     } catch (error) {
       toast(error.message, "error");
     }
@@ -9429,18 +9448,12 @@
   }
 
   async function deleteEndpoint(scope, endpointId) {
-    if (
-      !(await confirmAction(
-        "Remove connection?",
-        "This removes the endpoint connection and all models registered on it. Active text providers must be changed first.",
-      ))
-    )
-      return;
+    if (!(await confirmAction(ui("remove_connection"), ui("this_removes_the_endpoint_connection_and_all")))) return;
     try {
       await api(`/guilds/${state.guildId}/providers/${scope}/endpoints/${endpointId}`, {
         method: "DELETE",
       });
-      await refreshProviders(scope, "Endpoint removed");
+      await refreshProviders(scope, ui("endpoint_removed"));
     } catch (error) {
       toast(error.message, "error");
     }
@@ -9720,7 +9733,7 @@
       if (overview !== state.overview) return;
       delete state.personaTestChats[personaId];
       state.personaId = 0;
-      await refreshPersonas(0, "Persona deleted");
+      await refreshPersonas(0, ui("persona_deleted"));
     } catch (error) {
       if (overview === state.overview) toast(error.message, "error");
     }
@@ -9734,7 +9747,7 @@
       await api(`/guilds/${state.guildId}/personas/${personaId}/dialogues/${index}`, { method: "DELETE" });
       if (overview !== state.overview) return;
       shiftPersonaEntryDrafts(personaId, "dialogue", index);
-      await refreshPersonas(personaId, "Sample dialogue deleted");
+      await refreshPersonas(personaId, ui("sample_dialogue_deleted"));
     } catch (error) {
       if (overview === state.overview) toast(error.message, "error");
     }
@@ -9923,6 +9936,19 @@
   });
 
   async function handleDashboardAction(event) {
+    const language = event.target.closest("[data-dashboard-language]");
+    if (language) {
+      if (savingForms) return toast(ui("saving"));
+      if (language.getAttribute("aria-pressed") === "true") return;
+      if ((drafts.size || personaEntryDrafts.size) && !(await confirmAction(ui("discard_title"), ui("leave_detail"))))
+        return;
+      const code = language.dataset.dashboardLanguage;
+      document.cookie = `tomori_dashboard_language=${encodeURIComponent(code)}; Path=/settings; SameSite=Lax; Max-Age=${code ? 31536000 : 0}${location.protocol === "https:" ? "; Secure" : ""}`;
+      drafts.clear();
+      personaEntryDrafts.clear();
+      window.location.reload();
+      return;
+    }
     const logitAction = event.target.closest("[data-logit-open], [data-logit-remove]");
     if (logitAction) {
       if (savingForms) return;
@@ -10682,7 +10708,7 @@
     if (event.target.closest('[data-memory-import]:not([aria-disabled="true"])'))
       document.querySelector("#memory-import-file")?.click();
     const providerRefresh = event.target.closest("[data-provider-refresh]");
-    if (providerRefresh) await refreshProviders(providerRefresh.dataset.providerRefresh, "Providers refreshed");
+    if (providerRefresh) await refreshProviders(providerRefresh.dataset.providerRefresh, ui("providers_refreshed"));
     const draftingRefresh = event.target.closest("[data-drafting-refresh]");
     if (draftingRefresh) return loadDraftingPanel(draftingRefresh.closest("#response-drafting-workspace"));
     const providerDelete = event.target.closest("[data-provider-delete]");
@@ -10870,7 +10896,7 @@
           body,
         });
         if (overview !== state.overview) return;
-        await refreshPersonas(personaId, "Avatar updated");
+        await refreshPersonas(personaId, ui("avatar_updated"));
       } catch (error) {
         avatarInput.disabled = false;
         if (overview === state.overview) toast(error.message, "error");
@@ -10996,7 +11022,7 @@
         document.querySelector("#persona-create-dialog")?.close();
         form.reset();
         state.personaPanel = "identity";
-        await refreshPersonas(result?.persona?.personaId, "Persona created");
+        await refreshPersonas(result?.persona?.personaId, ui("persona_created"));
       } catch (error) {
         toast(error.message, "error");
       }
@@ -11038,7 +11064,7 @@
         document.querySelector("#persona-import-dialog")?.close();
         form.reset();
         state.personaPanel = "identity";
-        await refreshPersonas(result?.persona?.personaId, "Persona imported");
+        await refreshPersonas(result?.persona?.personaId, ui("persona_imported"));
       } catch (error) {
         toast(error.message, "error");
       }
@@ -11122,7 +11148,7 @@
         form.reset();
         form.closest("dialog")?.close();
         if (!endpoint) state.providerConnection[scope] = `provider:${provider}`;
-        toast(endpoint ? "Endpoint tested and registered" : "Provider key stored");
+        toast(endpoint ? ui("endpoint_tested_and_registered") : ui("provider_key_stored"));
         await refreshProviders(scope);
       } catch (error) {
         if (endpoint) showFormError(form, error);
@@ -11187,7 +11213,7 @@
           });
         });
         completeFormSave(form);
-        toast("Primary models saved");
+        toast(ui("primary_models_saved"));
         await refreshProviders("server");
       } catch (error) {
         toast(error.message, "error");

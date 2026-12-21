@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import type { Guild } from "discord.js";
 import { z } from "zod";
 import { log } from "@/utils/misc/logger";
@@ -26,7 +27,7 @@ const actionSchema = z.discriminatedUnion("action", [
 ]);
 
 function moderationError(code: string, status: DashboardServiceError["status"], key = code) {
-  return new DashboardServiceError(code, status, localizer("en-US", `general.dashboard.${key}`));
+  return new DashboardServiceError(code, status, localizer(dashboardLocale(), `general.dashboard.${key}`));
 }
 
 async function loadScope(guildId: string, serverId: number) {

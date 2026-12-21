@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { type Client, DiscordAPIError, type Guild, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
 import type { Context } from "hono";
@@ -192,6 +193,20 @@ export async function getSharedGuilds(
   session: DashboardSession,
   client: Client,
   core: Pick<TomoriDashboardCore, "loadGuildSnapshot">,
+) {
+  const guilds = await loadSharedGuilds(session, client, core);
+  if (!guilds.some((guild) => guild.isDirectMessage)) return guilds;
+  return guilds.map((guild) =>
+    guild.isDirectMessage
+      ? { ...guild, name: localizer(dashboardLocale(), "general.dashboard.direct_messages") }
+      : guild,
+  );
+}
+
+async function loadSharedGuilds(
+  session: DashboardSession,
+  client: Client,
+  core: Pick<TomoriDashboardCore, "loadGuildSnapshot">,
 ): Promise<DashboardGuild[]> {
   const cacheAge = session.guildCache ? Date.now() - session.guildCache.fetchedAt : null;
   if (session.guildCache && cacheAge !== null && cacheAge < GUILD_CACHE_TTL_MS) {
@@ -221,7 +236,7 @@ export async function getSharedGuilds(
       if (await core.loadGuildSnapshot(session.user.id)) {
         guilds.push({
           id: session.user.id,
-          name: localizer("en-US", "general.dashboard.direct_messages"),
+          name: "",
           iconUrl: discordAvatarUrl(session.user),
           memberCount: null,
           canManage: true,
@@ -255,7 +270,11 @@ export async function fetchDashboardGuildMember(guild: Guild, userId: string) {
     return await guild.members.fetch({ user: userId, force: true });
   } catch (error) {
     if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMember) return null;
-    throw new DashboardServiceError("discord_unavailable", 502, "Discord is unavailable.");
+    throw new DashboardServiceError(
+      "discord_unavailable",
+      502,
+      localizer(dashboardLocale(), "general.dashboard.message_discord_is_unavailable"),
+    );
   }
 }
 

@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { CooldownType, responseRuleCheckerRefSchema, utcOffsetSchema, type UserRow } from "@/types/db/schema";
 import { findHumanizerDependencyViolation, HUMANIZER_TOGGLES } from "@/constants/humanizer";
 import { resolvePrefillBlocker } from "@/utils/chat/assistantPrefill";
@@ -161,7 +162,7 @@ export class DashboardSettingsService {
       throw new DashboardServiceError(
         "invalid_stm_categories",
         422,
-        localizer("en-US", "general.dashboard.stm_categories_invalid"),
+        localizer(dashboardLocale(), "general.dashboard.stm_categories_invalid"),
       );
     }
     const categories = parsed.data.categories.length
@@ -176,7 +177,7 @@ export class DashboardSettingsService {
       throw new DashboardServiceError(
         "stm_categories_update_failed",
         500,
-        localizer("en-US", "general.dashboard.stm_categories_failed"),
+        localizer(dashboardLocale(), "general.dashboard.stm_categories_failed"),
       );
     }
     return categories;
@@ -193,14 +194,14 @@ export class DashboardSettingsService {
       throw new DashboardServiceError(
         "persona_not_found",
         404,
-        localizer("en-US", "general.dashboard.naming_persona_missing"),
+        localizer(dashboardLocale(), "general.dashboard.naming_persona_missing"),
       );
     const parsed = personaNamingSchema.safeParse(value);
     if (!parsed.success) {
       throw new DashboardServiceError(
         "invalid_persona_naming",
         422,
-        localizer("en-US", "general.dashboard.naming_invalid"),
+        localizer(dashboardLocale(), "general.dashboard.naming_invalid"),
       );
     }
     const preference = { ...parsed.data, nickname: parsed.data.nickname || null };
@@ -214,7 +215,7 @@ export class DashboardSettingsService {
       throw new DashboardServiceError(
         "persona_naming_update_failed",
         500,
-        localizer("en-US", "general.dashboard.naming_failed"),
+        localizer(dashboardLocale(), "general.dashboard.naming_failed"),
       );
     return preference;
   }
@@ -222,7 +223,11 @@ export class DashboardSettingsService {
   async updateProfile(userId: number, userDiscordId: string, value: unknown): Promise<RegisteredDashboardUser> {
     const parsed = profileSchema.safeParse(value);
     if (!parsed.success || Object.keys(parsed.data).length === 0) {
-      throw new DashboardServiceError("invalid_profile", 422, "The profile settings are invalid.");
+      throw new DashboardServiceError(
+        "invalid_profile",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_profile_settings_are_invalid"),
+      );
     }
     const { user_nickname, prefix_override, suffix_override, language_pref, ...patch } = parsed.data;
     const hasNaming = user_nickname !== undefined || prefix_override !== undefined || suffix_override !== undefined;
@@ -241,7 +246,7 @@ export class DashboardSettingsService {
         throw new DashboardServiceError(
           "profile_naming_failed",
           500,
-          localizer("en-US", "general.dashboard.naming_failed"),
+          localizer(dashboardLocale(), "general.dashboard.naming_failed"),
         );
       }
     }
@@ -251,20 +256,29 @@ export class DashboardSettingsService {
         throw new DashboardServiceError(
           "profile_language_failed",
           result.status === "invalid-value" ? 422 : 500,
-          localizer("en-US", "general.dashboard.interface_discord_language_failed"),
+          localizer(dashboardLocale(), "general.dashboard.interface_discord_language_failed"),
         );
       }
     }
     if (updated && (hasNaming || language_pref !== undefined)) updated = await this.core.loadUser(userDiscordId);
     if (!updated?.user_id) {
-      throw new DashboardServiceError("profile_update_failed", 500, "Profile settings were not saved.");
+      throw new DashboardServiceError(
+        "profile_update_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_profile_settings_were_not_saved"),
+      );
     }
     return updated as RegisteredDashboardUser;
   }
 
   async setPersonalRandomizer(userId: number, userDiscordId: string, value: unknown) {
     const parsed = randomizerSchema.safeParse(value);
-    if (!parsed.success) throw new DashboardServiceError("invalid_profile", 422, "The profile settings are invalid.");
+    if (!parsed.success)
+      throw new DashboardServiceError(
+        "invalid_profile",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_profile_settings_are_invalid"),
+      );
     const result = await this.core.setPersonalRandomizer({
       userId,
       userDiscId: userDiscordId,
@@ -275,7 +289,7 @@ export class DashboardSettingsService {
         "personal_randomizer_failed",
         result.status === "requires-fallbacks" ? 422 : 500,
         localizer(
-          "en-US",
+          dashboardLocale(),
           result.status === "requires-fallbacks"
             ? "general.dashboard.interface_personal_randomizer_requires_fallbacks"
             : "general.dashboard.interface_personal_randomizer_failed",
@@ -291,7 +305,7 @@ export class DashboardSettingsService {
       throw new DashboardServiceError(
         "invalid_drafting_selection",
         422,
-        localizer("en-US", "general.dashboard.interface_drafting_invalid_selection"),
+        localizer(dashboardLocale(), "general.dashboard.interface_drafting_invalid_selection"),
       );
     }
     const result = await this.core.setDraftingSelection(snapshot, parsed.data);
@@ -300,7 +314,7 @@ export class DashboardSettingsService {
         "drafting_selection_failed",
         result === "write-failed" ? 500 : 422,
         localizer(
-          "en-US",
+          dashboardLocale(),
           result === "write-failed"
             ? "general.dashboard.interface_drafting_save_failed"
             : "general.dashboard.interface_drafting_invalid_selection",
@@ -316,7 +330,12 @@ export class DashboardSettingsService {
     validChannelIds: Set<string>,
   ) {
     const patch = parseSettingsPatch(sectionId, value);
-    if (!patch) throw new DashboardServiceError("invalid_settings", 422, "The settings are invalid.");
+    if (!patch)
+      throw new DashboardServiceError(
+        "invalid_settings",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_settings_are_invalid"),
+      );
 
     this.assertDiscordReferences(snapshot, sectionId, patch, validChannelIds);
     if (
@@ -328,7 +347,7 @@ export class DashboardSettingsService {
       throw new DashboardServiceError(
         "cooldown_duration_required",
         422,
-        localizer("en-US", "general.dashboard.response_cooldown_duration_required"),
+        localizer(dashboardLocale(), "general.dashboard.response_cooldown_duration_required"),
       );
     }
     if (sectionId === "chat" && "system_prompt" in patch) {
@@ -346,7 +365,7 @@ export class DashboardSettingsService {
       throw new DashboardServiceError(
         "invalid_humanizer",
         422,
-        localizer("en-US", "general.dashboard.humanizer_requires_streaming"),
+        localizer(dashboardLocale(), "general.dashboard.humanizer_requires_streaming"),
       );
     }
     if (sectionId === "chat" && patch.response_prefill) {
@@ -355,12 +374,17 @@ export class DashboardSettingsService {
         throw new DashboardServiceError(
           "prefill_unsupported",
           422,
-          "The active model does not support assistant prefill.",
+          localizer(dashboardLocale(), "general.dashboard.message_the_active_model_does_not_support_assistant"),
         );
       }
     }
     const config = await this.core.updateSettings(snapshot, sectionId, patch);
-    if (!config) throw new DashboardServiceError("settings_update_failed", 500, "The settings were not saved.");
+    if (!config)
+      throw new DashboardServiceError(
+        "settings_update_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_the_settings_were_not_saved"),
+      );
     return config;
   }
 
@@ -369,18 +393,23 @@ export class DashboardSettingsService {
     personaId: number,
     section: z.infer<typeof personaSettingsSectionSchema>,
     value: unknown,
-    locale = "en-US",
+    locale = dashboardLocale(),
   ): Promise<string | undefined> {
     let updated = false;
     switch (section) {
       case "identity": {
         const parsed = personaIdentitySchema.safeParse(value);
-        if (!parsed.success) throw new DashboardServiceError("invalid_persona", 422, "Invalid persona identity.");
+        if (!parsed.success)
+          throw new DashboardServiceError(
+            "invalid_persona",
+            422,
+            localizer(dashboardLocale(), "general.dashboard.message_invalid_persona_identity"),
+          );
         if (await this.core.hasPersonaNicknameConflict(snapshot, personaId, parsed.data.nickname)) {
           throw new DashboardServiceError(
             "persona_name_conflict",
             409,
-            "Another persona on this server already uses that name.",
+            localizer(dashboardLocale(), "general.dashboard.message_another_persona_on_this_server_already_uses"),
           );
         }
         updated = await this.core.updatePersonaIdentity(snapshot, personaId, parsed.data as PersonaIdentityPatch);
@@ -404,7 +433,12 @@ export class DashboardSettingsService {
       }
       case "prompt": {
         const parsed = personaPromptSchema.safeParse(value);
-        if (!parsed.success) throw new DashboardServiceError("invalid_persona", 422, "Invalid persona prompt.");
+        if (!parsed.success)
+          throw new DashboardServiceError(
+            "invalid_persona",
+            422,
+            localizer(dashboardLocale(), "general.dashboard.message_invalid_persona_prompt"),
+          );
         try {
           updated = await this.core.updatePersonaPrompt(snapshot, personaId, parsed.data as PersonaPromptPatch);
         } catch (error) {
@@ -425,13 +459,23 @@ export class DashboardSettingsService {
       }
       case "context": {
         const parsed = personaContextSchema.safeParse(value);
-        if (!parsed.success) throw new DashboardServiceError("invalid_persona", 422, "Invalid persona context.");
+        if (!parsed.success)
+          throw new DashboardServiceError(
+            "invalid_persona",
+            422,
+            localizer(dashboardLocale(), "general.dashboard.message_invalid_persona_context"),
+          );
         updated = await this.core.updatePersonaContext(snapshot, personaId, parsed.data as PersonaContextPatch);
         break;
       }
       case "appearance": {
         const parsed = personaAppearanceSchema.safeParse(value);
-        if (!parsed.success) throw new DashboardServiceError("invalid_persona", 422, "Invalid appearance tags.");
+        if (!parsed.success)
+          throw new DashboardServiceError(
+            "invalid_persona",
+            422,
+            localizer(dashboardLocale(), "general.dashboard.message_invalid_appearance_tags"),
+          );
         try {
           updated = await this.core.updatePersonaAppearance(snapshot, personaId, parsed.data as PersonaAppearancePatch);
         } catch (error) {
@@ -451,7 +495,7 @@ export class DashboardSettingsService {
           throw new DashboardServiceError(
             "invalid_humanizer",
             422,
-            localizer("en-US", "general.dashboard.persona_humanizer_invalid"),
+            localizer(dashboardLocale(), "general.dashboard.persona_humanizer_invalid"),
           );
         }
         const result = await this.core.updatePersonaHumanizer(snapshot, personaId, parsed.data.override);
@@ -459,14 +503,14 @@ export class DashboardSettingsService {
           throw new DashboardServiceError(
             "persona_not_found",
             404,
-            localizer("en-US", "general.dashboard.persona_humanizer_not_found"),
+            localizer(dashboardLocale(), "general.dashboard.persona_humanizer_not_found"),
           );
         }
         if (result.status === "invalid-value") {
           throw new DashboardServiceError(
             "invalid_humanizer",
             422,
-            localizer("en-US", "general.dashboard.humanizer_requires_streaming"),
+            localizer(dashboardLocale(), "general.dashboard.humanizer_requires_streaming"),
           );
         }
         updated = result.status === "success" || result.status === "unchanged";
@@ -474,7 +518,12 @@ export class DashboardSettingsService {
       }
     }
 
-    if (!updated) throw new DashboardServiceError("persona_update_failed", 500, "The persona was not saved.");
+    if (!updated)
+      throw new DashboardServiceError(
+        "persona_update_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_the_persona_was_not_saved"),
+      );
   }
 
   private assertDiscordReferences(
@@ -486,14 +535,22 @@ export class DashboardSettingsService {
     for (const key of ["rp_channel_ids", "private_channel_ids", "crosschannel_blocklist_ids", "autoch_disc_ids"]) {
       const channelIds = patch[key];
       if (Array.isArray(channelIds) && channelIds.some((channelId) => !validChannelIds.has(String(channelId)))) {
-        throw new DashboardServiceError("channel_not_found", 422, "One or more selected channels no longer exist.");
+        throw new DashboardServiceError(
+          "channel_not_found",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_one_or_more_selected_channels_no_longer"),
+        );
       }
     }
 
     for (const key of ["thought_log_channel_disc_id", "welcome_channel_disc_id"]) {
       const channelId = patch[key];
       if (channelId !== undefined && channelId !== null && !validChannelIds.has(String(channelId))) {
-        throw new DashboardServiceError("channel_not_found", 422, "The selected channel no longer exists.");
+        throw new DashboardServiceError(
+          "channel_not_found",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_the_selected_channel_no_longer_exists"),
+        );
       }
     }
 
@@ -503,7 +560,11 @@ export class DashboardSettingsService {
       patch.welcome_persona_id !== null &&
       !snapshot.personas.some((persona) => persona.personaId === patch.welcome_persona_id)
     ) {
-      throw new DashboardServiceError("persona_not_found", 422, "The selected persona no longer exists.");
+      throw new DashboardServiceError(
+        "persona_not_found",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_selected_persona_no_longer_exists"),
+      );
     }
   }
 }

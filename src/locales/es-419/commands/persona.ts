@@ -209,6 +209,57 @@ Por favor, edita el archivo de importación para usar un nombre diferente o elim
       success_title: `🟢 Alter eliminado`,
       success_description: `El alter **{nickname}** fue eliminado con éxito.`,
     },
+    replace: {
+      lorebook_description: "Conserva, importa o borra el lorebook de la persona (predeterminado: conservar)",
+      preserve_option: "Conservar el lorebook actual",
+      import_option: "Importar el lorebook de la tarjeta",
+      clear_option: "Borrar el lorebook actual",
+      lorebook_missing_description:
+        "Para importar un lorebook, adjunta una tarjeta de personaje con entradas de lorebook. Si la lista está vacía, se borrará el contenido del lorebook actual. Los preajustes oficiales no incluyen lorebooks.",
+      lorebook_preserve_receipt: "Conservar el lorebook actual aunque la tarjeta nueva incluya uno.",
+      lorebook_import_receipt:
+        "Reemplazar el lorebook actual ({existing} entradas) con las {count} entradas de la tarjeta.",
+      lorebook_clear_receipt: "Eliminar las {existing} entradas del lorebook actual de la persona.",
+      lorebook_preserve_success: "Se conservó el lorebook actual.",
+      lorebook_import_success: "Se reemplazó el contenido del lorebook con las entradas de la tarjeta.",
+      lorebook_clear_success: "Se vació el lorebook de la persona.",
+      shared_lorebook_warning:
+        "Este lorebook pertenece al linaje {lineage}, que comparten {count} personas en este servidor (incluida la que elegiste). El cambio afecta a todas ellas. Se conservan los lorebooks del servidor y las memorias.",
+      confirm_title: "¿Reemplazar persona?",
+      confirm_description:
+        "¿Quieres reemplazar la definición del personaje de **{source}** con la de **{replacement}**? Se reemplazarán los ajustes y sprites del personaje anterior. La persona conservará su identidad y sus memorias.\n\n{lorebook}\n\n{shared}",
+      confirm_button: "Reemplazar persona",
+      nsfw_card_description: "Este comando solo acepta tarjetas de personaje aptas para todo público (SFW).",
+      description: "Cambia el personaje de una persona y conserva su identidad y sus memorias",
+      file_description: "Tarjeta de personaje PNG o JSON opcional. Omítela para elegir un preajuste oficial",
+      no_permission_title: "Permiso denegado",
+      no_permission_description: "Necesitas el permiso **Administrador** para reemplazar personas.",
+      modal_title: "Reemplazar persona",
+      source_label: "Persona que se reemplazará",
+      source_description: "Cambiará su personaje y conservará su identidad, asignaciones y memorias.",
+      source_placeholder: "Elige la persona que quieres reemplazar...",
+      preset_label: "Preajuste de reemplazo",
+      preset_description: "Elige la definición de personaje oficial que quieres aplicar.",
+      preset_placeholder: "Elige un preajuste oficial...",
+      main_persona_description: "Persona principal",
+      alter_persona_description: "Persona alter",
+      invalid_selection_title: "Selección de persona no válida",
+      invalid_selection_description: "Elige una persona y un preajuste de reemplazo válidos.",
+      invalid_file_title: "Tarjeta de personaje no válida",
+      conversion_failed_title: "No se pudo convertir la tarjeta de personaje",
+      conversion_failed_description:
+        "Se pudo decodificar la tarjeta de SillyTavern, pero no convertirla. El archivo de depuración adjunto contiene los datos decodificados.",
+      success_title: "Persona reemplazada",
+      success_description: "Se aplicó la definición de personaje de **{replacement}** a **{source}**.",
+      identity_preserved_description:
+        "Se conservaron el ID de la persona, el linaje de memoria, el rol de principal o alter, las asignaciones y todas las memorias existentes.",
+      file_sprites_removed_description:
+        "Las tarjetas de personaje no incluyen paquetes de sprites, por lo que se eliminaron los sprites del personaje anterior.",
+      avatar_preserved_description:
+        "Las tarjetas JSON no incluyen una imagen de avatar, por lo que se conservó el avatar actual.",
+      identity_sync_warning:
+        "🟡 Se completó el reemplazo, pero no se pudo actualizar el apodo o el avatar del servidor. Es posible que Discord limite la frecuencia de los cambios de identidad.",
+    },
     default: {
       description: `Aplica una configuración de personalidad preajustada`,
       type_description: `Aplicar a la persona principal/predeterminada o crear como alter`,

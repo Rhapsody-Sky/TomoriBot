@@ -85,6 +85,7 @@ describe("dashboard lorebook UI", () => {
   it("previews the actual additional word conditions for each matching mode", async () => {
     const source = await dashboardFunction("lorebookUsage");
     const usage = runInNewContext(`(${source})`, {
+      displayLocale: "en-US",
       ui: (key: string) => localizedCopy("en-US", `general.dashboard.interface_${key}`),
     }) as (entry: unknown) => string;
     const secondaryKeys = ["$&", "fog"];

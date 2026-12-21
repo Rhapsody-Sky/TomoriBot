@@ -1,3 +1,5 @@
+import { localizer } from "@/utils/text/localizer";
+import { dashboardLocale } from "./locale";
 import { z } from "zod";
 import { lorebookRepository } from "@/modules/lorebooks/db/repositories";
 import {
@@ -66,7 +68,12 @@ const importSchema = z.strictObject({
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
-  if (!result.success) throw new DashboardServiceError("invalid_lorebook", 422, "Invalid lorebook request.");
+  if (!result.success)
+    throw new DashboardServiceError(
+      "invalid_lorebook",
+      422,
+      localizer(dashboardLocale(), "general.dashboard.message_invalid_lorebook_request"),
+    );
   return result.data;
 }
 
@@ -75,33 +82,64 @@ function ensureSuccess(result: { status: string }) {
   throw new DashboardServiceError(
     `lorebook_${result.status.replaceAll("-", "_")}`,
     result.status === "missing" ? 404 : result.status === "failed" ? 500 : 422,
-    "Lorebook operation failed.",
+    localizer(dashboardLocale(), "general.dashboard.message_lorebook_operation_failed"),
   );
 }
 
 export class DashboardLorebookService {
   private canWrite(actor: DashboardActor) {
-    if (!actor.canManage) throw new DashboardServiceError("forbidden", 403, "Manage Server permission is required.");
+    if (!actor.canManage)
+      throw new DashboardServiceError(
+        "forbidden",
+        403,
+        localizer(dashboardLocale(), "general.dashboard.interface_settings_manage_required"),
+      );
   }
 
   private validateChannels(ids: string[], allowed: ReadonlySet<string>) {
     if (ids.some((id) => !allowed.has(id)))
-      throw new DashboardServiceError("invalid_lorebook_channel", 422, "A channel is not available in this server.");
+      throw new DashboardServiceError(
+        "invalid_lorebook_channel",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_a_channel_is_not_available_in_this"),
+      );
   }
 
   private async context(snapshot: DashboardGuildSnapshot, lineageId: number, bookId?: number) {
     if (lineageId !== 0 && !snapshot.personas.some((persona) => persona.lineageId === lineageId))
-      throw new DashboardServiceError("lineage_forbidden", 403, "That persona is not available in this server.");
+      throw new DashboardServiceError(
+        "lineage_forbidden",
+        403,
+        localizer(dashboardLocale(), "general.dashboard.message_that_persona_is_not_available_in_this"),
+      );
     const lineage = lineageId === 0 ? null : lineageId;
     const books = await lorebookRepository.listBooks(snapshot.serverId);
-    if (!books) throw new DashboardServiceError("lorebook_unavailable", 503, "Lorebooks are unavailable.");
+    if (!books)
+      throw new DashboardServiceError(
+        "lorebook_unavailable",
+        503,
+        localizer(dashboardLocale(), "general.dashboard.message_lorebooks_are_unavailable"),
+      );
     if (lineage !== null && bookId !== undefined)
-      throw new DashboardServiceError("invalid_lorebook", 422, "Invalid lorebook scope.");
+      throw new DashboardServiceError(
+        "invalid_lorebook",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_invalid_lorebook_scope"),
+      );
     const book = bookId === undefined ? undefined : books.find((item) => item.lorebook_id === bookId);
-    if (bookId !== undefined && !book) throw new DashboardServiceError("lorebook_missing", 404, "Lorebook not found.");
+    if (bookId !== undefined && !book)
+      throw new DashboardServiceError(
+        "lorebook_missing",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_lorebook_not_found"),
+      );
     const result = await lorebookRepository.listScope(snapshot.serverId, lineage);
     if (result.status !== "fresh")
-      throw new DashboardServiceError("lorebook_unavailable", 503, "Lorebooks are unavailable.");
+      throw new DashboardServiceError(
+        "lorebook_unavailable",
+        503,
+        localizer(dashboardLocale(), "general.dashboard.message_lorebooks_are_unavailable"),
+      );
     return {
       lineage,
       books,
@@ -141,15 +179,34 @@ export class DashboardLorebookService {
     if (method === "create") {
       const data = parse(bookSchema, value);
       const bookId = await lorebookRepository.createBook(snapshot.serverId, data.name);
-      if (!bookId) throw new DashboardServiceError("lorebook_failed", 500, "Lorebook operation failed.");
+      if (!bookId)
+        throw new DashboardServiceError(
+          "lorebook_failed",
+          500,
+          localizer(dashboardLocale(), "general.dashboard.message_lorebook_operation_failed"),
+        );
       return { status: "success", bookId };
     }
-    if (!bookId) throw new DashboardServiceError("invalid_lorebook", 422, "Invalid lorebook request.");
+    if (!bookId)
+      throw new DashboardServiceError(
+        "invalid_lorebook",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_invalid_lorebook_request"),
+      );
     const context = await this.context(snapshot, 0, bookId);
-    if (!context.book) throw new DashboardServiceError("lorebook_missing", 404, "Lorebook not found.");
+    if (!context.book)
+      throw new DashboardServiceError(
+        "lorebook_missing",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_lorebook_not_found"),
+      );
     if (method === "delete") {
       if (!(await lorebookRepository.deleteBook(snapshot.serverId, bookId)))
-        throw new DashboardServiceError("lorebook_failed", 500, "Lorebook operation failed.");
+        throw new DashboardServiceError(
+          "lorebook_failed",
+          500,
+          localizer(dashboardLocale(), "general.dashboard.message_lorebook_operation_failed"),
+        );
     } else {
       const data = parse(bookPatchSchema, value);
       if (
@@ -163,7 +220,12 @@ export class DashboardLorebookService {
           : data.enabled !== undefined
             ? await lorebookRepository.setBookEnabled(snapshot.serverId, bookId, data.enabled)
             : await lorebookRepository.setBookChannels(snapshot.serverId, bookId, data.channelDiscIds ?? []);
-      if (!ok) throw new DashboardServiceError("lorebook_failed", 500, "Lorebook operation failed.");
+      if (!ok)
+        throw new DashboardServiceError(
+          "lorebook_failed",
+          500,
+          localizer(dashboardLocale(), "general.dashboard.message_lorebook_operation_failed"),
+        );
     }
     return { status: "success" };
   }
@@ -196,14 +258,26 @@ export class DashboardLorebookService {
       z.infer<typeof flagsSchema>;
     const ctx = await this.context(snapshot, data.lineageId, data.bookId);
     if (ctx.lineage === null && !ctx.book)
-      throw new DashboardServiceError("invalid_lorebook", 422, "Select a lorebook.");
+      throw new DashboardServiceError(
+        "invalid_lorebook",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_select_a_lorebook"),
+      );
     const existing = entryId ? ctx.entries.find((entry) => entry.entry_id === entryId) : undefined;
     if (method !== "add" && !existing)
-      throw new DashboardServiceError("lorebook_missing", 404, "Lorebook entry not found.");
+      throw new DashboardServiceError(
+        "lorebook_missing",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_lorebook_entry_not_found"),
+      );
     const common = { serverId: snapshot.serverId, lineageId: ctx.lineage, canManage: true };
     if (method === "channels" && existing) {
       if (ctx.lineage === null)
-        throw new DashboardServiceError("invalid_lorebook", 422, "Serverwide channels belong to the lorebook.");
+        throw new DashboardServiceError(
+          "invalid_lorebook",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_serverwide_channels_belong_to_the_lorebook"),
+        );
       const unchanged =
         JSON.stringify([...data.channelDiscIds].sort()) === JSON.stringify([...existing.channel_disc_ids].sort());
       if (!unchanged) this.validateChannels(data.channelDiscIds, allowed);
@@ -236,7 +310,11 @@ export class DashboardLorebookService {
     }
     if (method === "add" || method === "edit") {
       if (ctx.lineage === null && data.channelDiscIds.length)
-        throw new DashboardServiceError("invalid_lorebook", 422, "Serverwide channels belong to the lorebook.");
+        throw new DashboardServiceError(
+          "invalid_lorebook",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_serverwide_channels_belong_to_the_lorebook"),
+        );
       if (
         !existing ||
         JSON.stringify([...data.channelDiscIds].sort()) !== JSON.stringify([...existing.channel_disc_ids].sort())
@@ -285,21 +363,33 @@ export class DashboardLorebookService {
     const ctx = await this.context(snapshot, data.lineageId, data.bookId);
     const converted = convertLorebookUpload(data.data);
     if (!converted?.entries.length || !entryFields.array().safeParse(converted.entries).success)
-      throw new DashboardServiceError("invalid_lorebook", 422, "Invalid lorebook import.");
+      throw new DashboardServiceError(
+        "invalid_lorebook",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_invalid_lorebook_import"),
+      );
     for (const entry of converted.entries) {
       this.validateChannels(entry.channel_disc_ids, allowed);
       this.validateChannels(entry.lorebook_channel_disc_ids ?? [], allowed);
     }
     if (data.mode === "new") {
       if (ctx.lineage !== null || data.bookId !== undefined || !data.name)
-        throw new DashboardServiceError("invalid_lorebook", 422, "Invalid lorebook scope.");
+        throw new DashboardServiceError(
+          "invalid_lorebook",
+          422,
+          localizer(dashboardLocale(), "general.dashboard.message_invalid_lorebook_scope"),
+        );
       return {
         ...ensureSuccess(await lorebookRepository.importNewBook(snapshot.serverId, data.name, converted.entries)),
         report: converted.report,
       };
     }
     if (ctx.lineage === null && !ctx.book)
-      throw new DashboardServiceError("invalid_lorebook", 422, "Select a lorebook.");
+      throw new DashboardServiceError(
+        "invalid_lorebook",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_select_a_lorebook"),
+      );
     const entries = converted.entries.map((entry) => ({ ...entry, lorebook_name: ctx.book?.name }));
     const result =
       data.mode === "append"
@@ -326,7 +416,11 @@ export class DashboardLorebookService {
   async export(snapshot: DashboardGuildSnapshot, lineageId: number, bookId?: number) {
     const ctx = await this.context(snapshot, lineageId, bookId);
     if (ctx.lineage === null && !ctx.book)
-      throw new DashboardServiceError("invalid_lorebook", 422, "Select a lorebook.");
+      throw new DashboardServiceError(
+        "invalid_lorebook",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_select_a_lorebook"),
+      );
     return exportWorldInfo(ctx.entries.map(lorebookEntryToInput), ctx.book?.name ?? "Persona Lorebook");
   }
 }

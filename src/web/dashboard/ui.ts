@@ -1,23 +1,38 @@
 import { escapeToBuffer } from "hono/utils/html";
 import english from "@/locales/en-US/general";
+import { getLocaleEndonym, getSupportedLocales, localizer } from "@/utils/text/localizer";
+import { dashboardLocale } from "./locale";
 
-const loadingTitle = english.general.dashboard.interface_entry_loading;
-const interfaceCopy = JSON.stringify(
-  Object.fromEntries(
-    Object.entries(english.general.dashboard)
-      .filter(([key]) => key.startsWith("interface_"))
-      .map(([key, text]) => [key.slice("interface_".length), text]),
-  ),
-).replaceAll("<", "\\u003c");
+const catalogs = new Map<string, string>();
+
+function interfaceCopy(locale: string) {
+  const cached = catalogs.get(locale);
+  if (cached) return cached;
+  const keys = Object.keys(english.general.dashboard).filter((key) => key.startsWith("interface_"));
+  const catalog = Object.fromEntries(
+    keys.map((key) => [key.slice("interface_".length), localizer(locale, `general.dashboard.${key}`)]),
+  );
+  const languages = getSupportedLocales().map((value) => ({ value, label: getLocaleEndonym(value) }));
+  const serialized = JSON.stringify({
+    ...catalog,
+    languages,
+    request_failed: localizer(locale, "general.dashboard.message_dashboard_request_failed"),
+  }).replaceAll("<", "\\u003c");
+  catalogs.set(locale, serialized);
+  return serialized;
+}
 
 export function renderDashboardHtml(
   content?: string,
   standalone?: { locale: string; title: string; setupForm?: boolean },
 ): string {
+  const locale = standalone?.locale ?? dashboardLocale();
+  const loadingTitle = [""];
+  escapeToBuffer(localizer(locale, "general.dashboard.interface_entry_loading"), loadingTitle);
   const title = [""];
   escapeToBuffer(standalone?.title ?? "TomoriBot Control Room", title);
   return `<!doctype html>
-<html lang="${standalone?.locale ?? "en"}">
+<html lang="${locale}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -62,7 +77,7 @@ export function renderDashboardHtml(
           <section class="banner compact" aria-labelledby="entry-title">
             <div class="banner-info"><div class="stack">
               <p class="crumb">TomoriBot Control</p>
-              <h1 id="entry-title">${loadingTitle}</h1>
+              <h1 id="entry-title">${loadingTitle.join("")}</h1>
               <div class="loading" role="progressbar" aria-labelledby="entry-title"></div>
             </div></div>
             <div class="banner-art" aria-hidden="true"><span class="sticker emblem"><img src="/settings/assets/tomori_companion_logo.svg" alt=""></span></div>
@@ -80,7 +95,7 @@ export function renderDashboardHtml(
     ${content === undefined ? '<script src="/settings/assets/natural-nudges.js" defer></script>' : ""}
     ${
       content === undefined
-        ? `<script type="application/json" id="dashboard-copy">${interfaceCopy}</script>
+        ? `<script type="application/json" id="dashboard-copy">${interfaceCopy(locale)}</script>
     <script src="/settings/assets/app.js?v=3" defer></script>`
         : ""
     }

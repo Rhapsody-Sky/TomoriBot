@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { createHash } from "node:crypto";
 import type { Client, Guild } from "discord.js";
 import { z } from "zod";
@@ -158,7 +159,7 @@ const createPersonaSchema = z
   })
   .strict()
   .refine((value) => Boolean(value.sampleInput) === Boolean(value.sampleOutput), {
-    message: "Both sides of the sample dialogue are required.",
+    error: () => localizer(dashboardLocale(), "general.dashboard.message_both_sides_of_the_sample_dialogue_are"),
   });
 
 const attributesSchema = z
@@ -193,7 +194,7 @@ const namingHabitsSchema = z.strictObject({
 });
 
 function personaSettingsError(code: string, status: DashboardServiceError["status"]) {
-  return new DashboardServiceError(code, status, localizer("en-US", `general.dashboard.${code}`));
+  return new DashboardServiceError(code, status, localizer(dashboardLocale(), `general.dashboard.${code}`));
 }
 
 function parseJsonFile(buffer: Buffer): unknown {
@@ -207,10 +208,18 @@ function parseJsonFile(buffer: Buffer): unknown {
 
 function validatePresetUpload(file: File) {
   if (file.size <= 0 || file.size > MAX_IMPORT_BYTES) {
-    throw new DashboardServiceError("invalid_persona_file", 422, "The persona file is empty or too large.");
+    throw new DashboardServiceError(
+      "invalid_persona_file",
+      422,
+      localizer(dashboardLocale(), "general.dashboard.message_the_persona_file_is_empty_or_too"),
+    );
   }
   if (!/\.(png|json)$/i.test(file.name)) {
-    throw new DashboardServiceError("invalid_persona_file", 422, "Use a Tomori or SillyTavern PNG/JSON file.");
+    throw new DashboardServiceError(
+      "invalid_persona_file",
+      422,
+      localizer(dashboardLocale(), "general.dashboard.message_use_a_tomori_or_sillytavern_png_json"),
+    );
   }
 }
 
@@ -219,25 +228,41 @@ function parsePresetImport(file: File, buffer: Buffer): { presetData: PresetExpo
   const isPng = file.type === "image/png" || filename.endsWith(".png");
   const isJson = file.type === "application/json" || filename.endsWith(".json");
   if (!isPng && !isJson) {
-    throw new DashboardServiceError("invalid_persona_file", 422, "Use a Tomori or SillyTavern PNG/JSON file.");
+    throw new DashboardServiceError(
+      "invalid_persona_file",
+      422,
+      localizer(dashboardLocale(), "general.dashboard.message_use_a_tomori_or_sillytavern_png_json"),
+    );
   }
 
   if (isPng) {
     const validation = validatePNGBuffer(buffer, MAX_IMPORT_BYTES);
     if (!validation.isValid) {
-      throw new DashboardServiceError("invalid_persona_file", 422, "The uploaded PNG is invalid or too large.");
+      throw new DashboardServiceError(
+        "invalid_persona_file",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_uploaded_png_is_invalid_or_too"),
+      );
     }
 
     const metadata = extractMetadataFromPNG(buffer);
     if (metadata) {
       const result = presetRepository.validatePresetFile(metadata);
       if (result.valid && result.data) return { presetData: result.data, avatar: buffer };
-      throw new DashboardServiceError("invalid_persona_file", 422, result.error || "Invalid Tomori persona data.");
+      throw new DashboardServiceError(
+        "invalid_persona_file",
+        422,
+        result.error || localizer(dashboardLocale(), "general.dashboard.message_invalid_tomori_persona_data"),
+      );
     }
 
     const sillyTavern = extractSillyTavernMetadataFromPNG(buffer);
     if (!sillyTavern) {
-      throw new DashboardServiceError("invalid_persona_file", 422, "No persona metadata was found in this PNG.");
+      throw new DashboardServiceError(
+        "invalid_persona_file",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_no_persona_metadata_was_found_in_this"),
+      );
     }
     const converted = presetRepository.convertSillyTavernMetadataToPresetData(sillyTavern);
     if (!converted.success) {
@@ -250,7 +275,11 @@ function parsePresetImport(file: File, buffer: Buffer): { presetData: PresetExpo
   try {
     parsed = parseJsonFile(buffer);
   } catch {
-    throw new DashboardServiceError("invalid_persona_file", 422, "The uploaded JSON could not be parsed.");
+    throw new DashboardServiceError(
+      "invalid_persona_file",
+      422,
+      localizer(dashboardLocale(), "general.dashboard.message_the_uploaded_json_could_not_be_parsed"),
+    );
   }
 
   const tomori = presetRepository.validatePresetFile(parsed);
@@ -260,12 +289,21 @@ function parsePresetImport(file: File, buffer: Buffer): { presetData: PresetExpo
     if (converted.success) return { presetData: converted.data, avatar: null };
     throw new DashboardServiceError("invalid_persona_file", 422, converted.error);
   }
-  throw new DashboardServiceError("invalid_persona_file", 422, tomori.error || "Invalid persona data.");
+  throw new DashboardServiceError(
+    "invalid_persona_file",
+    422,
+    tomori.error || localizer(dashboardLocale(), "general.dashboard.message_invalid_persona_data"),
+  );
 }
 
 function getPersona(snapshot: DashboardGuildSnapshot, personaId: number) {
   const persona = snapshot.rawPersonas.find((entry) => entry.persona_id === personaId);
-  if (!persona) throw new DashboardServiceError("persona_not_found", 404, "Persona not found.");
+  if (!persona)
+    throw new DashboardServiceError(
+      "persona_not_found",
+      404,
+      localizer(dashboardLocale(), "general.dashboard.message_persona_not_found"),
+    );
   return persona;
 }
 
@@ -281,7 +319,7 @@ export class DashboardPersonaService {
     const persona = getPersona(snapshot, personaId);
     const preset = await presetRepository.exportPresetData(snapshot.serverDiscordId, personaId);
     if (!preset.success) {
-      throw new DashboardServiceError("persona_export_failed", 500, localizer("en-US", preset.error));
+      throw new DashboardServiceError("persona_export_failed", 500, localizer(dashboardLocale(), preset.error));
     }
 
     const name = sanitizeAttachmentFilenamePart(preset.data.data.tomori_nickname, {
@@ -314,7 +352,7 @@ export class DashboardPersonaService {
       throw new DashboardServiceError(
         "persona_export_avatar_failed",
         502,
-        localizer("en-US", "commands.persona.export.avatar_failed_description"),
+        localizer(dashboardLocale(), "commands.persona.export.avatar_failed_description"),
       );
     }
     return { filename, contentType: "image/png", buffer: embedMetadataInPNG(avatar, preset.data) };
@@ -342,7 +380,7 @@ export class DashboardPersonaService {
       new DashboardServiceError(
         "persona_limit",
         409,
-        localizer(locale, "commands.persona.import.alter_limit_description", { current, max: maxPersonas }),
+        localizer(dashboardLocale(), "commands.persona.import.alter_limit_description", { current, max: maxPersonas }),
       );
     if (allPersonas.length >= max) throw capacityError(allPersonas.length, max);
     const { nickname } = resolvePresetAlterIdentity(
@@ -1024,16 +1062,34 @@ export class DashboardPersonaService {
     this.assertQuota(reservePersonaQuota(actorDiscordId));
     const parsed = createPersonaSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_persona", 422, parsed.error.issues[0]?.message || "Invalid persona.");
+      throw new DashboardServiceError(
+        "invalid_persona",
+        422,
+        parsed.error.issues[0]?.code === "custom"
+          ? parsed.error.issues[0].message
+          : localizer(dashboardLocale(), "general.dashboard.message_invalid_persona"),
+      );
     }
     if (!validateAttribute(parsed.data.description).isValid) {
-      throw new DashboardServiceError("invalid_persona", 422, "The persona description is invalid.");
+      throw new DashboardServiceError(
+        "invalid_persona",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_persona_description_is_invalid"),
+      );
     }
     if (parsed.data.sampleInput && !validateSampleDialogue(parsed.data.sampleInput).isValid) {
-      throw new DashboardServiceError("invalid_persona", 422, "The sample user message is invalid.");
+      throw new DashboardServiceError(
+        "invalid_persona",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_sample_user_message_is_invalid"),
+      );
     }
     if (parsed.data.sampleOutput && !validateSampleDialogue(parsed.data.sampleOutput).isValid) {
-      throw new DashboardServiceError("invalid_persona", 422, "The sample persona reply is invalid.");
+      throw new DashboardServiceError(
+        "invalid_persona",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_sample_persona_reply_is_invalid"),
+      );
     }
 
     const triggerWords = dedupeTriggerWords([parsed.data.nickname, ...parsed.data.triggerWords], { lowercase: false });
@@ -1067,7 +1123,11 @@ export class DashboardPersonaService {
   async replaceAttributes(snapshot: DashboardGuildSnapshot, personaId: number, value: unknown): Promise<void> {
     const parsed = attributesSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_attributes", 422, "One or more persona attributes are invalid.");
+      throw new DashboardServiceError(
+        "invalid_attributes",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_one_or_more_persona_attributes_are_invalid"),
+      );
     }
     const texts = parsed.data.attributes.map((attribute) => attribute.text);
     try {
@@ -1080,13 +1140,17 @@ export class DashboardPersonaService {
           parsed.data.expectedAttributes,
         ))
       )
-        throw new DashboardServiceError("persona_update_failed", 500, "Persona attributes could not be saved.");
+        throw new DashboardServiceError(
+          "persona_update_failed",
+          500,
+          localizer(dashboardLocale(), "general.dashboard.message_persona_attributes_could_not_be_saved"),
+        );
     } catch (error) {
       if (error instanceof PersonaEditConflictError)
         throw new DashboardServiceError(
           "persona_edit_conflict",
           409,
-          localizer("en-US", "general.dashboard.persona_edit_conflict"),
+          localizer(dashboardLocale(), "general.dashboard.persona_edit_conflict"),
         );
       throw error;
     }
@@ -1105,10 +1169,18 @@ export class DashboardPersonaService {
         parsed.output,
       ]).success
     ) {
-      throw new DashboardServiceError("dialogue_limit", 422, "This persona has reached the sample-dialogue limit.");
+      throw new DashboardServiceError(
+        "dialogue_limit",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_this_persona_has_reached_the_sample_dialogue"),
+      );
     }
     if (!(await this.core.addPersonaSampleDialogue(snapshot, personaId, parsed.input, parsed.output))) {
-      throw new DashboardServiceError("persona_update_failed", 500, "Sample dialogue could not be added.");
+      throw new DashboardServiceError(
+        "persona_update_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_sample_dialogue_could_not_be_added"),
+      );
     }
   }
 
@@ -1121,38 +1193,71 @@ export class DashboardPersonaService {
     const parsed = this.parseDialogue(value);
     const persona = getPersona(snapshot, personaId);
     if (index < 0 || index >= (persona.sample_dialogues_in?.length ?? 0)) {
-      throw new DashboardServiceError("dialogue_not_found", 404, "Sample dialogue not found.");
+      throw new DashboardServiceError(
+        "dialogue_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_sample_dialogue_not_found"),
+      );
     }
     if (!(await this.core.updatePersonaSampleDialogue(snapshot, personaId, index, parsed.input, parsed.output))) {
-      throw new DashboardServiceError("persona_update_failed", 500, "Sample dialogue could not be saved.");
+      throw new DashboardServiceError(
+        "persona_update_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_sample_dialogue_could_not_be_saved"),
+      );
     }
   }
 
   async removeDialogue(snapshot: DashboardGuildSnapshot, personaId: number, index: number): Promise<void> {
     const persona = getPersona(snapshot, personaId);
     if (index < 0 || index >= (persona.sample_dialogues_in?.length ?? 0)) {
-      throw new DashboardServiceError("dialogue_not_found", 404, "Sample dialogue not found.");
+      throw new DashboardServiceError(
+        "dialogue_not_found",
+        404,
+        localizer(dashboardLocale(), "general.dashboard.message_sample_dialogue_not_found"),
+      );
     }
     if (!(await this.core.removePersonaSampleDialogue(snapshot, personaId, index))) {
-      throw new DashboardServiceError("persona_update_failed", 500, "Sample dialogue could not be removed.");
+      throw new DashboardServiceError(
+        "persona_update_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_sample_dialogue_could_not_be_removed"),
+      );
     }
   }
 
   async setAvatar(snapshot: DashboardGuildSnapshot, guild: Guild, personaId: number, file: File): Promise<void> {
     const persona = getPersona(snapshot, personaId);
     if (file.size <= 0 || file.size > MAX_AVATAR_BYTES || !file.type.startsWith("image/")) {
-      throw new DashboardServiceError("invalid_avatar", 422, "Use a PNG, JPEG, or GIF within the avatar size limit.");
+      throw new DashboardServiceError(
+        "invalid_avatar",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_use_a_png_jpeg_or_gif_within"),
+      );
     }
     const extension = file.name.toLowerCase().split(".").pop();
     if (!extension || !["png", "jpg", "jpeg", "gif"].includes(extension)) {
-      throw new DashboardServiceError("invalid_avatar", 422, "Use a PNG, JPEG, or GIF image.");
+      throw new DashboardServiceError(
+        "invalid_avatar",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_use_a_png_jpeg_or_gif_image"),
+      );
     }
     this.assertMemoryAvailable();
     this.assertQuota(reserveAvatarQuota(guild.id));
     const png = await convertToPNG(Buffer.from(await file.arrayBuffer())).catch(() => null);
-    if (!png) throw new DashboardServiceError("invalid_avatar", 422, "The avatar image could not be decoded.");
+    if (!png)
+      throw new DashboardServiceError(
+        "invalid_avatar",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_avatar_image_could_not_be_decoded"),
+      );
     if (!(await this.core.materializePersona(snapshot, personaId))) {
-      throw new DashboardServiceError("persona_update_failed", 500, "Persona could not be prepared for editing.");
+      throw new DashboardServiceError(
+        "persona_update_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_persona_could_not_be_prepared_for_editing"),
+      );
     }
 
     if (!persona.is_alter) {
@@ -1168,10 +1273,19 @@ export class DashboardPersonaService {
       label: "dashboard avatar",
       buffer: png,
     });
-    if (!storedUrl) throw new DashboardServiceError("avatar_storage_failed", 500, "Avatar storage failed.");
+    if (!storedUrl)
+      throw new DashboardServiceError(
+        "avatar_storage_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_avatar_storage_failed"),
+      );
     if (!(await this.core.setPersonaAvatarReference(snapshot, personaId, storedUrl))) {
       await deletePersonaAvatarFromStorage(storedUrl);
-      throw new DashboardServiceError("persona_update_failed", 500, "Avatar reference could not be saved.");
+      throw new DashboardServiceError(
+        "persona_update_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_avatar_reference_could_not_be_saved"),
+      );
     }
     if (persona.webhook_avatar_url && persona.webhook_avatar_url !== storedUrl) {
       await deletePersonaAvatarFromStorage(persona.webhook_avatar_url);
@@ -1185,17 +1299,29 @@ export class DashboardPersonaService {
     if (!persona.is_alter) await this.updateMainAvatar(guild.id, null);
     if (persona.webhook_avatar_url) await deletePersonaAvatarFromStorage(persona.webhook_avatar_url);
     if (!(await this.core.setPersonaAvatarReference(snapshot, personaId, null))) {
-      throw new DashboardServiceError("persona_update_failed", 500, "Avatar could not be removed.");
+      throw new DashboardServiceError(
+        "persona_update_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_avatar_could_not_be_removed"),
+      );
     }
   }
 
   async remove(snapshot: DashboardGuildSnapshot, personaId: number): Promise<void> {
     const persona = getPersona(snapshot, personaId);
     if (!persona.is_alter) {
-      throw new DashboardServiceError("main_persona_required", 422, "The main persona cannot be deleted.");
+      throw new DashboardServiceError(
+        "main_persona_required",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_the_main_persona_cannot_be_deleted"),
+      );
     }
     if (!(await this.core.removePersona(snapshot, personaId))) {
-      throw new DashboardServiceError("persona_delete_failed", 500, "Persona could not be deleted.");
+      throw new DashboardServiceError(
+        "persona_delete_failed",
+        500,
+        localizer(dashboardLocale(), "general.dashboard.message_persona_could_not_be_deleted"),
+      );
     }
     if (persona.webhook_avatar_url) await deletePersonaAvatarFromStorage(persona.webhook_avatar_url);
   }
@@ -1203,7 +1329,11 @@ export class DashboardPersonaService {
   private parseDialogue(value: unknown): { input: string; output: string } {
     const parsed = dialogueSchema.safeParse(value);
     if (!parsed.success) {
-      throw new DashboardServiceError("invalid_dialogue", 422, "Both sample-dialogue messages are required.");
+      throw new DashboardServiceError(
+        "invalid_dialogue",
+        422,
+        localizer(dashboardLocale(), "general.dashboard.message_both_sample_dialogue_messages_are_required"),
+      );
     }
     return parsed.data;
   }
@@ -1213,7 +1343,7 @@ export class DashboardPersonaService {
       throw new DashboardServiceError(
         "memory_pressure",
         503,
-        "The bot is under heavy memory pressure. Try this operation again later.",
+        localizer(dashboardLocale(), "general.dashboard.message_the_bot_is_under_heavy_memory_pressure"),
       );
     }
   }
@@ -1234,7 +1364,11 @@ export class DashboardPersonaService {
   ) {
     const validation = presetRepository.validatePresetData(presetData);
     if (!validation.valid || !validation.data) {
-      throw new DashboardServiceError("invalid_persona", 422, validation.error || "Invalid persona data.");
+      throw new DashboardServiceError(
+        "invalid_persona",
+        422,
+        validation.error || localizer(dashboardLocale(), "general.dashboard.message_invalid_persona_data"),
+      );
     }
     const result = await importAlterPreset({
       client: this.client,
@@ -1246,11 +1380,23 @@ export class DashboardPersonaService {
     });
     if (!result.ok) {
       const messages = {
-        limit_reached: "This server has reached its persona limit.",
-        no_main_persona: "A main persona is required before creating an alter.",
-        name_conflict: "A persona with that name already exists.",
-        config_failed: "The persona configuration could not be created.",
-        insert_failed: "The persona could not be created.",
+        limit_reached: localizer(
+          dashboardLocale(),
+          "general.dashboard.message_this_server_has_reached_its_persona_limit",
+        ),
+        no_main_persona: localizer(
+          dashboardLocale(),
+          "general.dashboard.message_a_main_persona_is_required_before_creating",
+        ),
+        name_conflict: localizer(
+          dashboardLocale(),
+          "general.dashboard.message_a_persona_with_that_name_already_exists",
+        ),
+        config_failed: localizer(
+          dashboardLocale(),
+          "general.dashboard.message_the_persona_configuration_could_not_be_created",
+        ),
+        insert_failed: localizer(dashboardLocale(), "general.dashboard.message_the_persona_could_not_be_created"),
       } as const;
       throw new DashboardServiceError("persona_import_failed", 422, messages[result.reason]);
     }
@@ -1259,7 +1405,12 @@ export class DashboardPersonaService {
 
   private async updateMainAvatar(guildId: string, avatar: Buffer | null): Promise<void> {
     const token = this.client.token ?? process.env.DISCORD_TOKEN;
-    if (!token) throw new DashboardServiceError("discord_unavailable", 503, "Discord credentials are unavailable.");
+    if (!token)
+      throw new DashboardServiceError(
+        "discord_unavailable",
+        503,
+        localizer(dashboardLocale(), "general.dashboard.message_discord_credentials_are_unavailable"),
+      );
     const response = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/@me`, {
       method: "PATCH",
       headers: {
@@ -1270,7 +1421,11 @@ export class DashboardPersonaService {
       signal: AbortSignal.timeout(15_000),
     }).catch(() => null);
     if (!response?.ok) {
-      throw new DashboardServiceError("discord_avatar_failed", 502, "Discord rejected the main persona avatar.");
+      throw new DashboardServiceError(
+        "discord_avatar_failed",
+        502,
+        localizer(dashboardLocale(), "general.dashboard.message_discord_rejected_the_main_persona_avatar"),
+      );
     }
   }
 }

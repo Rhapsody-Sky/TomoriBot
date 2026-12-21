@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
 import { DashboardSiteRepository, type DashboardSiteEntry } from "@/utils/db/repositories/DashboardSiteRepository";
@@ -75,7 +76,7 @@ export function siteCopy(): Record<string, string> {
     "load_failed",
     "link_hint",
   ];
-  return Object.fromEntries(keys.map((key) => [key, localizer("en-US", `general.dashboard.site_${key}`)]));
+  return Object.fromEntries(keys.map((key) => [key, localizer(dashboardLocale(), `general.dashboard.site_${key}`)]));
 }
 
 export class DashboardSiteService {
@@ -88,10 +89,10 @@ export class DashboardSiteService {
       .map((id) => ({
         id,
         kind: "page",
-        title: localizer("en-US", `general.dashboard.site_${id.replaceAll("-", "_")}`),
+        title: localizer(dashboardLocale(), `general.dashboard.site_${id.replaceAll("-", "_")}`),
         content:
           id === "cookies"
-            ? localizer("en-US", "general.dashboard.site_cookie_notice_content", {
+            ? localizer(dashboardLocale(), "general.dashboard.site_cookie_notice_content", {
                 oauthCookie: OAUTH_STATE_COOKIE,
                 oauthMinutes: OAUTH_STATE_TTL_SECONDS / 60,
                 sessionCookie: SESSION_COOKIE,

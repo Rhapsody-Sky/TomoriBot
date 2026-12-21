@@ -183,6 +183,32 @@ describe("dashboard HTTP shell", () => {
     expect(html).toContain('role="progressbar" aria-labelledby="entry-title"');
   });
 
+  it("keeps the language of concurrent shells and API errors scoped to the request", async () => {
+    await initializeLocalizer();
+    await Promise.all(
+      [
+        ["de", "fr, de-AT;q=0.8, en;q=0.5", ""],
+        ["en-US", "de;q=0, fr", "invalid"],
+        ["zh-TW", "zh-Hant-HK", ""],
+        ["zh-CN", "zh-Hans-CN", ""],
+        ["es-419", "es-ES", ""],
+        ["ja", "de", "ja"],
+      ].map(async ([locale, accept, cookie]) => {
+        const headers = { "Accept-Language": accept, Cookie: `tomori_dashboard_language=${cookie}` };
+        const page = await app.request("/settings", { headers });
+        expect(page.headers.get("content-language")).toBe(locale);
+        const html = await page.text();
+        expect(html).toContain(`<html lang="${locale}">`);
+        expect(html).toContain(localizedCopy(locale, "general.dashboard.interface_dashboard_language"));
+        const response = await app.request("/settings/api/session", { headers });
+        expect(response.status).toBe(401);
+        expect(await response.json()).toMatchObject({
+          error: { message: localizedCopy(locale, "general.dashboard.message_sign_in_required") },
+        });
+      }),
+    );
+  });
+
   it("renders Discord sign-in failures without starting a dashboard session", async () => {
     await initializeLocalizer();
     const { app, config } = createDashboardApp(fakeClient);
@@ -496,6 +522,7 @@ describe("dashboard HTTP shell", () => {
     walk(ast);
     const render = runInNewContext(`${declarations.join("\n")}\nrenderModelUsage`, {
       Intl,
+      displayLocale: "en-US",
       ui: (key: string) => localizedCopy("en-US", `general.dashboard.interface_${key}`),
     }) as (stats: DashboardServerStats, selectedModel?: string | null) => string;
     const stats: DashboardServerStats = {
@@ -542,10 +569,10 @@ describe("dashboard HTTP shell", () => {
     expect(rows[1]).toContain("200");
     expect(rows[1]).toContain("20");
     expect(rows[1]).toContain("220");
-    expect(rows[1]).not.toContain(new Intl.NumberFormat().format(1100));
+    expect(rows[1]).not.toContain(new Intl.NumberFormat("en-US").format(1100));
     expect(rows[6]).toContain(localizedCopy("en-US", "general.dashboard.interface_stats_other_models"));
     expect(rows[6]).toContain("330");
-    expect(rows[7]).toContain(new Intl.NumberFormat().format(1100));
+    expect(rows[7]).toContain(new Intl.NumberFormat("en-US").format(1100));
     expect(html).toContain('data-share-value="20"');
     const shareCells: string[] = [];
     let modelNameShares = 0;

@@ -107,20 +107,23 @@
     el.setAttribute("aria-label", value);
     let index = 0;
     // Letters are grouped per word so a name never breaks in the middle.
-    const words = value.split(/(\s+)/).map((part) => {
-      if (/^\s+$/.test(part)) return document.createTextNode(" ");
-      const word = document.createElement("span");
-      word.className = "fx-word";
-      word.setAttribute("aria-hidden", "true");
-      for (const char of part) {
-        const span = document.createElement("span");
-        span.className = "fx-char";
-        span.style.setProperty("--i", String(index++));
-        span.textContent = char;
-        word.append(span);
-      }
-      return word;
-    });
+    const words = value
+      .split(/(\s+|(?<=-)(?=\S))/)
+      .filter(Boolean)
+      .map((part) => {
+        if (/^\s+$/.test(part)) return document.createTextNode(" ");
+        const word = document.createElement("span");
+        word.className = "fx-word";
+        word.setAttribute("aria-hidden", "true");
+        for (const char of part) {
+          const span = document.createElement("span");
+          span.className = "fx-char";
+          span.style.setProperty("--i", String(index++));
+          span.textContent = char;
+          word.append(span);
+        }
+        return word;
+      });
     el.replaceChildren(...words);
     if (still()) return;
     el.classList.remove("fx-split-run");

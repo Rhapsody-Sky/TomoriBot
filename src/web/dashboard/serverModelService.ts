@@ -1,3 +1,4 @@
+import { dashboardLocale } from "./locale";
 import { z } from "zod";
 import { logitBiasEntrySchema, type LogitBiasEntry } from "@/types/provider/logitBias";
 import { personaRepository } from "@/utils/db/repositories";
@@ -43,7 +44,7 @@ async function loadCurrentState(snapshot: DashboardGuildSnapshot) {
     throw new DashboardServiceError(
       "server_model_workspace_unavailable",
       404,
-      localizer("en-US", "general.dashboard.server_model_workspace_unavailable"),
+      localizer(dashboardLocale(), "general.dashboard.server_model_workspace_unavailable"),
     );
   }
   return state;
@@ -107,7 +108,7 @@ export async function setAdvancedServerModel(snapshot: DashboardGuildSnapshot, v
     throw new DashboardServiceError(
       "invalid_server_model",
       422,
-      localizer("en-US", "general.dashboard.advanced_model_unavailable"),
+      localizer(dashboardLocale(), "general.dashboard.advanced_model_unavailable"),
     );
   }
   const [kind, capability] = slot;
@@ -121,8 +122,8 @@ export async function setAdvancedServerModel(snapshot: DashboardGuildSnapshot, v
     "advanced_model_save_failed",
     result.status === "write-failed" ? 500 : 422,
     result.status === "write-failed"
-      ? localizer("en-US", "general.dashboard.advanced_model_save_failed")
-      : localizer("en-US", "general.dashboard.advanced_model_unavailable"),
+      ? localizer(dashboardLocale(), "general.dashboard.advanced_model_save_failed")
+      : localizer(dashboardLocale(), "general.dashboard.advanced_model_unavailable"),
   );
 }
 
@@ -133,7 +134,11 @@ export function serializeLogitBias(entries: readonly LogitBiasEntry[]) {
 export async function saveServerLogitBias(snapshot: DashboardGuildSnapshot, value: unknown) {
   const parsed = logitChangeSchema.safeParse(value);
   if (!parsed.success)
-    throw new DashboardServiceError("invalid_logit_bias", 422, localizer("en-US", "general.dashboard.logit_invalid"));
+    throw new DashboardServiceError(
+      "invalid_logit_bias",
+      422,
+      localizer(dashboardLocale(), "general.dashboard.logit_invalid"),
+    );
   const input = { tomoriState: await loadCurrentState(snapshot), serverDiscId: snapshot.serverDiscordId };
   const change = parsed.data;
   const result =
@@ -149,38 +154,42 @@ export async function saveServerLogitBias(snapshot: DashboardGuildSnapshot, valu
       throw new DashboardServiceError(
         "invalid_logit_bias",
         422,
-        localizer("en-US", "commands.config.panel.logit_empty_detail"),
+        localizer(dashboardLocale(), "commands.config.panel.logit_empty_detail"),
       );
     case "term-too-long":
       throw new DashboardServiceError(
         "invalid_logit_bias",
         422,
-        localizer("en-US", "commands.config.panel.logit_term_long_detail"),
+        localizer(dashboardLocale(), "commands.config.panel.logit_term_long_detail"),
       );
     case "invalid-bias":
       throw new DashboardServiceError(
         "invalid_logit_bias",
         422,
-        localizer("en-US", "commands.config.panel.logit_invalid_bias_detail"),
+        localizer(dashboardLocale(), "commands.config.panel.logit_invalid_bias_detail"),
       );
     case "invalid-file":
       throw new DashboardServiceError(
         "invalid_logit_bias",
         422,
-        localizer("en-US", "commands.config.panel.logit_upload_invalid_detail"),
+        localizer(dashboardLocale(), "commands.config.panel.logit_upload_invalid_detail"),
       );
     default:
       throw new DashboardServiceError(
         "logit_bias_write_failed",
         500,
-        localizer("en-US", "general.dashboard.logit_write_failed"),
+        localizer(dashboardLocale(), "general.dashboard.logit_write_failed"),
       );
   }
 }
 
 export async function removeServerLogitBias(snapshot: DashboardGuildSnapshot, id: string) {
   if (!logitBiasEntrySchema.shape.id.safeParse(id).success)
-    throw new DashboardServiceError("invalid_logit_bias", 422, localizer("en-US", "general.dashboard.logit_invalid"));
+    throw new DashboardServiceError(
+      "invalid_logit_bias",
+      422,
+      localizer(dashboardLocale(), "general.dashboard.logit_invalid"),
+    );
   const tomoriState = await loadCurrentState(snapshot);
   const result = await configModelOperations.removeLogitBias({
     tomoriState,
@@ -189,12 +198,16 @@ export async function removeServerLogitBias(snapshot: DashboardGuildSnapshot, id
     keptIds: [],
   });
   if (result.status === "stale")
-    throw new DashboardServiceError("logit_bias_stale", 409, localizer("en-US", "general.dashboard.logit_stale"));
+    throw new DashboardServiceError(
+      "logit_bias_stale",
+      409,
+      localizer(dashboardLocale(), "general.dashboard.logit_stale"),
+    );
   if (result.status === "write-failed")
     throw new DashboardServiceError(
       "logit_bias_write_failed",
       500,
-      localizer("en-US", "general.dashboard.logit_write_failed"),
+      localizer(dashboardLocale(), "general.dashboard.logit_write_failed"),
     );
   return serializeLogitBias((tomoriState.config.llm_logit_biases ?? []).filter((entry) => entry.id !== id));
 }

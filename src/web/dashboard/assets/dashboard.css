@@ -31,6 +31,26 @@ body::-webkit-scrollbar {
   cursor: not-allowed;
 }
 
+[data-dashboard-view] .banner-info > .stack {
+  min-width: 0;
+}
+
+:where([data-dashboard-view] .banner-info) .crumb {
+  flex-wrap: wrap;
+}
+
+.banner.compact h1 .fx-word {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  [data-dashboard-view] .banner.compact h1 {
+    font-size: var(--text-section);
+  }
+}
+
 #design-trigger {
   justify-self: end;
 }
