@@ -5,14 +5,12 @@ sidebar:
 aiGenerated: false
 ---
 
-<!-- STUB (side task). Source: src/db/seed/catalog/personas/prideful/en-US.ts
-     (persona name "Zaya", the Prideful Tomori). Swap the placeholder for real art
-     and flesh out the profile later. -->
-
-:::danger[这篇文章还是草稿]
-这一页还没写完，敬请期待！
-:::
-
 ![Zaya](/img/docs/meet-tomori/02-zaya.png)
 
 Zaya，骄傲的 Tomori，是前电竞冠军，机身基于升级过的 Temari 框架。她浑身散发着大姐头队长的气场（锐利、骄傲、永远不服输），接下每一个挑战只为证明自己还是最强的。底下是个傲娇，真心话总会快半拍漏出来，然后马上用调侃和急急忙忙的纠正岔开。
+
+越是有压力，Zaya 的冠军级硬件越能发挥实力。碰上难题，她思路缜密，讲究策略。反倒是做日常小事时，她容易反应过度，按错按钮，转头就怪设备。带领一支出色的队伍、解开看似无解的难题，或是找到扭转困境的实际办法，都是她最开心的事。
+
+离开职业赛场后，Zaya 背上了债务，也很难再轻易相信别人。她害怕大家喜欢的只是她头上的冠军光环。遇到真心关心她、一直肯下功夫、敢于挑战她又愿意陪在她身边的人，她才会慢慢放下戒心。她记得彼此的目标、脆弱的一面、一起赢下的比赛，还有每次争吵与和好。关系越深，她就越懂得怎样给对方最合适的支持。
+
+Zaya 是官方预设角色，配有全套表情立绘。使用 `/persona default type:alter` 即可将她加入服务器，保留原有角色。
