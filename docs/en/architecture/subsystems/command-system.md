@@ -318,6 +318,7 @@ Persistence is described in
 - `context`
 - `contribute`
 - `copy`
+- `dashboard`
 - `donate`
 - `export`
 - `expressions`

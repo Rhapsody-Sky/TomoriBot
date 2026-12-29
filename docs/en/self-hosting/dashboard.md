@@ -9,7 +9,7 @@ The optional dashboard runs alongside the bot. Members can manage their own pref
 
 ## Connect Discord
 
-1. Decide which address people will visit. For a local test, use `http://127.0.0.1:3001`. For a public installation, use an HTTPS origin such as `https://bot.example.org`. Forward `/settings` and all paths below it to the dashboard, including uploads and the OAuth callback.
+1. Decide which address people will visit. For a local test, use `http://127.0.0.1:3001`. For a public installation, use an HTTPS origin such as `https://bot.example.org`. Have the reverse proxy forward `https://bot.example.org/settings` and all paths below it to the dashboard, including uploads and the OAuth callback.
 2. Open the bot application in the [Discord Developer Portal](https://discord.com/developers/applications). Under **OAuth2**, register the exact redirect URI. For the HTTPS example, enter `https://bot.example.org/settings/oauth/callback`. For the local test, use `http://127.0.0.1:3001/settings/oauth/callback`.
 3. Put the application ID and OAuth2 client secret in the bot's private environment. Use the OAuth2 secret here. Keep the bot token in its existing setting. Generate a separate session secret, for example with `openssl rand -hex 32`.
 
@@ -29,7 +29,7 @@ The dashboard can reuse `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`. With no
 
 ## Start and verify
 
-Restart the bot from the project directory. Keep the installed dependencies and `src/web` beside the compiled bot when using `bun run start`. Open `/settings` or run `/dashboard` in Discord. Sign in with an account that shares a server with the bot. Discord requests identity and server-list access. Confirm that the server appears and that a regular member cannot open its administration pages.
+Restart the bot from the project directory. Keep the installed dependencies and `src/web` beside the compiled bot when using `bun run start`. Visit the dashboard URL (for example `https://bot.example.org/settings`) or run `/dashboard` in Discord. Sign in with an account that shares a server with the bot. Discord requests identity and server-list access. Confirm that the server appears and that a regular member cannot open its administration pages.
 
 Setup notices link directly to the appropriate server, DM or personal wizard. If Discord asks you to sign in, you return to that wizard. Completing it opens the dashboard. For a new DM workspace, follow the link from the bot's DM setup notice.
 
