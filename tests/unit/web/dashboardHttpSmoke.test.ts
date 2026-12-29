@@ -16,6 +16,7 @@ import {
   type Guild,
 } from "discord.js";
 import { execute as openDashboard } from "@/commands/dashboard";
+import { personaSections } from "@/db/seed/catalog/personas";
 import { createDashboardApp } from "@/web/dashboard/server";
 import { TomoriDashboardCore } from "@/web/dashboard/core";
 import type { DashboardGuildSnapshot } from "@/web/dashboard/types";
@@ -488,6 +489,22 @@ describe("dashboard HTTP shell", () => {
     const images = renderPersonaAppearance({ ...persona, attributes: [{ text: introduction }] });
     expect(images).not.toContain("persona_visual_description");
     expect(images).not.toContain(persona.personaPrompt);
+
+    const missing: string[] = [];
+    for (const { rows } of personaSections) {
+      for (const preset of rows) {
+        if (preset.lineageId !== 50 && preset.lineageId !== 1337) continue;
+        const attributes = preset.attributes.map((text) => ({ text }));
+        const html = renderPersonaAppearance({ ...persona, attributes });
+        const appearance = preset.attributes[preset.lineageId === 1337 ? 1 : 0];
+        const expected = appearance
+          .slice(appearance.search(/[:：]/u) + 1)
+          .trim()
+          .replaceAll("{bot}", persona.nickname);
+        if (!html.includes(`<p dir="auto">${expected}</p>`)) missing.push(`${preset.name}/${preset.language}`);
+      }
+    }
+    expect(missing).toEqual([]);
   });
 
   it("fills daily gaps and groups long periods without losing tokens or the highest-usage day", async () => {
