@@ -179,6 +179,10 @@ avatar upload and Discord profile updates. `PersonaRepository.replaceCharacter` 
 and checks the persona's ID, lineage, name and main or alter role inside the transaction. An
 explicit lorebook change also requires the same entries the manager reviewed.
 
+The dashboard offers **Replace persona** in the selected persona's actions menu. The preview
+and confirmation each require Administrator. The preview shows which lorebook action will run.
+Both entry points keep the existing lorebook unless the administrator chooses to import or clear it.
+
 The write replaces the character and its selected lorebook together. The persona ID and lineage
 stay in place, so channel assignments, personal and server memories, and other settings such as
 the context note stay attached. Cards provide their own attributes, voice description, naming,

@@ -56,7 +56,11 @@ conversation history.
 
 ### Choose and create idle nudges
 
-Open `/nudge-studio` (requires `Manage Server`) to browse each category. The colored dot shows
+You need **Manage Server** to edit idle nudges. In the dashboard, open **Natural Nudges** >
+**Studio**. Turn off **Enable nudge** to pause a nudge while keeping its **Allowed personas**
+selection. Selecting everyone also includes personas added later.
+
+In Discord, open `/nudge-studio` to browse each category. The colored dot shows
 whether a nudge is on, missing a prerequisite, or off. Each row ends with its source: `Built-in`,
 `Server custom`, or `For <persona>`.
 
@@ -102,8 +106,8 @@ in `/config` > `Persona` > `Nudges` (see [Persona settings](#persona-settings)).
 
 ## Settings
 
-Open `/config` > `Plugins` > `Natural Nudges` to change settings
-(requires `Manage Server`):
+With **Manage Server**, open **Natural Nudges** in the dashboard or
+`/config` > `Plugins` > `Natural Nudges` in Discord.
 
 - **Modes:** turn idle and active nudges on or off separately.
 - **Channels:** choose channels, or leave the list empty to use recent TomoriBot conversation
@@ -118,11 +122,12 @@ Open `/config` > `Plugins` > `Natural Nudges` to change settings
 
 ## Persona settings
 
-Open `/config` > `Persona` > `Nudges` to set:
+Server managers can open **Personas** > **Character** > **Nudges** in the dashboard or
+`/config` > `Persona` > `Nudges` in Discord.
 
 - **Talkativeness:** how often the persona speaks up. `Silent` personas do not nudge.
 - **Interests:** up to 8 topics the persona likes, with descriptions and examples.
-- **Idle Nudges:** up to 20 idle nudges only this persona uses. 
+- **Idle Nudges:** up to 20 idle nudges only this persona uses. Change the availability of each nudge separately.
 
 Official presets include these settings. `/persona generate` suggests interests for new personas;
 `Generate Interests` adds new ones through your current text model. Persona exports in `TomoriBot Card`

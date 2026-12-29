@@ -36,6 +36,9 @@ prompts, locales or sprite instructions alone need only the TomoriBot PR.
    - By default, only the first attribute is public. To choose which attributes other personas can see,
      set `attributePublicFlags` to one boolean per attribute, in the same order. Use `true` for public
      attributes and `false` for private ones.
+   - Start the appearance attribute with `{bot}'s Appearance:` or its localized heading.
+     The dashboard's `renderPersonaAppearance` recognizes the heading independently of attribute
+     order and visibility. Check the Images tab for every translation when changing headings.
    - Add the lineage to `OFFICIAL_LINEAGE_IDS` in `personaSeed.ts`.
    - Optional `isNsfw: true` hides the preset from `/persona default` and `/setup`; the
      age-restricted `/nsfw persona default` lists only NSFW presets. Personas created from it copy the flag, and only

@@ -98,9 +98,12 @@ Personal Spotlight narrows which personas you can trigger in a specific channel,
 assigns a fallback auto-trigger persona for your messages there. It is scoped to you and one
 channel: it does not affect anyone else in the server.
 
-Configure it in `/personal config` > `Advanced` > `Personal Spotlight`. Spotlight respects server
-persona permissions and restricts persona handoffs to the personas you selected. A timed spotlight
-expires automatically.
+In the dashboard, open **Personal spotlights** and choose a channel. If you lose access to a
+channel, select it under **Unavailable channels** to remove its spotlight. In Discord, open
+`/personal config` > `Advanced` > `Personal Spotlight`.
 
-If the server has more than 50 personas, the picker shows them in groups of 50.
-You can only combine personas from the same group in one spotlight.
+Spotlight respects server permissions and limits handoffs to the personas you selected.
+A timed spotlight expires automatically.
+
+If the server has more than 50 personas, the Discord picker shows them in groups of 50.
+In this picker, choose personas from a single group.
