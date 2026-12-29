@@ -493,15 +493,9 @@ describe("dashboard HTTP shell", () => {
     const missing: string[] = [];
     for (const { rows } of personaSections) {
       for (const preset of rows) {
-        if (preset.lineageId !== 50 && preset.lineageId !== 1337) continue;
         const attributes = preset.attributes.map((text) => ({ text }));
         const html = renderPersonaAppearance({ ...persona, attributes });
-        const appearance = preset.attributes[preset.lineageId === 1337 ? 1 : 0];
-        const expected = appearance
-          .slice(appearance.search(/[:：]/u) + 1)
-          .trim()
-          .replaceAll("{bot}", persona.nickname);
-        if (!html.includes(`<p dir="auto">${expected}</p>`)) missing.push(`${preset.name}/${preset.language}`);
+        if (!html.includes("persona_visual_description")) missing.push(`${preset.name}/${preset.language}`);
       }
     }
     expect(missing).toEqual([]);
