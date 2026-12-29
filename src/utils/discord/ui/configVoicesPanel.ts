@@ -1,3 +1,4 @@
+import { CONFIG_VOICE_REPLY_SPEAKER_TURNS, CONFIG_VOICE_REPLY_SPEAKER_TURNS_DEFAULT } from "@/constants/speech";
 import { createHash } from "node:crypto";
 import {
   ButtonStyle,
@@ -32,8 +33,6 @@ import {
 export const CONFIG_VOICE_IMPORT_PAGE_SIZE = DISCORD_SELECT_OPTIONS_MAX;
 export const CONFIG_VOICE_SAMPLE_PAGE_SIZE = DISCORD_SELECT_OPTIONS_MAX - 1;
 export const CONFIG_VOICE_SAMPLE_ADD_VALUE = "action:add-sample";
-export const CONFIG_VOICE_REPLY_SPEAKER_TURNS = [3, 6, 12, 24] as const;
-export const CONFIG_VOICE_REPLY_SPEAKER_TURNS_DEFAULT = 6;
 
 export interface ConfigVoiceSamplePreview {
   sampleId: number;

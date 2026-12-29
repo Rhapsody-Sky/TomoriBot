@@ -1496,9 +1496,8 @@ export default {
       interface_profile_impersonation: "Impersonation prompt",
       interface_profile_impersonation_hint: "Instructions for messages Tomori writes in your voice.",
       interface_memory: "Memory",
-      interface_learning: "Memory use & learning",
-      interface_learning_hint:
-        "Control which memories Tomori uses and who may teach shared knowledge or update character information.",
+      interface_learning: "Memory and member permissions",
+      interface_learning_hint: "Choose which memories Tomori uses and what members can teach or export.",
       interface_boundaries: "Memory boundaries",
       interface_boundaries_hint: "Keep channel context separate and choose where short-term memory may be shared.",
       interface_channels: "Channels & automation",
@@ -2022,7 +2021,15 @@ export default {
       catalog_cfg_weight: "CFG weight",
       catalog_chatterbox_turbo: "Chatterbox turbo",
       catalog_voice_transcription_and_local_chatterbox_generation_behavior:
-        "Voice transcription and local Chatterbox generation behavior.",
+        "Choose how Tomori processes voice messages and follows conversations in voice chat.",
+      voice_turns_label: "Voice chat context",
+      voice_turns_hint: "How many recent speaking turns should Tomori consider when replying?",
+      retry_reply_label: "Retry a reply",
+      retry_reply_hint: "Show ↻ under a reply so members can replace it with a new answer.",
+      continue_reply_label: "Continue a reply",
+      continue_reply_hint: "Show → under a reply so members can ask the same persona to continue in a new message.",
+      member_persona_export_hint:
+        "Allow members to use /persona export for public persona cards and bundles, including voice samples.",
       catalog_maximum_threshold: "Maximum threshold",
       catalog_minimum_threshold: "Minimum threshold",
       catalog_autochat_channels: "Autochat channels",
@@ -2058,7 +2065,7 @@ export default {
       catalog_user_blocking: "User blocking",
       catalog_sticker_use: "Sticker use",
       catalog_emoji_use: "Emoji use",
-      catalog_voice_messages: "Voice messages",
+      catalog_voice_messages: "Voice messages and voice chat",
       catalog_video_generation: "Video generation",
       catalog_thread_creation: "Thread creation",
       catalog_message_management: "Message management",
@@ -2165,7 +2172,8 @@ export default {
         "Allows configured blocking tools to restrict users from interacting with Tomori.",
       catalog_allows_tomori_to_send_available_discord_stickers: "Allows Tomori to send available Discord stickers.",
       catalog_allows_tomori_to_use_server_and_standard: "Allows Tomori to use server and standard emoji in responses.",
-      catalog_allows_tomori_to_create_and_send_generated: "Allows Tomori to create and send generated voice messages.",
+      catalog_allows_tomori_to_create_and_send_generated:
+        "Allow Tomori to send voice messages and join voice channels.",
       catalog_allows_video_generation_models_and_endpoints_to:
         "Allows video-generation models and endpoints to be used on this server.",
       catalog_allows_image_generation_models_and_endpoints_to:

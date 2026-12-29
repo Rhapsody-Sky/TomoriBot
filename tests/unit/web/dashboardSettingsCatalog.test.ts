@@ -29,6 +29,8 @@ describe("dashboard settings catalog", () => {
       label: localizedCopy("en-US", "general.dashboard.speech_transcripts_label"),
       hint: localizedCopy("en-US", "general.dashboard.speech_transcripts_hint"),
     });
+    expect(parseSettingsPatch("speech", { voice_reply_speaker_turns: 12 })).toEqual({ voice_reply_speaker_turns: 12 });
+    expect(parseSettingsPatch("speech", { voice_reply_speaker_turns: 13 })).toBeNull();
     expect(parseSettingsPatch("speech", { voice_transcript_chat_mode: false })).toEqual({
       voice_transcript_chat_mode: false,
     });

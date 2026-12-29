@@ -1,3 +1,4 @@
+import { CONFIG_VOICE_REPLY_SPEAKER_TURNS } from "@/constants/speech";
 import { withProviderUsageContext } from "@/utils/provider/providerUsage";
 import { isElevenLabsTarget, speechTargetFingerprint } from "@/utils/provider/speechEndpointResolver";
 import { MessageFlags, type ModalSubmitInteraction, type StringSelectMenuInteraction } from "discord.js";
@@ -17,7 +18,6 @@ import {
   computeVoiceSampleFingerprint,
   decodeVoiceSampleOptionValue,
   CONFIG_VOICE_SAMPLE_PAGE_SIZE,
-  CONFIG_VOICE_REPLY_SPEAKER_TURNS,
   CONFIG_VOICE_IMPORT_PAGE_SIZE,
   voiceSampleAttachmentName,
   type ConfigVoiceSamplePreview,

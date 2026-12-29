@@ -1,11 +1,8 @@
+import { CONFIG_VOICE_REPLY_SPEAKER_TURNS_DEFAULT } from "@/constants/speech";
 import type { TomoriState, VoiceSampleRow } from "@/types/db/schema";
 import { configRepository } from "@/utils/db/repositories";
 import { loadVoiceSamples } from "@/utils/db/repositories/SpeechRepository";
-import {
-  CONFIG_VOICE_SAMPLE_PAGE_SIZE,
-  CONFIG_VOICE_REPLY_SPEAKER_TURNS_DEFAULT,
-  type ConfigVoicesView,
-} from "@/utils/discord/ui/configVoicesPanel";
+import { CONFIG_VOICE_SAMPLE_PAGE_SIZE, type ConfigVoicesView } from "@/utils/discord/ui/configVoicesPanel";
 
 export interface ConfigVoicesLoaderDependencies {
   loadSpeechConfig: (serverId: number) => ReturnType<typeof configRepository.getSpeechConfig>;

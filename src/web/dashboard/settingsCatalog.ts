@@ -1,3 +1,4 @@
+import { CONFIG_VOICE_REPLY_SPEAKER_TURNS } from "@/constants/speech";
 import { dashboardLocale } from "./locale";
 import { z } from "zod";
 import { getMotionViewerFilePolicy, MOTION_VIEWER_NUMBER_FIELDS, motionViewerEditSchema } from "@/types/motionViewer";
@@ -144,6 +145,8 @@ const triggersSchema = z
   .object({
     always_reply_enabled: z.boolean().optional(),
     deliberate_trigger_mode: z.boolean().optional(),
+    fast_regeneration_retry_enabled: z.boolean().optional(),
+    fast_regeneration_continue_enabled: z.boolean().optional(),
     deliberate_tool_mode: z.boolean().optional(),
     deliberate_tool_context_turns: z.number().int().min(0).max(10).nullable().optional(),
     cooldown_type: responseCooldownTypeSchema.optional(),
@@ -169,6 +172,8 @@ const capabilitiesSchema = z
     videogen_enabled: z.boolean().optional(),
     motion_viewer_enabled: z.boolean().optional(),
     voice_message_enabled: z.boolean().optional(),
+    task_management_enabled: z.boolean().optional(),
+    cross_channel_messaging_enabled: z.boolean().optional(),
     user_blocking_enabled: z.boolean().optional(),
     time_awareness_enabled: z.boolean().optional(),
     tool_use_enabled: z.boolean().optional(),
@@ -189,6 +194,7 @@ const memberPermissionsSchema = z
     self_teaching_enabled: z.boolean().optional(),
     personal_memories_enabled: z.boolean().optional(),
     prompt_snapshot_enabled: z.boolean().optional(),
+    persona_export_enabled: z.boolean().optional(),
   })
   .strict();
 
@@ -237,6 +243,7 @@ const autochatSchema = z
 
 const speechSchema = z
   .object({
+    voice_reply_speaker_turns: z.literal(CONFIG_VOICE_REPLY_SPEAKER_TURNS).optional(),
     voice_transcript_chat_mode: z.boolean().optional(),
     chatterbox_turbo_enabled: z.boolean().optional(),
     chatterbox_cfg_weight: z.number().min(0).max(1).optional(),
@@ -771,6 +778,16 @@ const getSettingsCatalogSource = (): SettingsSectionDefinition[] => [
     fields: [
       toggle("always_reply_enabled", localizer(dashboardLocale(), "general.dashboard.catalog_always_reply")),
       toggle(
+        "fast_regeneration_retry_enabled",
+        localizer(dashboardLocale(), "general.dashboard.retry_reply_label"),
+        localizer(dashboardLocale(), "general.dashboard.retry_reply_hint"),
+      ),
+      toggle(
+        "fast_regeneration_continue_enabled",
+        localizer(dashboardLocale(), "general.dashboard.continue_reply_label"),
+        localizer(dashboardLocale(), "general.dashboard.continue_reply_hint"),
+      ),
+      toggle(
         "deliberate_trigger_mode",
         localizer(dashboardLocale(), "general.dashboard.catalog_deliberate_trigger_mode"),
       ),
@@ -851,6 +868,16 @@ const getSettingsCatalogSource = (): SettingsSectionDefinition[] => [
     description: localizer(dashboardLocale(), "general.dashboard.catalog_features_tomori_may_use_while_responding"),
     fields: [
       toggle("tool_use_enabled", localizer(dashboardLocale(), "general.dashboard.catalog_tool_use")),
+      toggle(
+        "task_management_enabled",
+        localizer(dashboardLocale(), "commands.capabilities.manage.taskmanagement_option"),
+        localizer(dashboardLocale(), "commands.capabilities.manage.taskmanagement_desc"),
+      ),
+      toggle(
+        "cross_channel_messaging_enabled",
+        localizer(dashboardLocale(), "commands.capabilities.manage.crosschannelmessaging_option"),
+        localizer(dashboardLocale(), "commands.capabilities.manage.crosschannelmessaging_desc"),
+      ),
       toggle("web_search_enabled", localizer(dashboardLocale(), "general.dashboard.catalog_web_search")),
       toggle("manage_message_enabled", localizer(dashboardLocale(), "general.dashboard.catalog_message_management")),
       toggle("thread_creation_enabled", localizer(dashboardLocale(), "general.dashboard.catalog_thread_creation")),
@@ -905,6 +932,11 @@ const getSettingsCatalogSource = (): SettingsSectionDefinition[] => [
       toggle(
         "personal_memories_enabled",
         localizer(dashboardLocale(), "general.dashboard.catalog_use_personal_memories"),
+      ),
+      toggle(
+        "persona_export_enabled",
+        localizer(dashboardLocale(), "commands.server.member-permissions.personaexport_option"),
+        localizer(dashboardLocale(), "general.dashboard.member_persona_export_hint"),
       ),
       toggle("prompt_snapshot_enabled", localizer(dashboardLocale(), "general.dashboard.catalog_prompt_snapshots")),
     ],
@@ -1022,6 +1054,18 @@ const getSettingsCatalogSource = (): SettingsSectionDefinition[] => [
       "general.dashboard.catalog_voice_transcription_and_local_chatterbox_generation_behavior",
     ),
     fields: [
+      {
+        key: "voice_reply_speaker_turns",
+        label: localizer(dashboardLocale(), "general.dashboard.voice_turns_label"),
+        hint: localizer(dashboardLocale(), "general.dashboard.voice_turns_hint"),
+        type: "select",
+        options: CONFIG_VOICE_REPLY_SPEAKER_TURNS.map((turns) => ({
+          value: turns,
+          label: localizer(dashboardLocale(), "commands.config.panel.voices.page.reply_speaker_turns_option", {
+            turns,
+          }),
+        })),
+      },
       toggle(
         "voice_transcript_chat_mode",
         localizer(dashboardLocale(), "general.dashboard.speech_transcripts_label"),

@@ -167,7 +167,14 @@
           sources: [
             {
               section: "triggers",
-              fields: ["always_reply_enabled", "deliberate_trigger_mode", "cooldown_type", "cooldown_length"],
+              fields: [
+                "always_reply_enabled",
+                "deliberate_trigger_mode",
+                "fast_regeneration_retry_enabled",
+                "fast_regeneration_continue_enabled",
+                "cooldown_type",
+                "cooldown_length",
+              ],
             },
             {
               section: "chat",
@@ -250,6 +257,7 @@
                 "server_memteaching_enabled",
                 "attribute_memteaching_enabled",
                 "sampledialogue_memteaching_enabled",
+                "persona_export_enabled",
                 "self_teaching_enabled",
               ],
             },
@@ -288,6 +296,8 @@
             "tool_use_enabled",
             "web_search_enabled",
             "manage_message_enabled",
+            "task_management_enabled",
+            "cross_channel_messaging_enabled",
             "thread_creation_enabled",
             "imagegen_enabled",
             "videogen_enabled",
