@@ -374,6 +374,15 @@ describe("tool names", () => {
 describe("official persona nudge defaults", () => {
   const offeredLineages = [...new Set(personaSections.flatMap((section) => section.rows).map((row) => row.lineageId))];
 
+  it("keeps Zaya's paid-work nudge with her other authored idle nudges", () => {
+    expect(PRESET_NATURAL_NUDGE_DEFAULTS[1337].idleNudges.map(({ id }) => id)).toEqual([
+      "captains-challenge",
+      "progress-check",
+      "overclocked-errand",
+      "looking-for-paid-work",
+    ]);
+  });
+
   it.each([
     [4, "cosplay-fit-check", ["web_search", "danbooru_search_tags", "generate_image"]],
     [4, "design-breakdown", ["web_search", "danbooru_search_tags"]],

@@ -49,6 +49,13 @@ import { persona as lockeEs419 } from "./unhinged/es-419";
 import { persona as lockeZhTw } from "./unhinged/zh-TW";
 import { persona as lockeVi } from "./unhinged/vi";
 import { persona as lockeZhCn } from "./unhinged/zh-CN";
+import { persona as zayaEn } from "./prideful/en-US";
+import { persona as zayaJa } from "./prideful/ja";
+import { persona as zayaZhTw } from "./prideful/zh-TW";
+import { persona as zayaVi } from "./prideful/vi";
+import { persona as zayaZhCn } from "./prideful/zh-CN";
+import { persona as zayaEs419 } from "./prideful/es-419";
+import { persona as zayaPtBr } from "./prideful/pt-BR";
 
 export const personaSections: CatalogSection<PersonaInput>[] = [
   { comment: "Tomori-kun", rows: [defaultEn] },
@@ -58,6 +65,7 @@ export const personaSections: CatalogSection<PersonaInput>[] = [
   { comment: "Shy Tomori (Lilya)", rows: [shyEn] },
   { comment: "Nerine (Discontinued Model)", rows: [nerineEn] },
   { comment: "Unhinged Tomori (Locke)", rows: [lockeEn] },
+  { comment: "Zaya", rows: [zayaEn] },
   { comment: "Tomori-kun (Japanese)", rows: [defaultJa] },
   // The メスガキトモリ label moves from 716/ja to 256/ja, so the renamed row must seed first:
   // persona_preset_name is globally unique and rows apply in this order.
@@ -67,6 +75,7 @@ export const personaSections: CatalogSection<PersonaInput>[] = [
   { comment: "Shy Tomori (Lilya) Japanese Version", rows: [shyJa] },
   { comment: "ネリネ（廃盤モデル）(Japanese)", rows: [nerineJa] },
   { comment: "Unhinged Tomori (Japanese)", rows: [lockeJa] },
+  { comment: "ザヤ (Japanese)", rows: [zayaJa] },
   { comment: "Tomori-kun (Brazilian Portuguese)", rows: [defaultPtBr] },
   { comment: "Tomori-chan (Brazilian Portuguese)", rows: [brattyPtBr] },
   { comment: "Overlord Tomori (Brazilian Portuguese)", rows: [mesugakiPtBr] },
@@ -74,6 +83,7 @@ export const personaSections: CatalogSection<PersonaInput>[] = [
   { comment: "Shy Tomori (Lilya) Brazilian Portuguese Version", rows: [shyPtBr] },
   { comment: "Loyal Tomori (Brazilian Portuguese)", rows: [nerinePtBr] },
   { comment: "Unhinged Tomori (Brazilian Portuguese)", rows: [lockePtBr] },
+  { comment: "Zaya (Brazilian Portuguese)", rows: [zayaPtBr] },
   { comment: "Tomori-kun (Latin American Spanish)", rows: [defaultEs419] },
   { comment: "Tomori-chan (Latin American Spanish)", rows: [brattyEs419] },
   { comment: "Overlord Tomori (Latin American Spanish)", rows: [mesugakiEs419] },
@@ -81,6 +91,7 @@ export const personaSections: CatalogSection<PersonaInput>[] = [
   { comment: "Shy Tomori (Lilya) Latin American Spanish Version", rows: [shyEs419] },
   { comment: "Loyal Tomori (Latin American Spanish)", rows: [nerineEs419] },
   { comment: "Unhinged Tomori (Latin American Spanish)", rows: [lockeEs419] },
+  { comment: "Zaya (Latin American Spanish)", rows: [zayaEs419] },
   { comment: "Tomori-kun (Traditional Chinese)", rows: [defaultZhTw] },
   { comment: "Tomori-chan (Traditional Chinese)", rows: [brattyZhTw] },
   { comment: "Overlord Tomori (Traditional Chinese)", rows: [mesugakiZhTw] },
@@ -88,6 +99,7 @@ export const personaSections: CatalogSection<PersonaInput>[] = [
   { comment: "Shy Tomori (Lilya) Traditional Chinese Version", rows: [shyZhTw] },
   { comment: "Loyal Tomori (Traditional Chinese)", rows: [nerineZhTw] },
   { comment: "Unhinged Tomori (Traditional Chinese)", rows: [lockeZhTw] },
+  { comment: "Zaya (Traditional Chinese)", rows: [zayaZhTw] },
   { comment: "Tomori-kun (Vietnamese)", rows: [defaultVi] },
   { comment: "Tomori-chan (Vietnamese)", rows: [brattyVi] },
   { comment: "Overlord Tomori (Vietnamese)", rows: [mesugakiVi] },
@@ -95,6 +107,7 @@ export const personaSections: CatalogSection<PersonaInput>[] = [
   { comment: "Shy Tomori (Lilya) Vietnamese Version", rows: [shyVi] },
   { comment: "Loyal Tomori (Vietnamese)", rows: [nerineVi] },
   { comment: "Unhinged Tomori (Vietnamese)", rows: [lockeVi] },
+  { comment: "Zaya (Vietnamese)", rows: [zayaVi] },
   { comment: "Tomori-kun (Simplified Chinese)", rows: [defaultZhCn] },
   { comment: "Tomori-chan (Simplified Chinese)", rows: [brattyZhCn] },
   { comment: "Overlord Tomori (Simplified Chinese)", rows: [mesugakiZhCn] },
@@ -102,6 +115,7 @@ export const personaSections: CatalogSection<PersonaInput>[] = [
   { comment: "Shy Tomori (Lilya) Simplified Chinese Version", rows: [shyZhCn] },
   { comment: "Loyal Tomori (Simplified Chinese)", rows: [nerineZhCn] },
   { comment: "Unhinged Tomori (Simplified Chinese)", rows: [lockeZhCn] },
+  { comment: "Zaya (Simplified Chinese)", rows: [zayaZhCn] },
 ];
 
 const presetsWithTtsVoice = personaSections.flatMap((section) => section.rows).filter((preset) => preset.ttsVoice);

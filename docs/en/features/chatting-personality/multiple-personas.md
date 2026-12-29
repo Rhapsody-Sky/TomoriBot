@@ -27,6 +27,7 @@ facts and memories that each persona can hold, see [Memory](/features/knowledge/
   a provider that supports structured output). You can also provide an existing TomoriBot
   preset or SillyTavern card (see [SillyTavern Support](/features/integrations/sillytavern-support/)).
 - `/persona default`: switch to one of the built-in default characters.
+- Zaya is an additional built-in preset. The existing character choices, including Temari, remain available.
 - `/persona export`: back up or share persona files.
 - `/persona import`: import a shared character card (Sillytavern, etc.) or a TomoriBot card as a Main persona or an Alter persona.
 - `/persona replace` lets a server administrator change a character while keeping its memories,

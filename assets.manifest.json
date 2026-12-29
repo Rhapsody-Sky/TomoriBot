@@ -1,14 +1,15 @@
 {
-  "version": "assets-v2",
+  "version": "assets-v3",
   "personas": {
-    "url": "https://github.com/Bredrumb/TomoriAssets/releases/download/assets-v2/personas.tar.gz",
-    "sha256": "47306a7d98b2af32ee427d43151425269f52d82f8c5107af554cde9325ac322c",
+    "url": "https://github.com/Bredrumb/TomoriAssets/releases/download/assets-v3/personas.tar.gz",
+    "sha256": "d62afa13d251ce1a04b944d9753f1db24bf934b4bcbaff39a8ffc93947e05fcd",
     "target": "src/db/seed/catalog/personas",
     "files": {
       "bratty/bratty.png": "e064f0a8a0ac092d775abdd86158dde53bf7780806e549bf22e11e28c20eafe2",
       "bratty/voice/en-US.wav": "6c2d7f461745d5af3b8047110ef4f1ed5f4d1d680ee86c25047cb4dc5cfc57f3",
       "bratty/voice/ja.flac": "641daebf7bb141dd8edb4b0966080ed282163a415b79c2a88097ab5c14aeb44d",
       "default/character-reference/front.png": "d9fda753652e520cbd214a8ea4cf9f75f44772697b666be2a0b198fd796b28c6",
+      "default/character-reference/portrait.png": "1cd946d78af51cf907bd1a9a3d641904f2609f398e6946ab623856be0ff348a0",
       "default/default.png": "705b2bf07d88a78876048759bb7e70d0492f71263e965a3183c56388e5120a7c",
       "default/sprites/embarrassed.png": "9c684b9552c322307f026865772be5831c7665a6c1f5f12cd6f7aad65bdf213b",
       "default/sprites/explaining.png": "c3ca9686f6192e22631a341e8af5b8cdb08a7207c5482645fb2b17887b81ffdb",
@@ -19,6 +20,7 @@
       "default/voice/en-US.wav": "00c6a20db75292e501c9ac27a710925a1e7009f9f7605430b4fbbbea69f72bd7",
       "default/voice/ja.flac": "8c9e2b392637ae414bbafc4abdffb453986316c575b17903ead7f48277090c91",
       "gloomy/character-reference/front.png": "4cb7439bec625708915624b7bd7ca3a0f046a456a02613a74d981a018dd256e8",
+      "gloomy/character-reference/portrait.png": "603bb389621c5cddfbc7d149aa4ae1a0a5fc20c5c8fcee9977684f6b83712b29",
       "gloomy/gloomy.png": "b0230623e919f161da2d9d2cb9b8847111a53c9b2fe2677acb1cc758354c050c",
       "gloomy/sprites/disgust.png": "de02121a3f93b9027c1bb3a78a078d413315862228e04e150d7c2e4a5e5d30b5",
       "gloomy/sprites/done.png": "4a3b89bce750aeeaacd43ff82751cbe890fb5c6cdd82f7ce88beae3f047aa16a",
@@ -30,6 +32,7 @@
       "gloomy/voice/ja.flac": "477b887011fe45af797ac028b098b0be1d1a22d8105d70faed97e2fe32b19e70",
       "loyal/blind.png": "b21b56462b4d0387692f7b029f355264aa1bf57b80b8f90d9fbd53e5842e0f7f",
       "loyal/character-reference/front.png": "7561e102fea8eddf9e210d9b37bdd2e6c111d69abaeb0c21d08e92090eb4a463",
+      "loyal/character-reference/portrait.png": "6f32cb6e635de7d8bf248a7127d560b3d787f484c9b6b8981c0a1b2e67515995",
       "loyal/sprites/drunk.png": "37f3a2a094c79ded9a7881a1445cab33486292382dc620e05e5bf7d684ab7d4c",
       "loyal/sprites/pleased.png": "14f24389acf6b37401d495b94661a5b9c84f848460b95e7435bd99bfa032f164",
       "loyal/sprites/regret.png": "7bceecd24001d7ba261efb606e9dc68e2617668f5163ebab19e759f53bd21c43",
@@ -47,7 +50,19 @@
       "mesugaki/voice/en-US.wav": "875e73b6267d6d2ba86ae5daa1e2b90d34e5112b80497ed8b342024d5042c6cc",
       "mesugaki/voice/ja.flac": "c56b474fefdf88f6cba62c78af8c7e45cb12f739762b64455fbf7c5d4538491a",
       "prideful/prideful.png": "c690e4c1dc91454d700e8452abb44c9eacc974255536010b17c2d4cb0394675c",
+      "prideful/sprites/bratty.png": "2a6236d730757c7994838df3b3274006e3429a6515d60896c48425aa754176cf",
+      "prideful/sprites/captain.png": "31a6e8c5302a2601bb436bc5d63446322bd2110dfd801f2c899c6b0b36d54c79",
+      "prideful/sprites/defeated.png": "f5c7a30ed73a27d4b158f46186da5481e0f8e21ddbc213d30a1b978e8827bfed",
+      "prideful/sprites/embarrassed.png": "790b63b11cada9ca27815bf4d7a03c3d80d29e81fd68a1231f37359050e57939",
+      "prideful/sprites/fan-wink.png": "9e5773f1f82bf6969f6fbc83aad2ae04c09ae871bf7c33f689aadb105a42e4ea",
+      "prideful/sprites/furious.png": "e072e90f22af7c2af9f3088f31faa57d9450a22ff19b9490fda0bcdb9c83fb7d",
+      "prideful/sprites/lovestruck.png": "1599ee5e4108ea09e02c0e0f2194ef963a2fca4fc667a0c4649134fd5b225899",
+      "prideful/sprites/money-eyes.png": "3a4348f3697d28a9394553445f6ffcb299ca28fbceddccfb6b6d9be1de216735",
+      "prideful/sprites/shocked.png": "c47b114910f5084bd2f88fb96412f5bc109b3269cd6adebdb598d074a3eeabfe",
+      "prideful/sprites/smug.png": "275a465323c20640becc8f6b15dc039836f60fd7489fec9814d85e2b94f58f76",
+      "prideful/sprites/superior.png": "8fc5e46a031c736324b521e8e92e0f744ff1450a35e57bcd53cc2d615e0f31fb",
       "shy/character-reference/front.png": "7a0e4ef0eb59b8d525278a96a18065725e2780d07ba83396f2b10ac05958dc1c",
+      "shy/character-reference/portrait.png": "2a56af7697e305f7a4d2202512adfbde388fde73c30865de663163815c41286c",
       "shy/shy.png": "2a20eb697e4334dbe161cdafbde24c4fc80b8b750756d8b2e367bebe929c482b",
       "shy/sprites/angry.png": "835285e7c258c850ef883546ea77f93278933486e44c3baf965e7067ed7592ab",
       "shy/sprites/excited.png": "c755ceb242eb68a1ea805a2f3a0d65aafea1275c555ffa1f997239127191a832",
@@ -69,13 +84,28 @@
     }
   },
   "fonts": {
-    "url": "https://github.com/Bredrumb/TomoriAssets/releases/download/assets-v2/fonts.tar.gz",
+    "url": "https://github.com/Bredrumb/TomoriAssets/releases/download/assets-v3/fonts.tar.gz",
     "sha256": "fe45c970d21b95bfec557225cbcba4930e0b1a948d7112563c821738b718eacf",
     "target": "assets/fonts",
     "files": {
       "NotoSansJP-Bold.ttf": "fad8d49984df97f0dca7211549fb5217fc4d10b386d694a47d0d87252bbda720",
       "NotoSansJP-Regular.ttf": "45f3bddad9fcb743342d3a84c39d62b7d6ef85629aa56d07fec1aacaf183a719",
       "OFL.txt": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"
+    }
+  },
+  "dashboard": {
+    "url": "https://github.com/Bredrumb/TomoriAssets/releases/download/assets-v3/dashboard.tar.gz",
+    "sha256": "91fa6cca7d5a927e71bbc0e3453ae4037a7be2fb2c9e6b2e2be6aa88e5e0dd4f",
+    "target": "src/web/dashboard/assets",
+    "files": {
+      "aphel-login.mp4": "d2ce84196c946cb3cb7f429210197db164bf35dab60235009e0cc2e4bf2a4fe6",
+      "lilya-login.mp4": "7c4c8d93ab14185a984a76dac0319a3f9594a8c7ad3a5263ab264a14ab0e4125",
+      "locke-login.mp4": "6c3df8a74c3ebb6b855ba9aa55ad082960322703119c4d24b81c57f1b7b48899",
+      "nerine-login.mp4": "471bb57ba1215364d51d7828cb217c14a23c950e8f5b511ec9be219f322bf70e",
+      "ren-login.mp4": "ef509dff16804e5869240f0e57b8964e4e71935b73f3c7c9bad0458c22fb91c9",
+      "rina-login.mp4": "75e4c04106d45ce3b73975d119fc68a8ccdccc2547364a19903a19488d21a1c6",
+      "tomori-login.mp4": "a48d56f0f04662b3278befd54659fb329a3352c0f7b057ca0a4279790408bec2",
+      "zaya-login.mp4": "cfa77cc6c931555e66b54148872040f92f958c532397301c0fe8682184e2025e"
     }
   }
 }

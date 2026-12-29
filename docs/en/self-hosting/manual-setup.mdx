@@ -48,6 +48,12 @@ and tries to install them. If that fails, run `bun run setup:assets` again when 
 reachable. With `RUN_ENV=production`, install the files before starting the bot. Docker builds
 include them automatically.
 
+The dashboard works with still images. To enable animated backgrounds, run
+`bun run setup:assets -- --dashboard` and restart the bot. For an offline install,
+place the release archives from the pinned manifest in a directory and pass
+`--archive-dir ./archives` to the same command. The installer verifies the archives
+and their contents before installing them.
+
 ## 2. Configure
 
 Create your environment file from the example and fill in the required values:

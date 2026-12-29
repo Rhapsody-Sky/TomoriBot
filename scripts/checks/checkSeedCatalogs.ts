@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { parseFile } from "music-metadata";
-import manifest from "../../assets.manifest.json";
+import { parseAssetManifest } from "../../src/init/assets";
 import { MAX_VOICE_DESIGN_PROMPT_LENGTH } from "../../src/constants/speech";
 import { personaSections } from "../../src/db/seed/catalog/personas";
 import { validateNaiPresets } from "../../src/db/seed/catalog/naiSeed";
 import { validatePersonas } from "../../src/db/seed/catalog/personaSeed";
 import { validateModelDriftReview, validateModels } from "../../src/db/seed/catalog/modelSeed";
 import { validateSystemPrompts } from "../../src/db/seed/catalog/systemPromptSeed";
+
+const manifest = parseAssetManifest(readFileSync(new URL("../../assets.manifest.json", import.meta.url), "utf8"));
 
 function validateStartupSeedOrder(): string[] {
   const errors: string[] = [];
