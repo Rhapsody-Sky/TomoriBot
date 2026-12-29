@@ -31,7 +31,7 @@ function interfaceCopy(locale: string) {
     live_voice_default: localizer(locale, "commands.config.panel.live_voice_default_value"),
     skill_name: localizer(locale, "commands.skills.name"),
     skill_purpose: localizer(locale, "commands.skills.purpose"),
-    skill_purpose_description: localizer(locale, "commands.skills.purpose_description"),
+    skill_purpose_description: localizer(locale, "commands.skills.purpose_description").replaceAll("`", ""),
     skill_prompt: localizer(locale, "commands.skills.prompt"),
     skill_empty: localizer(locale, "commands.skills.empty_title"),
     skill_remove_description: localizer(locale, "commands.skills.remove.confirm_description"),

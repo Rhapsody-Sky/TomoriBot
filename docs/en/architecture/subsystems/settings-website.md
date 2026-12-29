@@ -12,7 +12,11 @@ The shared-server list intersects the user's Discord memberships with the bot's 
 
 `gateway.ts` registers the allowed server actions from the same route definitions used by the local handlers. A direct request stays in the process if it owns the guild. For a remote guild the primary checks the session and CSRF, then sends the selected action, path parameters, query, content type, payload and a limited actor and guild description. Worker requests contain no browser cookies or Discord OAuth token. The internal setup action is available only through the wizard.
 
-The receiving process checks current membership and permissions with Discord before using the server snapshot. A manager may change server configuration. Replacing a persona also requires administrator permission. Personal operations scope records to the signed-in user. Public page editing uses the separate instance administrator list. The service performing a write checks its narrower rules, including record ownership and channel access.
+The receiving process checks current membership and permissions with Discord before using the server snapshot. A manager may change server configuration. Replacing a persona requires administrator permission on a server and is unavailable in a DM. Personal operations scope records to the signed-in user. Public page editing uses the separate instance administrator list.
+
+Provider copies run on the destination owner. The shared Discord source lookup refreshes the source membership even if another shard owns that server. Both preview and confirmation check management rights on both servers. `ProviderCopyRepository` checks credential ownership and the selected revisions when applying the copy. Older keys can be claimed by confirming the stored secret with `ProviderOwnershipRepository`.
+
+Skill edits and deletes use the repository's revision guard. The short-term memory editor loads the selected channel from storage and binds its revision to the persona, scope and category definitions. A save changes only that snapshot's summary or categories, preserving the message history and unrelated entries. The write queue and database locks coordinate with the summarizer. After commit, the writer updates the local entry and other processes evict the matching cache key.
 
 ## Shards and failures
 

@@ -93,7 +93,8 @@ New servers start with **Catch Me Up**, **Explain Like I'm Five**, **Devil's Adv
 You can edit or remove any of them.
 
 With `Manage Server`, open `/skills manage` to preview saved prompts and manage up to 50 skills,
-including the starters.
+including the starters. In the dashboard, open **Server settings** > **Tools & media** > **Skills**.
+Search by name or purpose, then choose the pencil to edit a prompt.
 
 - Choose `+ Add Skill` in the menu and give the skill a unique name and a prompt. For example, name it
   **Translator** and enter `Translate {input} into English. Keep the original tone.`

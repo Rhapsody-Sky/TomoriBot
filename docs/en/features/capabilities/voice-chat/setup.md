@@ -37,6 +37,11 @@ and one speaks it. Each can be a hosted service or run on your own machine.
 5. Give the bot `View Channel`, `Connect`, `Speak`, and `Send Messages` in the voice channel. Add
    `Manage Webhooks` if you want written transcripts.
 
+In the dashboard, open **Server providers** > **Primary models** to choose speech models.
+Open **Personas** > **Voice** to set the voice for each persona. The available controls depend
+on the selected provider. You can set a separate preset for Gemini Live without changing the
+voice used for other calls. In **Channel settings**, a microphone marks each voice channel.
+
 For Default and Minimal calls, server managers can set a different reply model, prompt, or context
 note for each voice channel in `/config` > `Channels` > `Channel Overrides`. If the speaker uses a
 personal key for text replies, their model takes priority. A persona model override also takes

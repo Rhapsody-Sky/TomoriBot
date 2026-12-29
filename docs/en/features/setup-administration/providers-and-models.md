@@ -64,6 +64,11 @@ Select the connections, review the private summary, then confirm. The copy inclu
 registered models and saved sampler settings. Built-in models are already available and don't
 count toward the registered model total.
 
+In the dashboard, open the destination server and choose **Server providers** > **Add provider** >
+**Copy from another server**. Select the source, tick the connections you want and review the
+selection. The preview explains which connections you can copy. If the list changed while you
+were reviewing it, select the source again.
+
 If the destination already has a provider or an endpoint with the same label, the command skips
 it. Your active models stay selected. To switch, open `/config` and choose **Models**.
 
@@ -71,6 +76,9 @@ Only the person who supplied a key can copy it. For a key saved before ownership
 select the provider in the source server's `/providers` panel, choose `Verify Ownership`, and
 enter the existing key or token. For an older endpoint without a token, ask the
 [bot host to assign ownership](/self-hosting/maintenance/#assign-provider-ownership).
+
+In the dashboard, open **Server providers** on the source server and look for **Verify ownership**
+in the connection's actions. Enter the key already in use. This keeps the current models and key.
 
 Verify each backup separately. You can copy backups only with a primary key you also own.
 If Tomori can't read a backup key, she skips it and copies the remaining keys you own.
@@ -129,6 +137,10 @@ the primary key and its backups, and a key that hits a rate limit is skipped for
 In `/config` or `/personal config`, open `Models` > `Switch Models` > `Change Usable Image Models`.
 Check the models Tomori can choose for [images in chat](/features/capabilities/media-generation/image-generation/)
 and automatic generation. If the list spans several pages, saving one page leaves the others alone.
+
+In the dashboard, open **Primary models** under **Server providers** or **My providers**.
+In **Usable Image Models**, enable the models Tomori can use and choose the default for illustrated
+gestures. Your personal selection has one default across all enabled models, including NovelAI.
 
 Personal choices replace the server's choices separately for [NovelAI](/features/integrations/novelai/#image-generation)
 and all other image models. For example, you can use your own NovelAI key and still use the

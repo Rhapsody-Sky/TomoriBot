@@ -59,6 +59,12 @@ Open `/memories` > `Short-Term` in the channel you want to edit. Select a person
 open the same editor from `/config` > `Persona` > `Memories`. Editing requires Manage Server
 permission in a server. You can edit your own DM conversation.
 
+In the dashboard, choose **Personas** > **Knowledge** > **Short-term memory**. Select a channel
+you can see, then edit the summary or the fields your server uses. Leave a field empty to clear it.
+This changes that persona's notes for the selected channel only. In your DM workspace the editor
+shows your private conversation. If another edit or an automatic summary arrives first, refresh
+and check the latest notes before saving again.
+
 The list below the editor lets server managers review or clear active entries across channels.
 Server managers can change how often summaries refresh, set their own instructions for the
 summarizer, or turn automatic summaries off under `/config` > `Behavior` > `Advanced Memory`.
