@@ -94,6 +94,7 @@ import {
   activateServerTextModelFromSavedConfig,
 } from "@/utils/provider/providerActivation";
 import {
+  CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE,
   loadCustomConnectionCredential,
   registerCustomEndpoint,
   setActiveCustomEndpoint,
@@ -190,6 +191,8 @@ export type AddServerProviderInput = ProviderPanelOwner & {
   actorDiscId: string;
   provider: string;
   apiKey: string;
+  activateTextModel?: boolean;
+  preserveExistingVoiceSelections?: boolean;
 };
 
 export interface AddServerProviderDependencies {
@@ -388,19 +391,6 @@ const defaultAddEndpointDependencies: AddCustomEndpointConnectionDependencies = 
     llmProviderRepo.upsertSavedProviderConfig(serverId, config, options),
   refresh: (discordId) => invalidateTomoriStateCache(discordId),
 };
-
-const CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE = {
-  "openai-compatible": ["text", "embedding", "image"],
-  "ollama-native": ["text", "embedding"],
-  comfyui: ["image", "video"],
-  "tts-clone": ["speech"],
-  "breeze-tts-2": ["speech"],
-  "openai-compatible-tts": ["speech"],
-  "openai-compatible-transcription": ["transcription"],
-  "parakeet-transcription": ["transcription"],
-  "system-one": ["decision"],
-  "openai-decisions": ["decision"],
-} as const satisfies Partial<Record<CustomEndpointApiStyle, readonly CustomEndpointCapability[]>>;
 
 function hasFallback(refs: readonly FallbackModelRef[], type: FallbackModelRef["type"], id: number): boolean {
   return refs.some((ref) => ref.type === type && ref.id === id);
@@ -1114,7 +1104,12 @@ async function addElevenLabsProvider(
   const scope = { kind: "server" as const, ownerId: serverId };
   // Replacing a live key keeps the owner's Clone choice, so only a missing or expired key takes the default.
   if (
-    (!existingConfig?.api_key && !(await dependencies.activateSpeechDefaults(scope, ELEVENLABS_SERVICE_NAME))) ||
+    (!existingConfig?.api_key &&
+      !(await dependencies.activateSpeechDefaults(
+        scope,
+        ELEVENLABS_SERVICE_NAME,
+        input.preserveExistingVoiceSelections,
+      ))) ||
     !(await dependencies.activateTranscriptionDefault(scope, ELEVENLABS_SERVICE_NAME))
   ) {
     return { status: "write-failed" };
@@ -1129,7 +1124,11 @@ async function addElevenLabsProvider(
   };
 }
 
-async function addPersonalElevenLabsProvider(userId: number, apiKey: string): Promise<AddServerProviderResult> {
+async function addPersonalElevenLabsProvider(
+  userId: number,
+  apiKey: string,
+  preserveExistingVoiceSelections?: boolean,
+): Promise<AddServerProviderResult> {
   if (!(await validateElevenLabsApiKey(apiKey)).success) return { status: "validation-failed" };
   const existingConfig = await llmProviderRepo.loadUserSavedProviderConfig(userId, ELEVENLABS_SERVICE_NAME);
   const encryption = await encryptApiKey(apiKey);
@@ -1143,7 +1142,8 @@ async function addPersonalElevenLabsProvider(userId: number, apiKey: string): Pr
   if (!(await llmProviderRepo.upsertUserSavedProviderConfig(userId, savedConfig))) return { status: "write-failed" };
   const scope = { kind: "personal" as const, ownerId: userId };
   if (
-    (!existingConfig?.api_key && !(await activateProviderSpeechDefaults(scope, ELEVENLABS_SERVICE_NAME))) ||
+    (!existingConfig?.api_key &&
+      !(await activateProviderSpeechDefaults(scope, ELEVENLABS_SERVICE_NAME, preserveExistingVoiceSelections))) ||
     !(await activateProviderTranscriptionDefault(scope, ELEVENLABS_SERVICE_NAME))
   ) {
     return { status: "write-failed" };
@@ -1209,16 +1209,19 @@ async function addCuratedProvider(
     return { status: "write-failed" };
   }
 
-  const activation = await dependencies.activateText({
-    serverDiscId: input.serverDiscId,
-    tomoriState: input.state,
-    savedConfig,
-  });
+  const activation =
+    input.activateTextModel === false
+      ? { status: "activated" as const }
+      : await dependencies.activateText({
+          serverDiscId: input.serverDiscId,
+          tomoriState: input.state,
+          savedConfig,
+        });
   if (activation.status === "missing_model") return { status: "missing-model" };
   if (activation.status !== "activated") return { status: "write-failed" };
   const serverScope = { kind: "server" as const, ownerId: input.state.server_id };
   if (
-    !(await dependencies.activateSpeechDefaults(serverScope, provider)) ||
+    !(await dependencies.activateSpeechDefaults(serverScope, provider, input.preserveExistingVoiceSelections)) ||
     !(await dependencies.activateTranscriptionDefault(serverScope, provider))
   ) {
     return { status: "write-failed" };
@@ -1241,7 +1244,8 @@ async function addPersonalProvider(
   const apiKey = input.apiKey.trim();
   if (apiKey.length < 10) return { status: "invalid-key" };
   if (provider === "brave") return { status: "unsupported-provider" };
-  if (provider === ELEVENLABS_SERVICE_NAME) return await addPersonalElevenLabsProvider(userId, apiKey);
+  if (provider === ELEVENLABS_SERVICE_NAME)
+    return await addPersonalElevenLabsProvider(userId, apiKey, input.preserveExistingVoiceSelections);
   if (!getStaticProviderInfo(provider) || provider === "custom") return { status: "unsupported-provider" };
   let instance: Awaited<ReturnType<typeof ProviderFactory.getProviderByName>>;
   try {
@@ -1271,12 +1275,15 @@ async function addPersonalProvider(
   if (!(await llmProviderRepo.upsertUserSavedProviderConfig(userId, savedConfig))) {
     return { status: "write-failed" };
   }
-  const activation = await activatePersonalProviderTextModel({ userId, provider, llmId: savedConfig.llm_id });
+  const activation =
+    input.activateTextModel === false
+      ? { status: "activated" as const }
+      : await activatePersonalProviderTextModel({ userId, provider, llmId: savedConfig.llm_id });
   if (activation.status === "missing_model") return { status: "missing-model" };
   if (activation.status !== "activated") return { status: "write-failed" };
   const personalScope = { kind: "personal" as const, ownerId: userId };
   if (
-    !(await activateProviderSpeechDefaults(personalScope, provider)) ||
+    !(await activateProviderSpeechDefaults(personalScope, provider, input.preserveExistingVoiceSelections)) ||
     !(await activateProviderTranscriptionDefault(personalScope, provider))
   ) {
     return { status: "write-failed" };
@@ -1719,30 +1726,29 @@ async function isModelRejectedByCatalog(
   }
 }
 
-async function removeScopedRegistration(
+export async function removeScopedRegistration(
   owner: { serverId: number } | { userId: number },
   capability: Exclude<CustomEndpointCapability, "speech" | "transcription">,
   modelId: number,
-): Promise<void> {
+): Promise<boolean> {
   if (capability === "decision") {
-    if (await llmProviderRepo.deleteDecisionModelRegistration({ ...owner, decisionModelId: modelId })) {
-      await llmModelRepo.deleteOrphanedDecisionModel(modelId);
-    }
-    return;
+    if (!(await llmProviderRepo.deleteDecisionModelRegistration({ ...owner, decisionModelId: modelId }))) return false;
+    await llmModelRepo.deleteOrphanedDecisionModel(modelId);
+    return true;
   }
   if (capability === "text") {
-    if (!(await llmProviderRepo.deleteOpenRouterModelRegistration({ ...owner, llmId: modelId }))) return;
+    if (!(await llmProviderRepo.deleteOpenRouterModelRegistration({ ...owner, llmId: modelId }))) return false;
     if (
       (await llmModelRepo.countLlmRegistrations(modelId)) === 0 &&
       !(await llmModelRepo.isLlmStillReferenced(modelId))
     ) {
       await llmModelRepo.deleteOrphanedLlm(modelId);
     }
-    return;
+    return true;
   }
   if (capability === "embedding") {
     if (!(await llmProviderRepo.deleteOpenRouterEmbeddingModelRegistration({ ...owner, embeddingModelId: modelId }))) {
-      return;
+      return false;
     }
     if (
       (await llmModelRepo.countEmbeddingModelRegistrations(modelId)) === 0 &&
@@ -1750,11 +1756,11 @@ async function removeScopedRegistration(
     ) {
       await llmModelRepo.deleteOrphanedEmbeddingModel(modelId);
     }
-    return;
+    return true;
   }
   if (capability === "image") {
     if (!(await llmProviderRepo.deleteOpenRouterImageModelRegistration({ ...owner, diffusionModelId: modelId }))) {
-      return;
+      return false;
     }
     if (
       (await llmModelRepo.countDiffusionModelRegistrations(modelId)) === 0 &&
@@ -1762,15 +1768,17 @@ async function removeScopedRegistration(
     ) {
       await llmModelRepo.deleteOrphanedDiffusionModel(modelId);
     }
-    return;
+    return true;
   }
-  if (!(await llmProviderRepo.deleteOpenRouterVideoModelRegistration({ ...owner, videoModelId: modelId }))) return;
+  if (!(await llmProviderRepo.deleteOpenRouterVideoModelRegistration({ ...owner, videoModelId: modelId })))
+    return false;
   if (
     (await llmModelRepo.countVideoModelRegistrations(modelId)) === 0 &&
     !(await llmModelRepo.isVideoModelStillReferenced(modelId))
   ) {
     await llmModelRepo.deleteOrphanedVideoModel(modelId);
   }
+  return true;
 }
 
 async function registerEndpointModel(input: SaveProviderModelInput): Promise<SaveProviderModelResult> {

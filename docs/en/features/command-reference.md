@@ -11,7 +11,7 @@ sidebar:
 
 Every slash command currently registered by TomoriBot, generated from the same command builders and English locale descriptions used for Discord registration.
 
-Top-level command groups: **48**. Runnable slash commands: **101**.
+Top-level command groups: **49**. Runnable slash commands: **102**.
 
 ## `/booru`
 
@@ -77,6 +77,14 @@ Copy your connections between servers you manage.
 | Command | Summary |
 |---|---|
 | `/copy providers` | Copy selected providers and endpoints you own into this server. |
+
+## `/dashboard`
+
+Open the TomoriBot settings dashboard
+
+| Command | Summary |
+|---|---|
+| `/dashboard` | Open the TomoriBot settings dashboard |
 
 ## `/donate`
 

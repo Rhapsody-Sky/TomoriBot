@@ -113,7 +113,7 @@ function stFallbackRejectionPayload(
 ): InteractionEditReplyOptions {
   return failure === "missing-persona"
     ? outdatedConfigPanelPayload(locale)
-    : terminalPayload(locale, missingScopeMessageKey(interaction, dependencies));
+    : terminalPayload(locale, missingScopeMessageKey(interaction, dependencies), undefined, interaction.guildId);
 }
 
 async function repaintConfigStPresets(
@@ -127,7 +127,9 @@ async function repaintConfigStPresets(
 ): Promise<void> {
   const configScope = await resolveConfigScope(interaction, dependencies);
   if (!configScope) {
-    await interaction.editReply(terminalPayload(locale, missingScopeMessageKey(interaction, dependencies)));
+    await interaction.editReply(
+      terminalPayload(locale, missingScopeMessageKey(interaction, dependencies), undefined, interaction.guildId),
+    );
     return;
   }
 

@@ -14,8 +14,11 @@ import { createStatsInteractionRoute } from "@/utils/discord/interactions/statsR
 import { buildStatsDashboardRouteId, type StatsDashboardRoute } from "@/utils/discord/statsDashboardCatalog";
 import { buildStatsDashboardPayload, type StatsTab } from "@/utils/stats/statsDashboard";
 import { initializeLocalizer } from "@/utils/text/localizer";
+import { localizedCopy } from "../../helpers/localeCases";
+import { useEnvSandbox } from "../../helpers/env";
 
 beforeAll(async () => initializeLocalizer());
+useEnvSandbox(["WEB_SETTINGS_ENABLED", "WEB_SETTINGS_PUBLIC_URL"]);
 
 const ownerId = "123456789012345678";
 const state = { server_id: 9 } as TomoriState;
@@ -147,6 +150,37 @@ function registryFor(
 }
 
 describe("durable stats dashboard interaction route", () => {
+  it("adds the dashboard setup link only while enabled when server state is missing", async () => {
+    const route: StatsDashboardRoute = {
+      view: "server",
+      locale: "en-US",
+      ownerId,
+      serverId: 9,
+      timeframe: "all_time",
+      tab: "overview",
+    };
+    const renderFailure = async () => {
+      const harness = interactionFor(route);
+      const registry = new InteractionRouteRegistry([
+        createStatsInteractionRoute({ getCachedTomoriState: async () => null }),
+      ]);
+      await registry.dispatch({} as Client, harness.interaction as unknown as GlobalRoutableInteraction);
+      return JSON.stringify(harness.replies[0]);
+    };
+
+    process.env.WEB_SETTINGS_ENABLED = "true";
+    process.env.WEB_SETTINGS_PUBLIC_URL = "https://dashboard.example.test";
+    const enabled = await renderFailure();
+    expect(enabled).toContain(localizedCopy("en-US", "general.errors.tomori_not_setup_description"));
+    expect(enabled).toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+    expect(enabled).toContain("https://dashboard.example.test/settings/setup?case=server&guild=guild-9");
+
+    process.env.WEB_SETTINGS_ENABLED = "false";
+    const disabled = await renderFailure();
+    expect(disabled).toContain(localizedCopy("en-US", "general.errors.tomori_not_setup_description"));
+    expect(disabled).not.toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+  });
+
   it("has no collector or interaction-bound dashboard anchor", async () => {
     const source = await Bun.file(new URL("../../../src/utils/stats/statsDashboard.ts", import.meta.url)).text();
     const oldInteractionAnchor = ["`stats:", "$", "{interactionId}:"].join("");

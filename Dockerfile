@@ -39,7 +39,8 @@ COPY --chown=tomori:tomori assets.manifest.json ./
 COPY --chown=tomori:tomori src/init/assets.ts ./src/init/assets.ts
 COPY --chown=tomori:tomori src/utils/security/ ./src/utils/security/
 COPY --chown=tomori:tomori scripts/devtools/downloadAssets.ts ./scripts/devtools/downloadAssets.ts
-RUN bun run setup:assets
+ARG DASHBOARD_VIDEOS=false
+RUN if [ "$DASHBOARD_VIDEOS" = "true" ]; then bun run setup:assets -- --dashboard; else bun run setup:assets; fi
 
 COPY --chown=tomori:tomori src/ ./src/
 
@@ -58,7 +59,7 @@ ENV RUN_ENV=production
 ENV TOKENIZER_ASSET_DIR=./tokenizers
 
 # Cloud Run injects PORT=8080: the health server binds to 0.0.0.0:$PORT.
-EXPOSE 8080
+EXPOSE 8080 3001
 
 # Used by local docker run: Cloud Run uses its own TCP startup probe on PORT.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

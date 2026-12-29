@@ -345,7 +345,7 @@ async function deny(
   key: keyof typeof DENY_RECEIPTS,
 ): Promise<void> {
   if (interaction.deferred || interaction.replied) {
-    await deliverGuardedPanel(interaction, buildExpressionsTerminalPayload(locale, key), {
+    await deliverGuardedPanel(interaction, buildExpressionsTerminalPayload(locale, key, interaction.guildId), {
       method: "editReply",
       locale,
     });
@@ -567,7 +567,11 @@ export function createExpressionsInteractionRoute(
       }
       const refreshed = await deps.load(interaction, false).catch(() => null);
       if (!refreshed) {
-        const payload = buildExpressionsTerminalPayload(route.locale, "commands.expressions.manage.unavailable");
+        const payload = buildExpressionsTerminalPayload(
+          route.locale,
+          "commands.expressions.manage.unavailable",
+          interaction.guildId,
+        );
         payload.components?.push(buildPanelReceiptContainer(feedback));
         return deliverGuardedPanel(interaction, payload, {
           method: "editReply",

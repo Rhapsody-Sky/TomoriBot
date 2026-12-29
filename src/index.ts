@@ -73,6 +73,8 @@ export async function startBot(): Promise<void> {
     import("@/utils/db/client"),
   ]);
   initializeShutdownInteractionAdmission(client);
+  const { registerSettingsDashboardPlugin } = await import("@/web");
+  registerSettingsDashboardPlugin(client, lifetime.signal);
   const shutdown = registerShutdown(client, {
     stopScheduledWork: () => {
       lifetime.abort();

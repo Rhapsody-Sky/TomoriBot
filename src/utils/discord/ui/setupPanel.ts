@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import {
   ButtonStyle,
   ComponentType,
@@ -66,7 +67,7 @@ const SETUP_ENDPOINT_STYLE_KEYS: Record<
   },
 };
 
-const SETUP_ENDPOINT_CAPABILITY_KEYS: Record<
+export const SETUP_ENDPOINT_CAPABILITY_KEYS: Record<
   (typeof SETUP_ENDPOINT_TEXT_CAPABILITIES)[number],
   { label: string; description: string }
 > = {
@@ -369,8 +370,8 @@ export function buildSetupWizardPayload(
   components.push({
     type: ComponentType.TextDisplay,
     content: isComplete
-      ? `## ${localizer(locale, "commands.setup.wizard.title")}\n${localizer(locale, "commands.setup.wizard.intro_ready")}\n${localizer(locale, "commands.setup.wizard.progress", { done, total })}`
-      : `## ${localizer(locale, "commands.setup.wizard.title")}\n${localizer(locale, "commands.setup.wizard.intro")}\n${localizer(locale, "commands.setup.wizard.progress", { done, total })}`,
+      ? `## ${localizer(locale, "commands.setup.wizard.title")}\n${localizedDashboardSetupNotice(locale, "commands.setup.wizard.intro_ready", draft.context === "guild" ? draft.workspaceKey : null)}\n${localizer(locale, "commands.setup.wizard.progress", { done, total })}`
+      : `## ${localizer(locale, "commands.setup.wizard.title")}\n${localizedDashboardSetupNotice(locale, "commands.setup.wizard.intro", draft.context === "guild" ? draft.workspaceKey : null)}\n${localizer(locale, "commands.setup.wizard.progress", { done, total })}`,
   });
 
   if (isHosted) {
@@ -618,6 +619,7 @@ export function setupNoticeReceipt(locale: string, notice: "commit-failed" | "ex
 
 export function buildSetupCommitFailedPayload(
   locale: string,
+  guildId?: string | null,
 ): ComponentsV2MessagePayload & { attachments: readonly [] } {
   return validateAndFallbackPanelPayload(
     {
@@ -625,7 +627,7 @@ export function buildSetupCommitFailedPayload(
         locale,
         color: ColorCode.ERROR,
         titleKey: "commands.setup.wizard.commit_failed_title",
-        descriptionKey: "commands.setup.wizard.commit_failed_description",
+        description: localizedDashboardSetupNotice(locale, "commands.setup.wizard.commit_failed_description", guildId),
       }),
       attachments: [],
       flags: MessageFlags.IsComponentsV2,
@@ -762,14 +764,17 @@ export function buildSetupSuccessPayload(
   );
 }
 
-export function buildSetupExpiredPayload(locale: string): ComponentsV2MessagePayload & { attachments: readonly [] } {
+export function buildSetupExpiredPayload(
+  locale: string,
+  guildId?: string | null,
+): ComponentsV2MessagePayload & { attachments: readonly [] } {
   return validateAndFallbackPanelPayload(
     {
       components: buildNoticeContainer({
         locale,
         color: ColorCode.WARN,
         titleKey: "commands.setup.wizard.session_ended_title",
-        descriptionKey: "commands.setup.wizard.session_ended_description",
+        description: localizedDashboardSetupNotice(locale, "commands.setup.wizard.session_ended_description", guildId),
       }),
       attachments: [],
       flags: MessageFlags.IsComponentsV2,

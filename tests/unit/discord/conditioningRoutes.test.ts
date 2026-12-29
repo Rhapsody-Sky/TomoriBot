@@ -24,8 +24,10 @@ import {
 import { initializeLocalizer, localizer } from "@/utils/text/localizer";
 import { collectTextDisplays } from "../../helpers/panelLimits";
 import { localizedCopy, localizedProse } from "../../helpers/localeCases";
+import { useEnvSandbox } from "../../helpers/env";
 
 beforeAll(async () => initializeLocalizer());
+useEnvSandbox(["WEB_SETTINGS_ENABLED", "WEB_SETTINGS_PUBLIC_URL"]);
 
 const CLIENT = {} as Client;
 
@@ -112,6 +114,28 @@ function createMockInteraction(customId: string, options: MockInteractionOptions
 }
 
 describe("conditioning panel routes", () => {
+  it("adds the dashboard setup link only while enabled", async () => {
+    const route = createConditioningInteractionRoute({ resolveScope: async () => null });
+    const customId = buildConditioningRouteId({ action: "page", locale: "en-US", page: 0 });
+    const renderFailure = async () => {
+      const interaction = createMockInteraction(customId, { guildId: "123456789012345678" });
+      await route.execute(CLIENT, interaction as unknown as ButtonInteraction, parseRouteOrThrow(customId));
+      return collectTextDisplays(interaction.getRepliedMessage()).join("\n");
+    };
+
+    process.env.WEB_SETTINGS_ENABLED = "true";
+    process.env.WEB_SETTINGS_PUBLIC_URL = "https://dashboard.example.test";
+    const enabled = await renderFailure();
+    expect(enabled).toMatch(localizedProse("en-US", "general.errors.tomori_not_setup_description"));
+    expect(enabled).toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+    expect(enabled).toContain("https://dashboard.example.test/settings/setup?case=server&guild=123456789012345678");
+
+    process.env.WEB_SETTINGS_ENABLED = "false";
+    const disabled = await renderFailure();
+    expect(disabled).toMatch(localizedProse("en-US", "general.errors.tomori_not_setup_description"));
+    expect(disabled).not.toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+  });
+
   it("opens public read-only gesture details without granting management access", async () => {
     const route = createConditioningInteractionRoute();
     const id = "300000000000000003";

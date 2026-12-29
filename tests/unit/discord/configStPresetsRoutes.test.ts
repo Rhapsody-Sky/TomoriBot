@@ -10,8 +10,10 @@ import { initializeLocalizer } from "@/utils/text/localizer";
 import { localizedCopy } from "../../helpers/localeCases";
 import { createPersona } from "../../helpers/fixtures";
 import { createRouteInteraction, type RouteInteraction } from "../../helpers/routeInteraction";
+import { useEnvSandbox } from "../../helpers/env";
 
 beforeAll(async () => initializeLocalizer());
+useEnvSandbox(["WEB_SETTINGS_ENABLED", "WEB_SETTINGS_PUBLIC_URL"]);
 
 function makePreset(): StPresetRow {
   return {
@@ -198,15 +200,24 @@ describe("Config-hosted ST preset node routes", () => {
     expect(rendered).not.toContain("/setup");
   });
 
-  it("reports the setup gap when the fallback scope never resolves", async () => {
+  it("adds the dashboard setup link only while enabled when the fallback scope never resolves", async () => {
     const route = createConfigInteractionRoute({
       resolveScope: async () => null,
       getLastDbError: () => null,
       recordAction: () => {},
     });
 
+    process.env.WEB_SETTINGS_ENABLED = "true";
+    process.env.WEB_SETTINGS_PUBLIC_URL = "https://dashboard.example.test";
     const interaction = await dispatchRetry(route);
+    const enabled = JSON.stringify(interaction.edits);
+    expect(enabled).toContain(localizedCopy("en-US", "commands.config.panel.not_setup"));
+    expect(enabled).toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+    expect(enabled).toContain("https://dashboard.example.test/settings/setup?case=server&guild=guild-1");
 
-    expect(JSON.stringify(interaction.edits)).toContain(localizedCopy("en-US", "commands.config.panel.not_setup"));
+    process.env.WEB_SETTINGS_ENABLED = "false";
+    const disabled = JSON.stringify((await dispatchRetry(route)).edits);
+    expect(disabled).toContain(localizedCopy("en-US", "commands.config.panel.not_setup"));
+    expect(disabled).not.toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
   });
 });

@@ -16,6 +16,8 @@ import {
 import { createStatusInteractionRoute } from "@/utils/discord/interactions/statusRoutes";
 import type { StatusPageCategory } from "@/utils/metrics/status/statusPageRenderer";
 import { initializeLocalizer, localizer } from "@/utils/text/localizer";
+import { localizedCopy, localizedProse } from "../../helpers/localeCases";
+import { useEnvSandbox } from "../../helpers/env";
 import {
   createRouteInteraction,
   type RouteInteraction,
@@ -23,6 +25,7 @@ import {
 } from "../../helpers/routeInteraction";
 
 beforeAll(async () => initializeLocalizer());
+useEnvSandbox(["WEB_SETTINGS_ENABLED", "WEB_SETTINGS_PUBLIC_URL"]);
 
 const state = { server_id: 9, config: {} } as TomoriState;
 const user = { user_id: 7, user_disc_id: "viewer" } as UserRow;
@@ -113,6 +116,32 @@ function makeRegistry(
 }
 
 describe("persistent status interaction route", () => {
+  it("adds the dashboard setup link only while enabled when the user row is missing", async () => {
+    const renderFailure = async () => {
+      const interaction = makeStatusInteraction({
+        customId: buildStatusCategoryButtonId("en-US", "behavior"),
+        kind: "button",
+      });
+      const registry = new InteractionRouteRegistry([
+        createStatusInteractionRoute({ loadUserByDiscordId: async () => null }),
+      ]);
+      await registry.dispatch({} as Client, interaction as unknown as GlobalRoutableInteraction);
+      return JSON.stringify(interaction.edits[0]);
+    };
+
+    process.env.WEB_SETTINGS_ENABLED = "true";
+    process.env.WEB_SETTINGS_PUBLIC_URL = "https://dashboard.example.test";
+    const enabled = await renderFailure();
+    expect(enabled).toMatch(localizedProse("en-US", "general.errors.tomori_not_setup_description"));
+    expect(enabled).toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+    expect(enabled).toContain("https://dashboard.example.test/settings/setup?case=server&guild=guild-9");
+
+    process.env.WEB_SETTINGS_ENABLED = "false";
+    const disabled = await renderFailure();
+    expect(disabled).toMatch(localizedProse("en-US", "general.errors.tomori_not_setup_description"));
+    expect(disabled).not.toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+  });
+
   it("rechecks current prompt access on every route and after a member loses permission", async () => {
     const current = createPersona({ config: { prompt_snapshot_enabled: false } });
     let manageGuild = true;

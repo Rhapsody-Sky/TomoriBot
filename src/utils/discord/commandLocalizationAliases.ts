@@ -1,4 +1,5 @@
 const COMMAND_LOCALIZATION_ALIASES: Record<string, string> = {
+  "commands.dashboard.description": "general.dashboard.command_description",
   "commands.impersonate.persona.persona_description": "commands.impersonate.persona_description",
   "commands.impersonate.persona.message_description": "commands.impersonate.message_description",
   "commands.impersonate.user.user_description": "commands.impersonate.user_description",

@@ -65,6 +65,8 @@ return 400, and failed handlers return 500 or close the response if headers have
    login. Subsets use the shared PostgreSQL identify throttler; all-owner clients keep discord.js
    throttling. Authenticate with `client.login()`.
 
+The optional [settings dashboard](/architecture/subsystems/settings-website/) attaches to Discord readiness and shares the process shutdown signal.
+
 [Sharding and process ownership](/architecture/subsystems/sharding/) owns topology validation,
 lease safety, background ownership, health semantics, and shutdown limits. The
 [cache subsystem](/architecture/subsystems/caching/) owns peer invalidation.

@@ -293,7 +293,16 @@ export class StreamSegmentProcessor {
       const next = (deliveryOptions?.accumulatedTextPrefix ?? "") + segmentToSend;
       // The buffer consumes the newline or space it flushed at, and replay posts each segment as its
       // own message, but the reviewer and the rewrite request read this as one continuous draft.
-      state.pendingResponseText = joinFlushedSegments(held, next, opensLine);
+      const joined = joinFlushedSegments(held, next, opensLine);
+      state.pendingResponseText = joined;
+      const retainedSegment = state.pendingResponseSegments?.at(-1);
+      if (retainedSegment) {
+        const separator = joined.slice(held.length, joined.length - next.length);
+        retainedSegment.presentation = {
+          text: separator + segmentToSend,
+          sprite: deliveryOptions?.spriteRecord,
+        };
+      }
       if (shouldClearActiveRenderModifier) state.activeRenderModifier = undefined;
       if (shouldStopForSpeakerGuard) this.deps.requestStop(context.channel.id, "speaker_guard");
       const deliverable = resolveDeliverableHeldLength(context);
@@ -592,6 +601,8 @@ export class StreamSegmentProcessor {
       if (state.pendingOrphanPunctuation) {
         if (!(await canHoldTextAfterTyping(context))) return;
         state.pendingResponseText = (state.pendingResponseText ?? "") + state.pendingOrphanPunctuation;
+        const presentation = state.pendingResponseSegments?.findLast((segment) => segment.presentation)?.presentation;
+        if (presentation) presentation.text += state.pendingOrphanPunctuation;
         state.pendingOrphanPunctuation = undefined;
       }
       return;

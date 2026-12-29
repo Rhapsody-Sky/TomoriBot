@@ -11,7 +11,7 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import type { StandardEmbedOptions } from "@/types/discord/embed";
-import { createStandardEmbed } from "@/utils/discord/embedHelper";
+import { addSetupLinkToEmbedOptions, createStandardEmbed } from "@/utils/discord/embedHelper";
 import { logDiscordErrorNotice } from "@/utils/discord/ui/errorNotice";
 import {
   buildPersonaResultContainer,
@@ -176,7 +176,11 @@ export function attachImportNowCollector(params: ImportNowCollectorParams): void
 
     if (!result.ok) {
       consumed = false;
-      const options = { ...importErrorCopy(locale, result), color: ColorCode.ERROR };
+      const options = addSetupLinkToEmbedOptions(
+        locale,
+        { ...importErrorCopy(locale, result), color: ColorCode.ERROR },
+        guild?.id ?? null,
+      );
       await interaction
         .followUp({ embeds: [createStandardEmbed(locale, options)], flags: MessageFlags.Ephemeral })
         .then(() => logDiscordErrorNotice(locale, options, { interactionId: interaction.id }))

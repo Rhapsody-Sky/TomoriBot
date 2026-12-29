@@ -363,7 +363,9 @@ export type IdleNudgePersonaScopes = ReadonlyMap<string, readonly number[]>;
 
 // Scope uses null to mean all current and future personas, because an explicit ID array would exclude personas
 // created later.
-export type IdleNudgeAvailability = { enabled: false } | { enabled: true; scope: readonly number[] | null };
+export type IdleNudgeAvailability =
+  | { enabled: false; scope?: readonly number[] | null }
+  | { enabled: true; scope: readonly number[] | null };
 
 export const runtimeStateSchema = z.object({
   server_id: z.number().int(),

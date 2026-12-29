@@ -297,6 +297,7 @@ describe("panel command acknowledgement", () => {
 
   const actions = ["setup", "expressions manage", "voice join"];
   it.each([
+    "dashboard",
     "help",
     "config",
     "providers",

@@ -24,6 +24,8 @@ Start running your own TomoriBot instance through any of these install paths:
 2. [`manual-setup`](./manual-setup) : the manual procedure, for technical users
 3. [`docker-compose`](./docker-compose) : containerized bot + database, no host Bun/PostgreSQL
 
+After installation, you can [enable the settings dashboard](/self-hosting/dashboard/) for Discord sign-in, setup and server administration.
+
 Optional modules (local LLMs, ComfyUI, SearXNG, Crawl4AI, local TTS/STT, ChatMock,
 local MCP servers) each have their own page, see
 [`local-endpoints`](./local-endpoints) for the full directory.

@@ -30,7 +30,11 @@ import {
   personaRepository,
 } from "@/utils/db/repositories";
 import { encryptApiKey } from "@/utils/security/crypto";
-import { PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
+import {
+  PersonaCapacityError,
+  PersonaEditConflictError,
+  PersonaTriggerConflictError,
+} from "@/utils/db/repositories/PersonaRepository";
 import { splitSqlStatements } from "@/utils/db/sqlSplitter";
 import { FIXTURE_IDS, cleanupFixtures, insertFixtures, type FixtureRefs } from "./setup/fixtures";
 import { replayDeploymentMigrations } from "./setup/deploymentMigrations";
@@ -1640,6 +1644,132 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
     } finally {
       await testSql`DELETE FROM personas WHERE persona_id = ${alter.persona_id}`;
       await personaRepository.removeTrigger(refs.personaId, ["_rt_shared_claim"]);
+    }
+  });
+
+  it("keeps nickname trigger capacity and rejects stale dashboard trigger lists", async () => {
+    const persona = (await personaRepository.loadAllForServer(FIXTURE_IDS.serverDiscId)).find(
+      (entry) => entry.persona_id === refs.personaId,
+    );
+    if (!persona) throw new Error("Missing dashboard trigger fixture");
+    const original = persona.trigger_words;
+    const newWord = "_rt_expected_trigger";
+    const originalPrompt = (await personaRepository.loadPersonaConfig(refs.personaId))?.persona_prompt ?? null;
+
+    try {
+      expect(await personaRepository.addTrigger(refs.personaId, ["_rt_over_capacity"], original.length)).toBe(true);
+      expect(
+        (await personaRepository.loadAllForServer(FIXTURE_IDS.serverDiscId)).find(
+          (entry) => entry.persona_id === refs.personaId,
+        )?.trigger_words,
+      ).toEqual(original);
+
+      const updatedTriggers = [...original, newWord];
+      expect(
+        await personaRepository.updatePersonaPrompt(refs.personaId, {
+          triggerWords: updatedTriggers,
+          expectedTriggerWords: original,
+        }),
+      ).toBe(true);
+      await expect(
+        personaRepository.updatePersonaPrompt(refs.personaId, {
+          triggerWords: original,
+          expectedTriggerWords: original,
+        }),
+      ).rejects.toBeInstanceOf(PersonaEditConflictError);
+
+      const updated = (await personaRepository.loadAllForServer(FIXTURE_IDS.serverDiscId)).find(
+        (entry) => entry.persona_id === refs.personaId,
+      );
+      expect(updated?.trigger_words).toEqual(updatedTriggers);
+      expect((await personaRepository.loadPersonaConfig(refs.personaId))?.persona_prompt ?? null).toBe(originalPrompt);
+    } finally {
+      await personaRepository.removeTrigger(refs.personaId, [newWord, "_rt_over_capacity"]);
+    }
+  });
+
+  it("checks attribute and appearance snapshots inside their writes", async () => {
+    const originalAttributes = await testSql<Array<{ text: string; isPublic: boolean }>>`
+      SELECT attribute_text AS text, is_public AS "isPublic"
+      FROM persona_attributes WHERE persona_id = ${refs.personaId} ORDER BY attribute_order
+    `;
+    const nextAttributes = [...originalAttributes, { text: "_rt_dashboard_attribute", isPublic: true }];
+    const nextTexts = nextAttributes.map(({ text }) => text);
+    const nextFlags = nextAttributes.map(({ isPublic }) => isPublic);
+
+    try {
+      expect(await personaRepository.replaceAttributes(refs.personaId, nextTexts, nextFlags, originalAttributes)).toBe(
+        true,
+      );
+      await expect(
+        personaRepository.replaceAttributes(
+          refs.personaId,
+          originalAttributes.map(({ text }) => text),
+          originalAttributes.map(({ isPublic }) => isPublic),
+          originalAttributes,
+        ),
+      ).rejects.toBeInstanceOf(PersonaEditConflictError);
+      const storedAttributes = await testSql<Array<{ text: string; isPublic: boolean }>>`
+        SELECT attribute_text AS text, is_public AS "isPublic"
+        FROM persona_attributes WHERE persona_id = ${refs.personaId} ORDER BY attribute_order
+      `;
+      expect(storedAttributes).toEqual(nextAttributes);
+    } finally {
+      await personaRepository.replaceAttributes(
+        refs.personaId,
+        originalAttributes.map(({ text }) => text),
+        originalAttributes.map(({ isPublic }) => isPublic),
+        nextAttributes,
+      );
+    }
+
+    const [imageConfig] = await testSql<Array<{ physical_appearance_tags: string[] | null }>>`
+      SELECT physical_appearance_tags FROM persona_imagegen_configs WHERE persona_id = ${refs.personaId}
+    `;
+    const originalTags = imageConfig?.physical_appearance_tags ?? [];
+    const nextTags = [...originalTags, "_rt_dashboard_appearance"];
+    try {
+      expect(await personaRepository.setPhysicalAppearanceTags(refs.personaId, nextTags, originalTags)).toBe(true);
+      await expect(
+        personaRepository.setPhysicalAppearanceTags(refs.personaId, originalTags, originalTags),
+      ).rejects.toBeInstanceOf(PersonaEditConflictError);
+      const [stored] = await testSql<Array<{ physical_appearance_tags: string[] | null }>>`
+        SELECT physical_appearance_tags FROM persona_imagegen_configs WHERE persona_id = ${refs.personaId}
+      `;
+      expect(stored?.physical_appearance_tags).toEqual(nextTags);
+    } finally {
+      await personaRepository.setPhysicalAppearanceTags(refs.personaId, originalTags, nextTags);
+    }
+  });
+
+  it("serializes persona creation at the server limit", async () => {
+    const previousLimit = process.env.MAX_PERSONAS_PER_SERVER;
+    process.env.MAX_PERSONAS_PER_SERVER = "2";
+    const createdIds: number[] = [];
+    try {
+      const results = await Promise.allSettled(
+        ["_rt_capacity_first", "_rt_capacity_second"].map((nickname) =>
+          personaRepository.createAlterPersona({
+            serverId: refs.serverId,
+            nickname,
+            attributes: [],
+            sampleDialoguesIn: [],
+            sampleDialoguesOut: [],
+          }),
+        ),
+      );
+      const fulfilled = results.filter((result) => result.status === "fulfilled" && result.value);
+      const rejected = results.find((result) => result.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected?.status).toBe("rejected");
+      if (rejected?.status === "rejected") expect(rejected.reason).toBeInstanceOf(PersonaCapacityError);
+      if (fulfilled[0]?.status === "fulfilled" && fulfilled[0].value?.persona_id)
+        createdIds.push(fulfilled[0].value.persona_id);
+    } finally {
+      if (previousLimit === undefined) delete process.env.MAX_PERSONAS_PER_SERVER;
+      else process.env.MAX_PERSONAS_PER_SERVER = previousLimit;
+      if (createdIds.length)
+        await testSql`DELETE FROM personas WHERE persona_id = ANY(${testSql.array(createdIds, "INT8")})`;
     }
   });
 

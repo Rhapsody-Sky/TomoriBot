@@ -2,6 +2,7 @@ import { verifiableProviderIds, verifyProviderOwnership } from "@/utils/db/repos
 import { log } from "@/utils/misc/logger";
 import type { RawModalPayload } from "@/utils/discord/ui/configModals";
 import { openImageModelPicker, saveImageModelPicker } from "@/utils/discord/interactions/imageModelPicker";
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import { withProviderOptionCopy } from "@/utils/provider/providerOptionRegistry";
 import { getProviderRequestFailureCopy } from "@/utils/provider/providerUsage";
 import {
@@ -172,10 +173,14 @@ function isAuthorized(interaction: GlobalRoutableInteraction | ChatInputCommandI
   return !interaction.guildId || (interaction.memberPermissions?.has("ManageGuild") ?? false);
 }
 
-function terminalPayload(locale: string, key: string): InteractionEditReplyOptions {
+function terminalPayload(locale: string, key: string, guildId?: string | null): InteractionEditReplyOptions {
   return validateAndFallbackPanelPayload(
     {
-      components: [buildPanelContainer([{ type: ComponentType.TextDisplay, content: localizer(locale, key) }])],
+      components: [
+        buildPanelContainer([
+          { type: ComponentType.TextDisplay, content: localizedDashboardSetupNotice(locale, key, guildId) },
+        ]),
+      ],
       flags: MessageFlags.IsComponentsV2,
     },
     locale,
@@ -1066,7 +1071,8 @@ export function createProvidersInteractionRoute(
               route.action === "edit-endpoint-submit" ||
               route.action === "remove-confirm",
           ),
-        onMissing: () => interaction.editReply(terminalPayload(route.locale, providersNotSetupKey(interaction))),
+        onMissing: () =>
+          interaction.editReply(terminalPayload(route.locale, providersNotSetupKey(interaction), interaction.guildId)),
       });
       if (!scope) return;
 
@@ -1596,7 +1602,7 @@ export async function buildInitialProvidersPanel(
     return terminalPayload(locale, "general.errors.permission_denied_description");
   }
   const scope = await resolveScope(interaction, false);
-  if (!scope) return terminalPayload(locale, providersNotSetupKey(interaction));
+  if (!scope) return terminalPayload(locale, providersNotSetupKey(interaction), interaction.guildId);
   return buildProvidersPanelPayload({
     locale,
     entries: scope.data.entries,
@@ -1621,7 +1627,7 @@ export async function buildInitialPersonalProvidersPanel(
   { resolveScope = defaultResolvePersonalScope, receipt }: InitialProvidersPanelOptions = {},
 ): Promise<InteractionEditReplyOptions> {
   const scope = await resolveScope(interaction, false);
-  if (!scope) return terminalPayload(locale, providersNotSetupKey(interaction));
+  if (!scope) return terminalPayload(locale, providersNotSetupKey(interaction), interaction.guildId);
   return buildProvidersPanelPayload({
     locale,
     entries: scope.data.entries,

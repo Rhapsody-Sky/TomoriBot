@@ -1,4 +1,3 @@
-import type { APIAttachment } from "discord.js";
 import type { PersonaSpriteRow, TomoriState } from "@/types/db/schema";
 import { invalidateTomoriStateCache } from "@/utils/cache/tomoriStateCache";
 import { personaSpriteRepository } from "@/utils/db/repositories";
@@ -9,6 +8,7 @@ import { forkPointerForAvatarChange } from "@/utils/persona/pointerFork";
 import { buildSpriteArchive, readSpriteArchive, type SpriteArchiveBuildEntry } from "@/utils/persona/spriteArchive";
 import {
   downloadPersonaSpriteImageAttachment,
+  type PersonaSpriteImageAttachment,
   validatePersonaSpriteImageAttachment,
 } from "@/utils/persona/spriteImages";
 import {
@@ -35,6 +35,10 @@ const ARCHIVE_DOWNLOAD_TIMEOUT_MS = 30_000;
 const MAX_ARCHIVE_BYTES = IMPORT_LIMITS.MAX_PERSONA_IMPORT_SIZE_MB * 1024 * 1024;
 const MAX_EXPANDED_ARCHIVE_BYTES = 5 * MAX_ARCHIVE_BYTES;
 const MAX_IMAGE_BYTES = PERSONA_LIMITS.MAX_AVATAR_SIZE_MB * 1024 * 1024;
+
+function isBrowserFile(attachment: PersonaSpriteImageAttachment): attachment is File {
+  return typeof File !== "undefined" && attachment instanceof File;
+}
 
 type SpriteNameFailure = { status: "invalid-name"; reason: "empty" | "too_long" | "invalid_chars" };
 type SpriteImageFailure = { status: "invalid-image"; reason: "file_too_large" | "invalid_format" };
@@ -96,7 +100,7 @@ export interface ConfigSpriteOperations {
     rawName: string;
     rawInstructions: string;
     isIdentity: boolean;
-    attachment: APIAttachment | null;
+    attachment: PersonaSpriteImageAttachment | null;
   }): Promise<ConfigSpriteAddResult>;
   editSprite(input: {
     persona: TomoriState;
@@ -105,7 +109,7 @@ export interface ConfigSpriteOperations {
     rawName: string;
     rawInstructions: string;
     isIdentity: boolean;
-    attachment: APIAttachment | null;
+    attachment: PersonaSpriteImageAttachment | null;
   }): Promise<ConfigSpriteEditResult>;
   removeSprite(input: {
     persona: TomoriState;
@@ -116,7 +120,7 @@ export interface ConfigSpriteOperations {
     persona: TomoriState;
     serverDiscId: string;
     quotaKey: string;
-    attachment: APIAttachment | null;
+    attachment: PersonaSpriteImageAttachment | null;
   }): Promise<ConfigSpriteImportResult>;
   exportSprites(input: { persona: TomoriState; maxArchiveBytes: number }): Promise<ConfigSpriteExportResult>;
 }
@@ -131,7 +135,7 @@ async function materializeForSpriteWrite(persona: TomoriState, serverDiscId: str
 }
 
 async function downloadAndConvert(
-  attachment: APIAttachment,
+  attachment: PersonaSpriteImageAttachment,
 ): Promise<{ ok: true; buffer: Buffer } | { ok: false; failure: SpriteTransferFailure }> {
   const downloaded = await downloadPersonaSpriteImageAttachment(attachment);
   if (!downloaded.ok) return { ok: false, failure: { status: "download-failed", reason: downloaded.reason } };
@@ -301,7 +305,9 @@ export const configSpriteOperations: ConfigSpriteOperations = {
     const personaId = persona.persona_id;
     if (!personaId) return { status: "write-failed" };
 
-    if (!attachment?.filename.toLowerCase().endsWith(".zip")) return { status: "invalid-file" };
+    if (!attachment) return { status: "invalid-file" };
+    const filename = isBrowserFile(attachment) ? attachment.name : attachment.filename;
+    if (!filename.toLowerCase().endsWith(".zip")) return { status: "invalid-file" };
     if (attachment.size > MAX_ARCHIVE_BYTES) return { status: "file-too-large" };
 
     // One import-operation slot covers the whole batch rather than one avatar-quota slot per sprite
@@ -311,14 +317,24 @@ export const configSpriteOperations: ConfigSpriteOperations = {
 
     if (memoryGuard.checkMemory().status === "critical") return { status: "memory-critical" };
 
-    const download = await safeDownload(attachment.url, {
-      maxSizeMB: IMPORT_LIMITS.MAX_PERSONA_IMPORT_SIZE_MB,
-      timeoutMs: ARCHIVE_DOWNLOAD_TIMEOUT_MS,
-      knownSize: attachment.size,
-    });
-    if (!download.success || !download.buffer) return { status: "download-failed" };
+    let archiveBuffer: Buffer;
+    if (isBrowserFile(attachment)) {
+      try {
+        archiveBuffer = Buffer.from(await attachment.arrayBuffer());
+      } catch {
+        return { status: "download-failed" };
+      }
+    } else {
+      const download = await safeDownload(attachment.url, {
+        maxSizeMB: IMPORT_LIMITS.MAX_PERSONA_IMPORT_SIZE_MB,
+        timeoutMs: ARCHIVE_DOWNLOAD_TIMEOUT_MS,
+        knownSize: attachment.size,
+      });
+      if (!download.success || !download.buffer) return { status: "download-failed" };
+      archiveBuffer = download.buffer;
+    }
 
-    const archive = await readSpriteArchive(download.buffer, {
+    const archive = await readSpriteArchive(archiveBuffer, {
       maxEntries: PERSONA_SPRITE_LIMITS.MAX_PER_PERSONA,
       maxFileBytes: MAX_IMAGE_BYTES,
       maxTotalBytes: MAX_EXPANDED_ARCHIVE_BYTES,

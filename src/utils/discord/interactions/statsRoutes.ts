@@ -28,6 +28,7 @@ import {
   type Timeframe,
 } from "@/utils/stats/statsDashboard";
 import { localizer } from "@/utils/text/localizer";
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 
 export interface StatsRouteDependencies {
   loadUserByDiscordId(discordId: string): Promise<UserRow | null>;
@@ -47,9 +48,9 @@ const defaultDependencies: StatsRouteDependencies = {
   buildServerTabs,
 };
 
-function errorPayload(locale: string, descriptionKey: string): InteractionReplyOptions {
+function errorPayload(locale: string, descriptionKey: string, guildId?: string | null): InteractionReplyOptions {
   return {
-    content: localizer(locale, descriptionKey),
+    content: localizedDashboardSetupNotice(locale, descriptionKey, guildId),
     flags: MessageFlags.Ephemeral,
   };
 }
@@ -122,7 +123,9 @@ async function rebuildDashboard(
 
   const state = await dependencies.getCachedTomoriState(guildId);
   if (!isValidServerState(state, route.serverId)) {
-    await interaction.followUp(errorPayload(route.locale, "general.errors.tomori_not_setup_description"));
+    await interaction.followUp(
+      errorPayload(route.locale, "general.errors.tomori_not_setup_description", interaction.guildId),
+    );
     return;
   }
 
@@ -135,7 +138,9 @@ async function rebuildDashboard(
   if (route.view === "personal") {
     const userData = await dependencies.loadUserByDiscordId(interaction.user.id);
     if (!userData?.user_id) {
-      await interaction.followUp(errorPayload(route.locale, "general.errors.tomori_not_setup_description"));
+      await interaction.followUp(
+        errorPayload(route.locale, "general.errors.tomori_not_setup_description", interaction.guildId),
+      );
       return;
     }
     const scopeServerId = route.scope === "this_server" ? route.serverId : undefined;

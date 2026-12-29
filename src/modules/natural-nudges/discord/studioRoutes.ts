@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import { MessageFlags, type ChatInputCommandInteraction, type ModalSubmitInteraction } from "discord.js";
 import type { PanelAction } from "@/constants/panelActions";
 import type { TomoriState } from "@/types/db/schema";
@@ -177,8 +178,12 @@ function checklistValues(
   return arrived ? checked : null;
 }
 
-function errorReceipt(locale: string, headingKey: string, detailKey: string): PanelReceipt {
-  return { tone: "error", heading: localizer(locale, headingKey), detail: localizer(locale, detailKey) };
+function errorReceipt(locale: string, headingKey: string, detailKey: string, guildId?: string | null): PanelReceipt {
+  return {
+    tone: "error",
+    heading: localizer(locale, headingKey),
+    detail: localizedDashboardSetupNotice(locale, detailKey, guildId),
+  };
 }
 
 function limitReceipt(locale: string): PanelReceipt {
@@ -206,7 +211,12 @@ async function openModal(
   if (!scope)
     return replyPanelReceipt(
       interaction,
-      errorReceipt(locale, "general.errors.tomori_not_setup_title", "general.errors.tomori_not_setup_description"),
+      errorReceipt(
+        locale,
+        "general.errors.tomori_not_setup_title",
+        "general.errors.tomori_not_setup_description",
+        interaction.guildId,
+      ),
     );
   const view = await deps.loadView(scope.serverId, category, scope.personas, { judgeBlockers: false });
   const nonce = deps.createNonce();
@@ -450,7 +460,7 @@ async function repaint(
 }
 
 function terminal(interaction: StudioInteraction, locale: string, key: string): Promise<unknown> {
-  return deliverGuardedPanel(interaction, buildNudgeStudioTerminalPayload(locale, key), {
+  return deliverGuardedPanel(interaction, buildNudgeStudioTerminalPayload(locale, key, interaction.guildId), {
     method: "editReply",
     locale,
   });

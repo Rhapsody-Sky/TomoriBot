@@ -19,16 +19,34 @@ import { getNovelAIProfile } from "@/providers/novelai/modelProfiles";
 
 // OpenRouter's design default only fills an empty slot so adding or re-keying OpenRouter never overwrites an existing
 // Gemini or Vertex design.
-export async function activateProviderSpeechDefaults(scope: OpenRouterModelScope, provider: string): Promise<boolean> {
+export async function activateProviderSpeechDefaults(
+  scope: OpenRouterModelScope,
+  provider: string,
+  preserveExistingSelections = false,
+): Promise<boolean> {
   const models = await llmModelRepo.loadAvailableSpeechModels(provider, scope);
   for (const mode of ["clone", "design"] as const) {
     const model = models.find((entry) => entry.is_default && entry.voice_mode === mode);
     if (!model) continue;
+    if (preserveExistingSelections && (await hasExistingSpeechSelection(scope, mode))) continue;
     if (provider === "openrouter" && mode === "design" && (await hasSpeechDesignSelection(scope))) continue;
     if (provider === "openrouter" && !(await validateOpenRouterSpeechModel(model.codename, mode))) return false;
     if (!(await setHostedSpeechSelection(scope, model.speech_model_id, mode))) return false;
   }
   return true;
+}
+
+async function hasExistingSpeechSelection(scope: OpenRouterModelScope, mode: "clone" | "design"): Promise<boolean> {
+  if (scope.kind === "server") {
+    const config = await configRepository.getSpeechConfig(scope.ownerId);
+    return mode === "clone"
+      ? config?.speech_clone_model_id != null || config?.speech_clone_endpoint_id != null
+      : config?.speech_design_model_id != null || config?.speech_design_endpoint_id != null;
+  }
+  const capability = mode === "clone" ? "speech_clone" : "speech_design";
+  const modelField = mode === "clone" ? "speech_clone_model_id" : "speech_design_model_id";
+  const configs = await llmProviderRepo.loadUserSavedProviderConfigs(scope.ownerId);
+  return configs.some((config) => config[modelField] != null && config.assigned_capabilities.includes(capability));
 }
 
 // Existing transcription selections are preserved so adding or re-keying another provider never overwrites the

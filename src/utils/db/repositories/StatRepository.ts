@@ -70,6 +70,30 @@ function windowFloor(from?: Date | string): string {
 
 interface StatWindow {
   from?: Date | string;
+  through?: Date | string;
+}
+
+function tokenPriceCatalog() {
+  return sql`SELECT llm_codename,
+      MAX(input_price_per_million) AS input_price_per_million,
+      MAX(output_price_per_million) AS output_price_per_million
+    FROM (
+      SELECT llm_codename, input_price_per_million, output_price_per_million FROM llms
+      UNION ALL
+      SELECT 'decision:' || decision_model_id::text AS llm_codename,
+        input_price_per_million, output_price_per_million FROM decision_models
+    ) prices
+    GROUP BY llm_codename`;
+}
+
+function estimatedTokenCost() {
+  return sql`COALESCE(SUM(
+    sc.count * CASE sc.metric
+      WHEN 'tokens_in' THEN COALESCE(l.input_price_per_million, 0)
+      WHEN 'tokens_out' THEN COALESCE(l.output_price_per_million, 0)
+      ELSE 0
+    END / 1000000.0
+  ), 0)`;
 }
 
 export interface PersonaAffinityEntry {
@@ -635,38 +659,18 @@ class StatRepository implements IRepository<null> {
     try {
       const from = windowFloor(args.from);
       const [row] = await sql`
-        SELECT COALESCE(
-          SUM(
-            sc.count
-            * CASE sc.metric
-                WHEN 'tokens_in'  THEN COALESCE(l.input_price_per_million, 0)
-                WHEN 'tokens_out' THEN COALESCE(l.output_price_per_million, 0)
-                ELSE 0
-              END
-            / 1000000.0
-          ), 0
-        ) AS cost
+        SELECT ${estimatedTokenCost()} AS cost
         FROM stat_counters sc
         -- A codename can exist once per provider. stat_counters stores only the
         -- codename, so collapse pricing to one conservative row before joining;
         -- otherwise every matching provider duplicates the token counter row.
-        LEFT JOIN (
-          SELECT llm_codename,
-            MAX(input_price_per_million) AS input_price_per_million,
-            MAX(output_price_per_million) AS output_price_per_million
-          FROM (
-            SELECT llm_codename, input_price_per_million, output_price_per_million FROM llms
-            UNION ALL
-            SELECT 'decision:' || decision_model_id::text AS llm_codename,
-              input_price_per_million, output_price_per_million FROM decision_models
-          ) prices
-          GROUP BY llm_codename
-        ) l ON l.llm_codename = sc.metric_key
+        LEFT JOIN (${tokenPriceCatalog()}) l ON l.llm_codename = sc.metric_key
         WHERE sc.metric IN ('tokens_in', 'tokens_out')
           AND (${args.userId ?? null}::int IS NULL OR sc.user_id = ${args.userId ?? null})
           AND (${args.serverId ?? null}::int IS NULL OR sc.server_id = ${args.serverId ?? null})
           AND (${args.lineageId ?? null}::bigint IS NULL OR sc.persona_lineage_id = ${args.lineageId ?? null})
           AND sc.bucket >= ${from}::date
+          AND sc.bucket <= COALESCE(${args.through ? windowFloor(args.through) : null}::date, 'infinity'::date)
       `;
       return Number(row?.cost ?? 0);
     } catch (error) {
@@ -819,6 +823,7 @@ class StatRepository implements IRepository<null> {
           AND (${args.serverId ?? null}::int IS NULL OR server_id = ${args.serverId ?? null})
           AND (${args.lineageId ?? null}::bigint IS NULL OR persona_lineage_id = ${args.lineageId ?? null})
           AND bucket >= ${from}::date
+          AND bucket <= COALESCE(${args.through ? windowFloor(args.through) : null}::date, 'infinity'::date)
         GROUP BY metric_key
         ORDER BY total DESC
         LIMIT ${limit}
@@ -843,6 +848,7 @@ class StatRepository implements IRepository<null> {
           AND (${args.serverId ?? null}::int IS NULL OR server_id = ${args.serverId ?? null})
           AND (${args.lineageId ?? null}::bigint IS NULL OR persona_lineage_id = ${args.lineageId ?? null})
           AND bucket >= ${from}::date
+          AND bucket <= COALESCE(${args.through ? windowFloor(args.through) : null}::date, 'infinity'::date)
       `;
       return Number(row?.total ?? 0);
     } catch (error) {
@@ -902,6 +908,70 @@ class StatRepository implements IRepository<null> {
       this.getMetricTotal({ ...args, metric: "tokens_out" }),
     ]);
     return { inputTokens, outputTokens };
+  }
+
+  async getServerDailyTokenUsage(
+    args: { serverId: number } & StatWindow,
+  ): Promise<Array<{ date: string; inputTokens: number; outputTokens: number }> | null> {
+    try {
+      const rows = await sql<{ date: string; input_tokens: number | string; output_tokens: number | string }[]>`
+        SELECT bucket::text AS date,
+          SUM(CASE WHEN metric = 'tokens_in' THEN count ELSE 0 END) AS input_tokens,
+          SUM(CASE WHEN metric = 'tokens_out' THEN count ELSE 0 END) AS output_tokens
+        FROM stat_counters
+        WHERE server_id = ${args.serverId}
+          AND metric IN ('tokens_in', 'tokens_out')
+          AND bucket >= ${windowFloor(args.from)}::date
+          AND bucket <= COALESCE(${args.through ? windowFloor(args.through) : null}::date, 'infinity'::date)
+        GROUP BY bucket
+        ORDER BY bucket
+      `;
+      return rows.map((row) => ({
+        date: row.date,
+        inputTokens: Number(row.input_tokens),
+        outputTokens: Number(row.output_tokens),
+      }));
+    } catch (error) {
+      log.error("StatRepository.getServerDailyTokenUsage: failed", error);
+      return null;
+    }
+  }
+
+  async getServerDailyModelTokenUsage(
+    args: { serverId: number } & StatWindow,
+  ): Promise<Array<{ date: string; model: string; inputTokens: number; outputTokens: number; cost: number }> | null> {
+    try {
+      const rows = await sql<
+        {
+          date: string;
+          model: string;
+          input_tokens: number | string;
+          output_tokens: number | string;
+          cost: number | string;
+        }[]
+      >`
+        SELECT bucket::text AS date, metric_key AS model,
+          SUM(CASE WHEN metric = 'tokens_in' THEN count ELSE 0 END) AS input_tokens,
+          SUM(CASE WHEN metric = 'tokens_out' THEN count ELSE 0 END) AS output_tokens,
+          ${estimatedTokenCost()} AS cost
+        FROM stat_counters sc
+        LEFT JOIN (${tokenPriceCatalog()}) l ON l.llm_codename = sc.metric_key
+        WHERE server_id = ${args.serverId} AND metric IN ('tokens_in', 'tokens_out')
+          AND bucket >= ${windowFloor(args.from)}::date
+          AND bucket <= COALESCE(${args.through ? windowFloor(args.through) : null}::date, 'infinity'::date)
+        GROUP BY bucket, metric_key ORDER BY bucket, metric_key
+      `;
+      return rows.map((row) => ({
+        date: row.date,
+        model: row.model,
+        inputTokens: Number(row.input_tokens),
+        outputTokens: Number(row.output_tokens),
+        cost: Number(row.cost),
+      }));
+    } catch (error) {
+      log.error("StatRepository.getServerDailyModelTokenUsage: failed", error);
+      return null;
+    }
   }
 
   async getPersonaTokenCostBreakdown(
@@ -1109,6 +1179,7 @@ class StatRepository implements IRepository<null> {
         WHERE metric = 'message_sent'
           AND server_id = ${args.serverId}
           AND bucket >= ${from}::date
+          AND bucket <= COALESCE(${args.through ? windowFloor(args.through) : null}::date, 'infinity'::date)
         GROUP BY persona_lineage_id
         ORDER BY total DESC
         LIMIT ${limit}
@@ -1281,15 +1352,7 @@ class StatRepository implements IRepository<null> {
         SELECT COALESCE(MAX(l.display_name), sc.metric_key) AS model,
           COALESCE(SUM(CASE WHEN sc.metric = 'tokens_in'  THEN sc.count ELSE 0 END), 0) AS in_tokens,
           COALESCE(SUM(CASE WHEN sc.metric = 'tokens_out' THEN sc.count ELSE 0 END), 0) AS out_tokens,
-          COALESCE(SUM(
-            sc.count
-            * CASE sc.metric
-                WHEN 'tokens_in'  THEN COALESCE(l.input_price_per_million, 0)
-                WHEN 'tokens_out' THEN COALESCE(l.output_price_per_million, 0)
-                ELSE 0
-              END
-            / 1000000.0
-          ), 0) AS cost
+          ${estimatedTokenCost()} AS cost
         FROM stat_counters sc
         LEFT JOIN (
           SELECT llm_codename,
@@ -1309,6 +1372,7 @@ class StatRepository implements IRepository<null> {
           AND (${args.serverId ?? null}::int IS NULL OR sc.server_id = ${args.serverId ?? null})
           AND (${args.lineageId ?? null}::bigint IS NULL OR sc.persona_lineage_id = ${args.lineageId ?? null})
           AND sc.bucket >= ${from}::date
+          AND sc.bucket <= COALESCE(${args.through ? windowFloor(args.through) : null}::date, 'infinity'::date)
         GROUP BY sc.metric_key
         ORDER BY (
           COALESCE(SUM(CASE WHEN sc.metric = 'tokens_in'  THEN sc.count ELSE 0 END), 0)

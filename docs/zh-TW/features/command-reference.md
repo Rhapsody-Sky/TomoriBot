@@ -11,7 +11,7 @@ sidebar:
 
 TomoriBot 目前註冊的每一個斜線指令，都是從 Discord 註冊時使用的同一批指令建構器與繁體中文說明產生的（尚未翻譯的說明會以英文顯示）。
 
-頂層指令群組：**48**。可執行的斜線指令：**101**。
+頂層指令群組：**49**。可執行的斜線指令：**102**。
 
 ## `/booru`
 
@@ -77,6 +77,14 @@ Copy your connections between servers you manage.
 | 指令 | 摘要 |
 |---|---|
 | `/copy providers` | Copy selected providers and endpoints you own into this server. |
+
+## `/dashboard`
+
+開啟TomoriBot設定主控台
+
+| 指令 | 摘要 |
+|---|---|
+| `/dashboard` | 開啟TomoriBot設定主控台 |
 
 ## `/donate`
 

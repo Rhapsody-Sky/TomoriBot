@@ -197,7 +197,7 @@ async function loadPersonaNudgeConfig(personaId: number): Promise<PersonaNatural
   return (await naturalNudgeRepository.loadPersonaConfigs([personaId])).get(personaId) ?? null;
 }
 
-async function patchConfig(
+export async function patchConfig(
   serverId: number,
   patch: Parameters<typeof naturalNudgeRepository.saveServerConfig>[1],
 ): Promise<NudgeWriteResult> {
@@ -396,13 +396,14 @@ const naturalNudgeOperations = {
     personaId: number,
     category: NaturalNudgeCategory,
     form: IdleNudgeForm,
+    id?: string,
   ): Promise<NudgeWriteResult> {
     const current = await loadPersonaNudgeConfig(personaId);
     if (!current) return "stale";
     if (current.idle_nudges.length >= PERSONA_AUTHORED_IDLE_NUDGE_LIMIT) return "limit";
     const draft = parseIdleNudgeForm(category, form);
     if (!draft) return "invalid";
-    return naturalNudgeRepository.addPersonaIdleNudge(personaId, draft);
+    return naturalNudgeRepository.addPersonaIdleNudge(personaId, draft, id);
   },
 
   async editPersonaNudge(

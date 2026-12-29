@@ -1,3 +1,4 @@
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 import {
   ButtonStyle,
   ComponentType,
@@ -391,9 +392,13 @@ export function buildExpressionsPanelPayload(input: {
   };
 }
 
-export function buildExpressionsTerminalPayload(locale: string, key: string) {
+export function buildExpressionsTerminalPayload(locale: string, key: string, guildId?: string | null) {
   return {
-    components: [buildPanelContainer([{ type: ComponentType.TextDisplay, content: localizer(locale, key) }])],
+    components: [
+      buildPanelContainer([
+        { type: ComponentType.TextDisplay, content: localizedDashboardSetupNotice(locale, key, guildId) },
+      ]),
+    ],
     flags: MessageFlags.IsComponentsV2 as const,
     attachments: [],
   };

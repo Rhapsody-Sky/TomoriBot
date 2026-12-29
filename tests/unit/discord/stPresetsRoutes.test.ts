@@ -10,8 +10,10 @@ import { parseInteractionRoute } from "@/utils/discord/interactions/routeRegistr
 import { initializeLocalizer } from "@/utils/text/localizer";
 import { createRouteInteraction } from "../../helpers/routeInteraction";
 import { localizedCopy, localizedPage, localizedProse } from "../../helpers/localeCases";
+import { useEnvSandbox } from "../../helpers/env";
 
 beforeAll(async () => initializeLocalizer());
+useEnvSandbox(["WEB_SETTINGS_ENABLED", "WEB_SETTINGS_PUBLIC_URL"]);
 
 function preset(id: number, overrides: Partial<StPresetRow> = {}): StPresetRow {
   return {
@@ -243,6 +245,40 @@ function makeModalInteraction(
 }
 
 describe("ST Presets interaction routes", () => {
+  it("adds the dashboard setup link only while enabled on a missing scope", async () => {
+    const calls: string[] = [];
+    const route = createStPresetsInteractionRoute(makeDependencies(calls, { resolveScope: async () => null }));
+    const routeData = { action: "select" as const, locale: "en-US" };
+    const customId = CONFIG_ST_PRESETS_PANEL_ROUTE_ADAPTER.buildRouteId(routeData);
+    const segments = CONFIG_ST_PRESETS_PANEL_ROUTE_ADAPTER.buildRouteSegments(routeData);
+    const renderFailure = async () => {
+      const interaction = createRouteInteraction({
+        customId,
+        kind: "string-select",
+        guildId: "123456789012345678",
+        values: ["none"],
+      });
+      await route.execute({} as Client, interaction as unknown as StringSelectMenuInteraction, {
+        namespace: CONFIG_ST_PRESETS_PANEL_ROUTE_ADAPTER.namespace,
+        version: CONFIG_ST_PRESETS_PANEL_ROUTE_ADAPTER.version,
+        segments,
+      });
+      return JSON.stringify(interaction.edits);
+    };
+
+    process.env.WEB_SETTINGS_ENABLED = "true";
+    process.env.WEB_SETTINGS_PUBLIC_URL = "https://dashboard.example.test";
+    const enabled = await renderFailure();
+    expect(enabled).toContain(localizedCopy("en-US", "commands.st-presets.not_setup"));
+    expect(enabled).toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+    expect(enabled).toContain("https://dashboard.example.test/settings/setup?case=server&guild=123456789012345678");
+
+    process.env.WEB_SETTINGS_ENABLED = "false";
+    const disabled = await renderFailure();
+    expect(disabled).toContain(localizedCopy("en-US", "commands.st-presets.not_setup"));
+    expect(disabled).not.toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+  });
+
   it("opens Add modal directly with no deferUpdate on add-open and select + Add", async () => {
     const calls: string[] = [];
     const route = createStPresetsInteractionRoute(makeDependencies(calls));

@@ -36,6 +36,7 @@ import { buildPanelContainer, replyPanelReceipt } from "@/utils/discord/ui/panel
 import { createStandardEmbed } from "@/utils/discord/embedHelper";
 import { ColorCode } from "@/utils/misc/logger";
 import { localizer } from "@/utils/text/localizer";
+import { localizedDashboardSetupNotice } from "@/web/dashboard/setupLinks";
 
 const CONFIG_CONDITIONING_CHECKBOX_GROUP_SIZE = 10;
 
@@ -67,14 +68,14 @@ function isAuthorized(interaction: GlobalRoutableInteraction): boolean {
   return Boolean(interaction.guildId && (interaction.memberPermissions?.has("ManageGuild") ?? false));
 }
 
-function terminalPayload(locale: string, key: string): InteractionEditReplyOptions {
+function terminalPayload(locale: string, key: string, guildId?: string | null): InteractionEditReplyOptions {
   return validateAndFallbackPanelPayload(
     {
       components: [
         buildPanelContainer([
           {
             type: ComponentType.TextDisplay,
-            content: localizer(locale, key),
+            content: localizedDashboardSetupNotice(locale, key, guildId),
           },
         ]),
       ],
@@ -239,7 +240,11 @@ export function createConditioningInteractionRoute(
           await replyPanelReceipt(interaction, {
             tone: "error",
             heading: localizer(route.locale, "general.errors.tomori_not_setup_title"),
-            detail: localizer(route.locale, "general.errors.tomori_not_setup_description"),
+            detail: localizedDashboardSetupNotice(
+              route.locale,
+              "general.errors.tomori_not_setup_description",
+              interaction.guildId,
+            ),
           });
           return;
         }
@@ -281,7 +286,9 @@ export function createConditioningInteractionRoute(
         const initialScope = await dependencies.resolveScope(interaction);
         if (!initialScope) {
           dependencies.takeCheckboxValues(modal.id, buildConditioningCheckboxGroupId(0, route.nonce));
-          await interaction.editReply(terminalPayload(route.locale, "general.errors.tomori_not_setup_description"));
+          await interaction.editReply(
+            terminalPayload(route.locale, "general.errors.tomori_not_setup_description", interaction.guildId),
+          );
           return;
         }
         const scope = initialScope;

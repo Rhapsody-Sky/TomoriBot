@@ -1,4 +1,10 @@
 import type { StreamResult } from "@/types/provider/interfaces";
+import type { SpriteMessageRecordInfo } from "@/types/stream/types";
+
+export interface PendingResponsePresentation {
+  text: string;
+  sprite?: SpriteMessageRecordInfo;
+}
 
 // Shared across tool-loop passes rather than reset per stream, so held-prose caps apply to the entire turn.
 export interface PendingResponseLimit {
@@ -12,6 +18,7 @@ export type PendingResponseTruncation = "send_message_limit" | "flush_limit" | "
 
 export interface PendingStreamResponse {
   text: string;
+  presentation?: PendingResponsePresentation[];
   // Counts UTF-8 bytes of the raw replay segments rather than `text`, because this enforces the turn's retention
   // ceiling.
   retainedBytes: number;

@@ -43,6 +43,7 @@ docker-compose.yml
 dist/
 
 # Temporary files
+plans/
 tmp/
 temp/
 
@@ -50,6 +51,7 @@ assets/fonts/*.ttf
 src/db/seed/catalog/personas/**/*.png
 src/db/seed/catalog/personas/*/voice/*.wav
 src/db/seed/catalog/personas/*/voice/*.flac
+src/web/dashboard/assets/*.mp4
 .tomori-assets.json
 
 # Throwaway dev tooling / outputs.

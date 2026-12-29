@@ -67,6 +67,7 @@ source open to follow these.
 - [`self-hosting/README.md`](./en/self-hosting/README.md): requirements + module directory
 - [`self-hosting/setup-wizard.mdx`](./en/self-hosting/setup-wizard.mdx): guided `bun run setup`
 - [`self-hosting/manual-setup.mdx`](./en/self-hosting/manual-setup.mdx): manual procedure for technical users
+- [`self-hosting/dashboard.md`](./en/self-hosting/dashboard.md): optional Discord sign-in, setup, public pages and shard processes
 - [`self-hosting/docker-compose.mdx`](./en/self-hosting/docker-compose.mdx): containerized local bot + database
 - [`self-hosting/local-endpoints/`](./en/self-hosting/local-endpoints/README.mdx): self-hosted endpoints hub
   - [`local-endpoints/setup-local-llm.mdx`](./en/self-hosting/local-endpoints/setup-local-llm.mdx)
@@ -153,6 +154,7 @@ Per-stage reference. Each folder has a `README.md` (overview + ASCII flow) and n
 Supporting services that pipelines depend on.
 
 - [`architecture/subsystems/sharding.md`](./en/architecture/subsystems/sharding.md): shard topology, process ownership, coordination, shutdown, and per-shard health
+- [`architecture/subsystems/settings-website.md`](./en/architecture/subsystems/settings-website.md): dashboard sessions, authorization and request routing
 
 - [`architecture/subsystems/lorebooks.md`](./en/architecture/subsystems/lorebooks.md): lorebook storage, scope ownership, and pure activation contracts
 - [`architecture/subsystems/reply-controls.md`](./en/architecture/subsystems/reply-controls.md) covers reply row delivery, visibility, and button interactions.

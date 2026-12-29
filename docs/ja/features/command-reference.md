@@ -11,7 +11,7 @@ sidebar:
 
 TomoriBotに現在登録されているすべてのスラッシュコマンドです。Discordへの登録に使われるものと同じコマンド定義と日本語の説明文から生成しています（未翻訳の説明は英語で表示されます）。
 
-トップレベルのコマンドグループ：**48**。実行できるスラッシュコマンド：**101**。
+トップレベルのコマンドグループ：**49**。実行できるスラッシュコマンド：**102**。
 
 ## `/booru`
 
@@ -77,6 +77,14 @@ Copy your connections between servers you manage.
 | コマンド | 概要 |
 |---|---|
 | `/copy providers` | Copy selected providers and endpoints you own into this server. |
+
+## `/dashboard`
+
+TomoriBotの設定ダッシュボードを開きます
+
+| コマンド | 概要 |
+|---|---|
+| `/dashboard` | TomoriBotの設定ダッシュボードを開きます |
 
 ## `/donate`
 

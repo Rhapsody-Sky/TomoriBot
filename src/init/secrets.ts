@@ -1,9 +1,22 @@
 import { initializeCredentialActivityFetch } from "@/utils/provider/providerRequestHook";
 import { log } from "@/utils/misc/logger";
-import { getAppSecrets, getRegisteredSecretEnvKeys } from "@/utils/security/secretsManager";
+import { getAppSecrets, getRegisteredSecretEnvKeys, registerSecretEnvKeys } from "@/utils/security/secretsManager";
 import { keyManager } from "@/utils/security/keyManager";
 import type { AppEnvironment } from "@/types/config";
 import { readApiKeyInactivityDays } from "@/utils/security/apiKeyRetention";
+
+registerSecretEnvKeys([
+  "WEB_SETTINGS_ENABLED",
+  "WEB_SETTINGS_HOST",
+  "WEB_SETTINGS_PORT",
+  "WEB_SETTINGS_PUBLIC_URL",
+  "WEB_SETTINGS_GLOBAL_ADMIN_IDS",
+  "WEB_SETTINGS_DISCORD_REDIRECT_URI",
+  "WEB_SETTINGS_DISCORD_CLIENT_ID",
+  "WEB_SETTINGS_DISCORD_CLIENT_SECRET",
+  "WEB_SETTINGS_SESSION_SECRET",
+  "WEB_SETTINGS_COOKIE_SECURE",
+]);
 
 // Secret loading must run before any module reads credentials from process.env because it assigns secrets into
 // process.env.

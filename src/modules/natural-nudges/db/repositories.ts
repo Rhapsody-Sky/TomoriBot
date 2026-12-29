@@ -219,13 +219,17 @@ class NaturalNudgeRepository {
     }
   }
 
-  async updateCustomIdleNudge(serverId: number, idleNudgeId: number, input: CustomIdleNudgeInput): Promise<boolean> {
+  async updateCustomIdleNudge(
+    serverId: number,
+    idleNudgeId: number,
+    input: Omit<CustomIdleNudgeInput, "enabled">,
+  ): Promise<boolean> {
     try {
       const rows = await sql`
         UPDATE server_natural_nudge_custom_idle_nudges SET
           category = ${input.category}, title = ${input.title}, brief = ${input.brief},
           agenda_hint = ${input.agenda_hint}, prerequisites = ${sql.array(input.prerequisites, "TEXT")},
-          recommended_tools = ${sql.array(input.recommended_tools, "TEXT")}, enabled = ${input.enabled}
+          recommended_tools = ${sql.array(input.recommended_tools, "TEXT")}
         WHERE server_id = ${serverId} AND custom_idle_nudge_id = ${idleNudgeId}
         RETURNING custom_idle_nudge_id
       `;
@@ -308,7 +312,7 @@ class NaturalNudgeRepository {
             WHERE server_id = ${serverId} AND custom_idle_nudge_id = ${customId}
           `;
         }
-        if (availability.enabled && availability.scope) {
+        if (availability.scope?.length) {
           await tx`
             INSERT INTO server_natural_nudge_persona_scopes (server_id, idle_nudge_key, persona_ids)
             VALUES (${serverId}, ${idleNudgeKey}, ${[...availability.scope]}::jsonb)

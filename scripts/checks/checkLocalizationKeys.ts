@@ -1379,6 +1379,7 @@ const DYNAMIC_KEY_PATTERNS = [
   /^tools\.interact_with_channel\.[a-z_]+$/,
   /^tools\.intent_packs\./,
   /^general\.text_preview\./,
+  /^general\.dashboard\./,
 ];
 
 const DYNAMIC_EXACT_KEYS = new Set([

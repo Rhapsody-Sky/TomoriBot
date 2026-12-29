@@ -40,6 +40,7 @@ import {
   parseSetupRoute,
   buildSetupSettingsRouteId,
   buildSetupSettingsSubmitRouteId,
+  applyWorkspaceSetupEffects,
   startSetupWizard,
   type SetupWizardAction,
 } from "@/utils/discord/interactions/setupRoutes";
@@ -58,6 +59,8 @@ import {
   buildSetupPoliciesModalFieldId,
   buildSetupSettingsModalFieldId,
   buildSetupWizardPayload,
+  buildSetupCommitFailedPayload,
+  buildSetupExpiredPayload,
   getSetupCatalogProviderChoices,
   toSetupSettingsCatalogs,
 } from "@/utils/discord/ui/setupPanel";
@@ -313,7 +316,7 @@ interface SetupSubmitModalCase {
 
 describe("setupWizardRoutes", () => {
   // The policy step exists only in the hosted environment, so the tests that drive it pin RUN_ENV.
-  useEnvSandbox(["RUN_ENV"]);
+  useEnvSandbox(["RUN_ENV", "WEB_SETTINGS_ENABLED", "WEB_SETTINGS_PUBLIC_URL"]);
 
   beforeAll(async () => {
     await initializeLocalizer();
@@ -1278,6 +1281,32 @@ describe("setupWizardRoutes", () => {
     const byokJson = JSON.stringify(byokPayload);
     expect(byokJson).not.toContain(hintText);
     expect(byokJson).not.toContain("endpoint-connection");
+  });
+
+  it("adds Discord setup links to wizard notices only while the dashboard is enabled", () => {
+    process.env.WEB_SETTINGS_ENABLED = "true";
+    process.env.WEB_SETTINGS_PUBLIC_URL = "https://dashboard.example.test";
+    const draft = makeDraft({ workspaceKey: "12345678901234567" });
+    const enabledText = [
+      ...collectTextDisplays(
+        buildSetupWizardPayload({ draft, locale: "en-US", isHosted: false, nonce: "nonce-setup-link" }),
+      ),
+      ...collectTextDisplays(buildSetupExpiredPayload("en-US", draft.workspaceKey)),
+      ...collectTextDisplays(buildSetupCommitFailedPayload("en-US", draft.workspaceKey)),
+    ].join("\n");
+    expect(enabledText).toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+    expect(enabledText).toContain("https://dashboard.example.test/settings/setup?case=server");
+
+    process.env.WEB_SETTINGS_ENABLED = "false";
+    const disabledText = [
+      ...collectTextDisplays(
+        buildSetupWizardPayload({ draft, locale: "en-US", isHosted: false, nonce: "nonce-setup-link" }),
+      ),
+      ...collectTextDisplays(buildSetupExpiredPayload("en-US", draft.workspaceKey)),
+      ...collectTextDisplays(buildSetupCommitFailedPayload("en-US", draft.workspaceKey)),
+    ].join("\n");
+    expect(disabledText).not.toContain(localizedCopy("en-US", "general.dashboard.setup_discord_link"));
+    expect(disabledText).not.toContain("https://dashboard.example.test/settings/setup");
   });
 
   function endpointSubRowButtons(providerAccess: SetupDraftRecord["providerAccess"], nonce: string) {
@@ -2930,6 +2959,27 @@ describe("setupWizardFinish", () => {
     };
   }
 
+  it("applies shared setup effects without changing the guild nickname when no nickname was chosen", async () => {
+    const stubs = stubCommitDependencies();
+    try {
+      const effects = await applyWorkspaceSetupEffects({
+        guild: COMMIT_GUILD as never,
+        workspaceKey: "guild-1",
+        presetRow: COMMIT_CATALOGS.persona,
+        presetId: COMMIT_CATALOGS.persona.persona_preset_id,
+        presetName: COMMIT_CATALOGS.persona.persona_preset_name,
+        provider: null,
+        serverId: null,
+      });
+      expect(effects.nicknameUpdated).toBeNull();
+      expect(effects.avatarStatus).toBe("applied");
+      expect(stubs.nicknameSpy).not.toHaveBeenCalled();
+      expect(stubs.avatarSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      stubs.restore();
+    }
+  });
+
   it("commits once, renders the receipt in place, and records exactly one panel action", async () => {
     const stubs = stubCommitDependencies();
 
@@ -2942,6 +2992,7 @@ describe("setupWizardFinish", () => {
 
       expect(stubs.setupSpy).toHaveBeenCalledTimes(1);
       const [, writtenConfig] = stubs.setupSpy.mock.calls[0];
+      expect(writtenConfig.actorDiscId).toBe("actor-1");
       expect(writtenConfig.serverId).toBe("guild-1");
       expect(writtenConfig.presetId).toBe(COMMIT_CATALOGS.persona.persona_preset_id);
       expect(writtenConfig.tomoriName).toBe(localizedCopy("en-US", "general.defaults.bot_name"));

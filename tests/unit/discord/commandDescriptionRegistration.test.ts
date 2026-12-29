@@ -78,12 +78,16 @@ describe("Command description resolution gate", () => {
   it("registers translated descriptions and choices whose keys live outside the command path", async () => {
     const { registrationData } = await loadCommandData();
     const roots = registrationData as CommandOption[];
+    const dashboard = roots.find((root) => root.name === "dashboard");
     const impersonate = roots.find((root) => root.name === "impersonate");
     const compact = roots.find((root) => root.name === "compact");
     const choices = compact?.options?.find((option) => option.name === "type")?.choices;
     expect(impersonate?.options?.length).toBeGreaterThan(0);
     expect(choices?.length).toBeGreaterThan(0);
     const failures: string[] = [];
+    if (dashboard?.description !== localizedCopy("en-US", "general.dashboard.command_description")) {
+      failures.push("en-US general.dashboard.command_description");
+    }
     for (const [action, type] of Object.entries(CONDITIONING_ACTION_TYPES)) {
       const group = roots.find((root) => root.name === type);
       if (!group?.options?.some((option) => option.name === action)) failures.push(`/${type} ${action}`);
@@ -98,6 +102,8 @@ describe("Command description resolution gate", () => {
           check(option.description_localizations?.[locale], `commands.impersonate.${option.name}_description`);
         }
       }
+      if (dashboard) check(dashboard.description_localizations?.[locale], "general.dashboard.command_description");
+      else failures.push(`/${locale} dashboard missing`);
       for (const choice of choices ?? []) {
         check(choice.name_localizations?.[locale], `commands.compact.modal.type_choice_${choice.value}`);
       }

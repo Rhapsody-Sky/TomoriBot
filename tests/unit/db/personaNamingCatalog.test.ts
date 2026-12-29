@@ -24,3 +24,21 @@ describe("official persona naming catalog", () => {
     }
   });
 });
+
+describe("Zaya preset catalog", () => {
+  const personas = personaSections.flatMap((section) => section.rows);
+
+  it("keeps appearance public and aligned with the approved attribute order", () => {
+    for (const language of ["en-US", "ja"] as const) {
+      const zaya = personas.find((persona) => persona.lineageId === 1337 && persona.language === language);
+      if (!zaya) throw new Error(`Missing Zaya preset for ${language}`);
+
+      expect(zaya.attributes[0]).toContain(language === "en-US" ? "Description" : "説明");
+      expect(zaya.attributes[1]).toContain(language === "en-US" ? "Appearance" : "外見");
+      expect(zaya.attributes.at(-1)).toContain(language === "en-US" ? "money" : "お金");
+      expect(zaya.attributePublicFlags).toEqual(
+        zaya.attributes.map((_, index) => index === 1 || index === zaya.attributes.length - 1),
+      );
+    }
+  });
+});

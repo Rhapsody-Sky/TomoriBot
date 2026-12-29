@@ -62,6 +62,7 @@ const COOLDOWN_MAP = new Map<string, number>([
 const READ_ONLY_PANEL_COMMANDS = new Set([
   "config",
   "context",
+  "dashboard",
   "help",
   "memories",
   "moderation",

@@ -64,7 +64,12 @@ const typingConfig: TypingSimulationConfig = {
 
 type Sent = { text: string; options?: StreamDeliveryOptions };
 
-function makeHarness(options: { isAlter: boolean; guildId?: string; personaMentionMap?: Map<string, string> }) {
+function makeHarness(options: {
+  isAlter: boolean;
+  holdResponseText?: boolean;
+  guildId?: string;
+  personaMentionMap?: Map<string, string>;
+}) {
   const channel = {
     id: "1382235263668846612",
     lastMessageId: null as string | null,
@@ -74,6 +79,7 @@ function makeHarness(options: { isAlter: boolean; guildId?: string; personaMenti
   const context = {
     channel,
     contextItems: [],
+    holdResponseText: options.holdResponseText,
     tomoriState: {
       persona_id: PERSONA_ID,
       persona_nickname: "Locke",
@@ -152,6 +158,20 @@ describe("StreamSegmentProcessor plain-label sprite revert", () => {
   afterEach(() => {
     clearPersonaSpriteCache();
     clearAllChannelDeliveryContinuity();
+  });
+
+  it("retains resolved sprite presentation without delivering held responses", async () => {
+    const harness = makeHarness({ isAlter: true, holdResponseText: true });
+    await harness.send("Locke (smug): heh, nice try\n");
+    await harness.send("Still smiling.\n");
+    await harness.send("Locke (The Voice): We are here.\n");
+    await harness.send("Locke: Back to normal.\n");
+    expect(harness.sent).toEqual([]);
+    const presentation = harness.state.pendingResponseSegments?.map((segment) => segment.presentation);
+    expect(presentation?.map((part) => part?.sprite?.spriteName)).toEqual(["smug", "smug", "The Voice", undefined]);
+    expect(presentation?.[2]?.sprite?.isIdentity).toBe(true);
+    expect(presentation?.[0]?.text).not.toContain("Locke (smug):");
+    expect(presentation?.[3]?.text).toContain("Back to normal.");
   });
 
   it("returns to the base persona when a line opens with the plain own-name label", async () => {

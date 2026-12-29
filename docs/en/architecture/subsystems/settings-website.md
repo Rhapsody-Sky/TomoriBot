@@ -1,0 +1,31 @@
+---
+title: "Settings Dashboard"
+---
+
+The dashboard adds a second entry point to bot operations. It starts after Discord is ready. With `WEB_SETTINGS_ENABLED` off, `src/web/index.ts` skips the HTTP server and the worker transport. Discord setup links and `/dashboard` read the same runtime configuration.
+
+## Request ownership
+
+`src/web/dashboard/server.ts` mounts the public site, Discord sign-in, personal profile, setup and server routes. The primary process holds OAuth state, sessions and CSRF tokens in memory. It signs the session ID in the cookie. The browser never supplies a trusted actor ID. An expired session or token requires a new sign-in.
+
+The shared-server list intersects the user's Discord memberships with the bot's current guilds. `auth.ts` groups membership checks by shard owner, coalesces concurrent refreshes and retains the last complete cache when only some owners respond. The list includes guilds that still need setup. A DM workspace uses the signed-in user's own Discord ID. Display permissions in this list are navigation hints.
+
+`gateway.ts` registers the allowed server actions from the same route definitions used by the local handlers. A direct request stays in the process if it owns the guild. For a remote guild the primary checks the session and CSRF, then sends the selected action, path parameters, query, content type, payload and a limited actor and guild description. Worker requests contain no browser cookies or Discord OAuth token. The internal setup action is available only through the wizard.
+
+The receiving process checks current membership and permissions with Discord before using the server snapshot. A manager may change server configuration. Replacing a persona also requires administrator permission. Personal operations scope records to the signed-in user. Public page editing uses the separate instance administrator list. The service performing a write checks its narrower rules, including record ownership and channel access.
+
+## Shards and failures
+
+[Shard coordination](/architecture/subsystems/sharding/) supplies the owner's lease, work signal and cache invalidation bus. A process owning every shard needs no socket. In a split deployment only the holder of shard 0 accepts browser traffic. Other owners bind an installation-specific Unix socket under the OS temporary directory. The private directory is owned by the bot user. Socket filenames include the current lease holder ID.
+
+`cluster.ts` authenticates the envelope and body together with an installation-specific HMAC. The worker checks the source and destination leases, freshness, nonce and guild ownership. Each request has a bounded lifetime. Lost ownership cancels work and outstanding chat generation. A missing reply can mean that the worker stopped after a write committed. The primary returns an unavailable result and never automatically repeats a mutation.
+
+## Changing a feature
+
+Keep authentication and HTTP translation in `routes/`. Reuse Discord operations or repository transactions for validation, persistence and cache invalidation. Add a guild action to the appropriate route group so local and remote execution share the same checks. Keep session, cookie and OAuth operations on the primary. Do not send secrets to the browser or store request bodies in the cache bus or logs.
+
+`settingsCatalog.ts` describes editable settings and validates section patches. The browser builds search destinations from the catalog and actual form placement. Keep hidden settings attached to their controlling field. The dashboard text uses the web locale independently of bot preferences. User-authored pages and prompts retain their original language.
+
+`DashboardSiteRepository` owns the installation-wide pages and links. Fresh databases use the final schema. Upgrades add only missing columns and fill unset visibility flags. An existing placement choice survives subsequent starts. The downgrade refuses to flatten different login and sidebar choices or drop populated pages.
+
+For deployment, see [Settings Dashboard](/self-hosting/dashboard/). For a change that touches routing, test a local guild, a remote guild, a DM and a lost permission in the same session.
