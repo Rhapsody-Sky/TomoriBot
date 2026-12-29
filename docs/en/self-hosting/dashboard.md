@@ -43,6 +43,8 @@ docker compose -f docker-compose.yaml -f docker-compose.dashboard.yaml up -d --b
 
 The eight login backgrounds work as still images. To install optional videos, run `bun run setup:assets -- --dashboard` before restarting. For Compose, build with `docker compose -f docker-compose.yaml -f docker-compose.dashboard.yaml build --build-arg DASHBOARD_VIDEOS=true tomoribot` and run the previous `up` command without `--build`. Changing a background in **Your design** affects only that browser.
 
+For preset avatars, sprites and character references, the default `RUN_ENV=development` stores files under `data/avatars/`. Keep `data/` across upgrades. If you run with `RUN_ENV=production`, set `AVATAR_S3_BUCKET` or `AVATAR_GCS_BUCKET` and give the bot permission to write to that bucket. Without it, the dashboard can load the login backgrounds while preset images are missing. Check a preset in **Personas** after startup.
+
 ## Publish pages and links
 
 Set `WEB_SETTINGS_GLOBAL_ADMIN_IDS` to a comma-separated list of trusted Discord user IDs and restart. These users can edit **Pages & links**. The list grants no additional control over individual servers. Leave it empty to disable editing. Preview the public pages while signed out and check the login and sidebar placements for each external link.
