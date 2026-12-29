@@ -1,5 +1,7 @@
+import { verifiableProviderIds } from "@/utils/db/repositories/ProviderOwnershipRepository";
 import { authorizeGuildMember } from "../auth";
 import { loadDashboardImageModels, saveDashboardImageModels } from "../imageModels";
+import { registerProviderTransferRoutes } from "./providerTransfer";
 import { dashboardLocale } from "../locale";
 import type { Client } from "discord.js";
 import type { Context } from "hono";
@@ -19,6 +21,7 @@ import { BASE_PATH, type DashboardEnv, jsonError, parsePositiveInt, requireGuild
 
 export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client, core: TomoriDashboardCore) {
   const providers = new DashboardProviderService(core);
+  registerProviderTransferRoutes(app, client, core);
   const requireProviderConnectionContext = (context: Context<DashboardEnv>, scope: "server" | "personal") =>
     requireGuildContext(context, client, core, scope === "server");
 
@@ -45,11 +48,12 @@ export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client,
     const result = await requireGuildContext(context, client, core, true);
     if (result instanceof Response) return result;
     try {
-      const [workspace, imageModels] = await Promise.all([
+      const [workspace, imageModels, verifiable] = await Promise.all([
         providers.loadServerWorkspace(result.snapshot),
         loadDashboardImageModels({ kind: "server", ownerId: result.snapshot.serverId }),
+        result.guild.isDirectMessage ? [] : verifiableProviderIds(result.guild.id, result.actor.discordId),
       ]);
-      return context.json({ ...workspace, imageModels });
+      return context.json({ ...workspace, imageModels, verifiable: [...verifiable] });
     } catch (error) {
       return jsonError(
         context,

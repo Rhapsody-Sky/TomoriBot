@@ -283,7 +283,7 @@ export async function applyProviderCopy(
   source: string,
   target: string,
   user: string,
-  selection: readonly CopyCandidate[],
+  selection: readonly Pick<CopyCandidate, "id" | "revision">[],
 ) {
   if (!selection.length || new Set(selection.map((s) => s.id)).size !== selection.length) return false;
   const result = await sql.begin(async (tx) => {

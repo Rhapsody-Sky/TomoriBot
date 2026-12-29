@@ -1618,9 +1618,11 @@
         const dialog = element.closest("dialog")?.id;
         const providerRegistration = element.closest("[data-provider-endpoint-fields]")
           ? "endpoint"
-          : element.closest("[data-provider-key-fields]")
-            ? "key"
-            : undefined;
+          : element.closest("[data-provider-copy-fields]")
+            ? "copy"
+            : element.closest("[data-provider-key-fields]")
+              ? "key"
+              : undefined;
         const entry = {
           ...route,
           dialog,
@@ -2140,7 +2142,9 @@
       const form = root.querySelector("form");
       const provider = form.elements.provider;
       if (entry.providerRegistration === "endpoint") provider.value = "other";
-      if (entry.providerRegistration === "key" && provider.value === "other") provider.selectedIndex = 0;
+      if (entry.providerRegistration === "copy") provider.value = "copy";
+      if (entry.providerRegistration === "key" && ["other", "copy"].includes(provider.value))
+        provider.selectedIndex = 0;
       updateProviderRegistration(form);
     }
     if (entry.dialog && !root.open) root.showModal();
@@ -8435,9 +8439,14 @@
     const replace = canReplace
       ? `<button class="button small" type="button" data-provider-open="${escapeHtml(provider.provider)}">${escapeHtml(ui("connection_replace_key"))}</button>`
       : "";
-    const actionItems = [edit, replace, rotation, remove].filter(Boolean);
+    const ownershipId = brave ? "brave" : endpoint ? `endpoint:${endpoint.connectionId}` : connection.key;
+    const verify =
+      scope === "server" && data.verifiable?.includes(ownershipId)
+        ? `<button class="button small" type="button" data-provider-verify="${escapeHtml(ownershipId)}" data-name="${escapeHtml(connection.name)}" aria-haspopup="dialog">${escapeHtml(ui("provider_verify"))}</button>`
+        : "";
+    const actionItems = [edit, replace, verify, rotation, remove].filter(Boolean);
     const actions = actionItems.length
-      ? `<button class="button small icon" type="button" popovertarget="${menuId}" aria-label="${escapeHtml(ui("connection_actions"))}">${navigationIcon("ellipsis")}</button><div id="${menuId}" class="action-menu" popover aria-label="${escapeHtml(ui("connection_actions"))}">${edit}${replace}${rotation}${remove && actionItems.length > 1 ? "<hr>" : ""}${remove}</div>`
+      ? `<button class="button small icon" type="button" popovertarget="${menuId}" aria-label="${escapeHtml(ui("connection_actions"))}">${navigationIcon("ellipsis")}</button><div id="${menuId}" class="action-menu" popover aria-label="${escapeHtml(ui("connection_actions"))}">${edit}${replace}${verify}${rotation}${remove && actionItems.length > 1 ? "<hr>" : ""}${remove}</div>`
       : "";
     const openRouter = providerName?.toLowerCase() === "openrouter";
     const credentialStatus = provider ? ui(provider.hasApiKey ? "connection_key_stored" : "connection_no_key") : "";
@@ -8505,11 +8514,162 @@
           </fieldset>`;
   }
 
+  function providerCopyFields() {
+    const sources = state.session.guilds
+      .filter((guild) => guild.id !== state.guildId && guild.canManage && !guild.isDirectMessage)
+      .map((guild, _, all) => ({
+        value: guild.id,
+        name: all.some((other) => other.id !== guild.id && other.name === guild.name)
+          ? `${guild.name} (${guild.id})`
+          : guild.name,
+      }));
+    return `<fieldset class="stack" data-provider-copy-fields hidden disabled>
+      <legend class="sr-only">${escapeHtml(ui("provider_copy"))}</legend>
+      ${
+        sources.length
+          ? `<label class="field">${fieldLabel(ui("provider_copy_source"), ui("provider_copy_hint"))}
+        <select name="copySource" required${sources.length >= 8 ? " data-searchable" : ""}>
+          <option value="">${escapeHtml(ui("provider_copy_select"))}</option>${providerChoiceOptions(sources)}
+        </select></label>`
+          : `<p class="hint">${escapeHtml(ui("provider_copy_none"))}</p>`
+      }
+      <div class="stack" data-provider-copy-options aria-live="polite" hidden></div>
+    </fieldset>`;
+  }
+
+  function copySelection(form) {
+    return Array.from(form.querySelectorAll('input[name="copyEntry"]:checked:not(:disabled)'));
+  }
+
+  function setCopyReview(form, review) {
+    const fields = form.querySelector("[data-provider-copy-fields]");
+    const summary = form.querySelector("[data-provider-copy-review]");
+    const submit = form.querySelector('button[type="submit"]');
+    const selected = copySelection(form);
+    fields.hidden = review;
+    form.elements.provider.closest(".field").hidden = review;
+    form.querySelector("[data-provider-copy-back]").hidden = !review;
+    form.querySelector("[data-dialog-close]").hidden = review;
+    summary.hidden = !review;
+    form.querySelector("#provider-dialog-title").textContent = ui(review ? "provider_copy_review" : "add_provider");
+    submit.disabled = !selected.length;
+    submit.textContent = ui(review ? "provider_copy_confirm" : "provider_copy_review");
+    if (review) {
+      summary.innerHTML = `<div class="heading"><h3>${escapeHtml(fields.querySelector("[data-provider-copy-options]").dataset.sourceName)} → ${escapeHtml(state.overview.guild.name)}</h3>
+        <p>${escapeHtml(ui("provider_copy_summary"))}</p></div>
+        <ul class="read-text">${selected.map((entry) => `<li>${escapeHtml(entry.dataset.name)}</li>`).join("")}</ul>`;
+      summary.focus();
+    }
+  }
+
+  async function loadCopyPreview(form) {
+    const sourceId = form.elements.copySource.value;
+    const container = form.querySelector("[data-provider-copy-options]");
+    const request = document.createElement("p");
+    request.className = "hint";
+    request.textContent = ui("provider_copy_loading");
+    container.replaceChildren(request);
+    container.hidden = !sourceId;
+    form.querySelector("[data-form-error]")?.remove();
+    setCopyReview(form, false);
+    if (!sourceId) return;
+    try {
+      const { items, source } = await api(`/guilds/${state.guildId}/providers/server/copy/preview`, {
+        method: "POST",
+        body: JSON.stringify({ sourceId }),
+      });
+      if (!request.isConnected) return;
+      container.dataset.sourceName = source;
+      if (!items.length) {
+        request.textContent = ui("provider_copy_empty");
+        return;
+      }
+      const available = items.filter((item) => !item.reason);
+      const skipped = items.filter((item) => item.reason);
+      const choices = available
+        .map((item) => {
+          const description =
+            ui("provider_copy_counts").replace("{models}", item.models).replace("{backups}", item.backups) +
+            (item.skipped ? ` · ${ui("provider_copy_skipped").replace("{count}", item.skipped)}` : "");
+          return `<label class="choice">
+          <input type="checkbox" name="copyEntry" value="${escapeHtml(item.id)}" data-revision="${escapeHtml(item.revision)}" data-name="${escapeHtml(item.name)}">
+          <span class="field-label">${escapeHtml(item.name)}<small>${escapeHtml(description)}</small></span>
+        </label>`;
+        })
+        .join("");
+      const reasons = skipped
+        .map(
+          (item) =>
+            `<p><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(ui(`provider_copy_${item.reason}`))}</p>`,
+        )
+        .join("");
+      container.innerHTML = `${choices ? `<fieldset class="stack"><legend>${escapeHtml(ui("provider_copy_connections"))}</legend>${choices}</fieldset>` : ""}
+        ${reasons ? `<div class="heading"><h3>${escapeHtml(ui("provider_copy_excluded"))}</h3>${reasons}</div>` : ""}`;
+    } catch (error) {
+      if (request.isConnected) {
+        request.remove();
+        showFormError(form, error);
+      }
+    }
+  }
+
+  async function submitProviderCopy(form) {
+    if (form.querySelector("[data-provider-copy-review]").hidden) {
+      if (copySelection(form).length) setCopyReview(form, true);
+      return;
+    }
+    const sourceId = form.elements.copySource.value;
+    const selection = copySelection(form).map((entry) => ({ id: entry.value, revision: entry.dataset.revision }));
+    try {
+      await withBusyForm(form, () =>
+        api(`/guilds/${state.guildId}/providers/server/copy`, {
+          method: "POST",
+          body: JSON.stringify({ sourceId, selection }),
+        }),
+      );
+      if (!form.isConnected) return;
+      form.closest("dialog").close();
+      await refreshProviders("server", ui("provider_copied"));
+    } catch (error) {
+      if (!form.isConnected) return;
+      setCopyReview(form, false);
+      if (error.status === 409 || error.status === 403) await loadCopyPreview(form);
+      showFormError(form, error);
+    }
+  }
+
+  function verifyProvider(button) {
+    const { dialog, form, fields, save } = openDashboardEditor(button, "provider_verify");
+    form.querySelector("[data-editor-context]").textContent = button.dataset.name;
+    fields.innerHTML = `<label class="field">${fieldLabel(ui("api_key"), ui("provider_verify_hint"))}
+      <input type="password" name="key" autocomplete="off" maxlength="4000" required></label>`;
+    save.textContent = ui("provider_verify");
+    save.hidden = false;
+    form.elements.key.focus();
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (!button.isConnected) return dialog.close();
+      const body = JSON.stringify({ entryId: button.dataset.providerVerify, apiKey: form.elements.key.value });
+      form.reset();
+      try {
+        await withBusyForm(form, () =>
+          api(`/guilds/${state.guildId}/providers/server/verify`, { method: "POST", body }),
+        );
+        if (!button.isConnected) return;
+        dialog.close();
+        await refreshProviders("server", ui("provider_verified"));
+      } catch (error) {
+        if (form.isConnected) showFormError(form, error);
+      }
+    };
+  }
+
   function renderProviderDialogs(data, scope) {
+    const canCopy = scope === "server" && !state.overview.guild.isDirectMessage;
     return `<dialog id="provider-dialog" aria-labelledby="provider-dialog-title">
         <form class="stack" id="provider-credential-form" data-provider-scope="${scope}">
           <div class="panel-header"><div class="heading"><p class="eyebrow">${escapeHtml(ui("connections"))}</p><h2 id="provider-dialog-title">${escapeHtml(ui("add_provider"))}</h2></div></div>
-          <label class="field">${fieldLabel(ui("connection_provider"), ui("service_this_credential_belongs_to_and_the"))}<select name="provider">${providerChoiceOptions(data.choices)}<option value="other">${escapeHtml(ui("provider_other"))}</option></select></label>
+          <label class="field">${fieldLabel(ui("connection_provider"), ui("service_this_credential_belongs_to_and_the"))}<select name="provider">${providerChoiceOptions(data.choices)}<option value="other">${escapeHtml(ui("provider_other"))}</option>${canCopy ? `<option value="copy">${escapeHtml(ui("provider_copy"))}</option>` : ""}</select></label>
           <fieldset data-provider-key-fields>
             <label class="field">${fieldLabel(ui("api_key"), ui("provider_key_hint"))}<input name="apiKey" type="password" autocomplete="new-password" minlength="10" required></label>
           </fieldset>
@@ -8517,7 +8677,10 @@
             <legend>${escapeHtml(ui("endpoint_register_new"))}</legend>
             ${renderProviderEndpointFields(data.endpointCapabilities)}
           </fieldset>
-          <div class="actions" data-form-actions><button class="button" type="button" data-dialog-close="provider-dialog">${escapeHtml(ui("endpoint_cancel"))}</button><button class="button primary" type="submit">${escapeHtml(ui("provider_store_key"))}</button></div>
+          ${canCopy ? `${providerCopyFields()}<div class="stack" data-provider-copy-review tabindex="-1" hidden></div>` : ""}
+          <div class="actions" data-form-actions>
+            ${canCopy ? `<button class="button" type="button" data-provider-copy-back hidden>${escapeHtml(ui("provider_copy_back"))}</button>` : ""}
+            <button class="button" type="button" data-dialog-close="provider-dialog">${escapeHtml(ui("endpoint_cancel"))}</button><button class="button primary" type="submit">${escapeHtml(ui("provider_store_key"))}</button></div>
         </form>
       </dialog>`;
   }
@@ -8553,10 +8716,20 @@
     const endpoint = form.elements.provider.value === "other";
     const keyFields = form.querySelector("[data-provider-key-fields]");
     const endpointFields = form.querySelector("[data-provider-endpoint-fields]");
-    keyFields.hidden = keyFields.disabled = endpoint;
+    const copyFields = form.querySelector("[data-provider-copy-fields]");
+    const copy = form.elements.provider.value === "copy";
+    if (copyFields) {
+      setCopyReview(form, false);
+      copyFields.hidden = copyFields.disabled = !copy;
+      if (form.elements.copySource) form.elements.copySource.value = "";
+      copyFields.querySelector("[data-provider-copy-options]").replaceChildren();
+    }
+    keyFields.hidden = keyFields.disabled = endpoint || copy;
     endpointFields.hidden = endpointFields.disabled = !endpoint;
     form.closest("dialog").classList.toggle("wide", endpoint);
-    form.querySelector('[type="submit"]').textContent = ui(endpoint ? "endpoint_test_register" : "provider_store_key");
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = copy;
+    submit.textContent = ui(copy ? "provider_copy_review" : endpoint ? "endpoint_test_register" : "provider_store_key");
     form.querySelector("[data-form-error]")?.remove();
     if (endpoint) updateEndpointCapability(form);
     else window.TomoriControls?.enhance(form);
@@ -10563,6 +10736,17 @@
       focusNavigation(`[data-provider-panel="${providerPanel.dataset.providerPanel}"]`);
       return;
     }
+    const verify = event.target.closest("[data-provider-verify]");
+    if (verify) {
+      verifyProvider(verify);
+      return;
+    }
+    const copyBack = event.target.closest("[data-provider-copy-back]");
+    if (copyBack) {
+      setCopyReview(copyBack.form, false);
+      copySelection(copyBack.form)[0]?.focus();
+      return;
+    }
     const providerOpen = event.target.closest("[data-provider-open]");
     if (providerOpen) {
       const form = document.querySelector("#provider-credential-form");
@@ -10865,6 +11049,14 @@
   document.addEventListener("holdcomplete", handleDashboardAction);
 
   document.addEventListener("change", async (event) => {
+    if (event.target.matches('#provider-credential-form select[name="copySource"]')) {
+      await loadCopyPreview(event.target.form);
+      return;
+    }
+    if (event.target.matches('#provider-credential-form input[name="copyEntry"]')) {
+      setCopyReview(event.target.form, false);
+      return;
+    }
     if (event.target.matches('#provider-credential-form select[name="capability"]')) {
       updateEndpointCapability(event.target.form);
       return;
@@ -11250,6 +11442,10 @@
       const form = event.target;
       const scope = form.dataset.providerScope;
       const provider = form.elements.provider.value;
+      if (provider === "copy") {
+        await submitProviderCopy(form);
+        return;
+      }
       const endpoint = provider === "other";
       const payload = endpoint
         ? {

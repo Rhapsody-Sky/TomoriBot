@@ -1,3 +1,4 @@
+import { fetchManagedProviderSource, PROVIDER_SOURCE_ID } from "@/utils/discord/providerCopySource";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -43,31 +44,11 @@ export const configureSubcommand = (subcommand: SlashCommandSubcommandBuilder) =
         .setAutocomplete(true),
     );
 
-const SERVER_ID = /^[1-9]\d{16,19}$/;
 const SOURCE_FETCH_CONCURRENCY = 4;
 const MAX_AUTOCOMPLETE_CHOICES = 25;
 const PAGE_SIZE = 20;
 const GROUP_SIZE = 10;
 const REVIEW_MS = 120_000;
-
-async function managedSource(
-  client: Client,
-  id: string,
-  user: string,
-  matchesQuery?: (guild: Guild) => boolean,
-): Promise<Guild | null> {
-  if (!SERVER_ID.test(id)) return null;
-  try {
-    const guild = await client.guilds.fetch({ guild: id, force: true, cache: false, withCounts: false });
-    if (matchesQuery && !matchesQuery(guild)) return null;
-    if (guild.ownerId === user) return guild;
-    const member = await guild.members.fetch({ user, force: true, cache: false });
-    if (member.guild.ownerId !== guild.ownerId) return null;
-    return member.permissions.has("ManageGuild") ? guild : null;
-  } catch {
-    return null;
-  }
-}
 
 export async function autocomplete(client: Client, interaction: AutocompleteInteraction) {
   const target = interaction.guildId;
@@ -87,14 +68,19 @@ export async function autocomplete(client: Client, interaction: AutocompleteInte
   try {
     await loadForPanelModal(interaction, async () => {
       if (!needsMore()) return;
-      const ids = SERVER_ID.test(query)
+      const ids = PROVIDER_SOURCE_ID.test(query)
         ? [query]
         : (await providerSourceIds(user, target)).map((row) => row.server_disc_id);
       await mapWithConcurrency(ids, SOURCE_FETCH_CONCURRENCY, async (id) => {
         if (!needsMore() || id === target || matches.has(id)) return;
         const cached = client.guilds.cache.get(id);
         if (cached?.available && !matchesQuery(cached)) return;
-        const guild = await managedSource(client, id, user, (source) => needsMore() && matchesQuery(source));
+        const guild = await fetchManagedProviderSource(
+          client,
+          id,
+          user,
+          (source) => needsMore() && matchesQuery(source),
+        );
         if (guild && needsMore()) matches.set(guild.id, guild.name);
       });
     });
@@ -250,7 +236,7 @@ export async function execute(
   let current: CopyInteraction = interaction;
   try {
     const result = await loadForPanelModal(interaction, async () => {
-      const guild = await managedSource(client, from, user);
+      const guild = await fetchManagedProviderSource(client, from, user);
       if (!guild) return null;
       return { guild, items: await previewProviderCopy(from, to, user) };
     });
@@ -315,7 +301,7 @@ export async function execute(
       if (
         modal.guildId !== to ||
         !modal.memberPermissions?.has("ManageGuild") ||
-        !(await managedSource(client, from, user))
+        !(await fetchManagedProviderSource(client, from, user))
       )
         return notice(modal, locale, denied);
       const ids = Object.values(form.multiValues ?? {}).flat();
@@ -420,7 +406,7 @@ export async function execute(
         });
         return;
       }
-      if (!(await managedSource(client, from, user))) return notice(button, locale, denied);
+      if (!(await fetchManagedProviderSource(client, from, user))) return notice(button, locale, denied);
       if (!(await applyProviderCopy(from, to, user, selected)))
         return notice(
           button,

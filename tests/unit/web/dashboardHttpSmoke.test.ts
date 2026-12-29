@@ -40,6 +40,8 @@ import { getMemoryLimits } from "@/utils/misc/memoryLimits";
 import { humanizerSettingsFromDegree } from "@/constants/humanizer";
 import { configPersonaOperations } from "@/utils/discord/interactions/configPersonaOperations";
 import { configModelOperations } from "@/utils/discord/interactions/configModelOperations";
+import * as copySources from "@/utils/discord/providerCopySource";
+import * as providerCopies from "@/utils/db/repositories/ProviderCopyRepository";
 import { providerPanelOperations } from "@/utils/provider/providerPanelOperations";
 import * as customEndpointService from "@/utils/provider/customEndpointService";
 import type { EndpointProviderPanelEntry } from "@/types/discord/providerPanel";
@@ -1309,6 +1311,53 @@ describe("dashboard memory and naming authorization", () => {
     expect(load).toHaveBeenCalledWith(serverId);
     expect(write).toHaveBeenCalledWith(42, "openrouter");
     expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks both managers before copying and accepts only reviewed identifiers", async () => {
+    const { app, headers, session, permissions } = setup(true);
+    const serverId = "123456789012345678";
+    const sourceId = "223456789012345678";
+    const source = { id: sourceId, name: "Dahlia" } as Guild;
+    const authorize = spyOn(copySources, "fetchManagedProviderSource").mockResolvedValue(source);
+    const selection = [{ id: "provider:openrouter", revision: "a".repeat(64) }];
+    const candidate = {
+      ...selection[0],
+      name: "openrouter",
+      kind: "provider" as const,
+      reason: null,
+      backups: 1,
+      otherBackups: 1,
+      unverifiedBackups: 1,
+      unavailableBackups: 0,
+      requiresAuth: true,
+      models: 2,
+    };
+    spyOn(providerCopies, "previewProviderCopy").mockResolvedValue([candidate]);
+    const apply = spyOn(providerCopies, "applyProviderCopy").mockResolvedValue(false);
+    const send = (payload: unknown, preview = false) =>
+      app.request(`/settings/api/guilds/${serverId}/providers/server/copy${preview ? "/preview" : ""}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      });
+    expect((await send({ sourceId, selection }, true)).status).toBe(422);
+    const response = await send({ sourceId }, true);
+    expect(response.status).toBe(200);
+    expect((await response.json()).items).toEqual([
+      { ...selection[0], reason: null, name: "OpenRouter", backups: 1, skipped: 2, models: 2 },
+    ]);
+    authorize.mockResolvedValueOnce(null);
+    expect((await send({ sourceId, selection })).status).toBe(403);
+    authorize.mockImplementationOnce(async () => {
+      permissions.remove(PermissionFlagsBits.ManageGuild);
+      return source;
+    });
+    expect((await send({ sourceId, selection })).status).toBe(403);
+    permissions.add(PermissionFlagsBits.ManageGuild);
+    expect((await send({ sourceId, selection: [candidate] })).status).toBe(422);
+    expect(apply).not.toHaveBeenCalled();
+    expect((await send({ sourceId, selection })).status).toBe(409);
+    expect(apply).toHaveBeenCalledWith(sourceId, serverId, session.user.id, selection);
   });
 
   it("keeps Brave Search and rotation writes server scoped and returns no saved keys", async () => {
