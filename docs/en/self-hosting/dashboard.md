@@ -29,7 +29,9 @@ The dashboard can reuse `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`. With no
 
 ## Start and verify
 
-Restart the bot from the project directory. Keep the installed dependencies and `src/web` beside the compiled bot when using `bun run start`. Visit the dashboard URL (for example `https://bot.example.org/settings`) or run `/dashboard` in Discord. Sign in with an account that shares a server with the bot. Discord requests identity and server-list access. Confirm that the server appears and that a regular member cannot open its administration pages.
+Restart the bot from the project directory. `bun run build` compiles the entry point. Keep `src/`, `tsconfig.json`, the installed assets and dependencies alongside `dist/` for `bun run start`. Bun loads native modules, commands, providers and migrations from their original locations.
+
+Visit the dashboard URL (for example `https://bot.example.org/settings`) or run `/dashboard` in Discord. Sign in with an account that shares a server with the bot. Discord requests identity and server-list access. Confirm that the server appears and that a regular member cannot open its administration pages.
 
 Setup notices link directly to the appropriate server, DM or personal wizard. If Discord asks you to sign in, you return to that wizard. Completing it opens the dashboard. For a new DM workspace, follow the link from the bot's DM setup notice.
 
