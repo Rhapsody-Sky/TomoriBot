@@ -12,10 +12,24 @@ const INITIAL_STARTUP_GRACE_MS = isLowResourceMode("testLanes") ? 40_000 : 0;
 const SHARD_TEST_TIMEOUT_MS = 120_000 + INITIAL_STARTUP_GRACE_MS;
 
 const eventSchema = z.object({
-  type: z.enum(["acquiring", "ready", "turn_started", "turn_done", "guarded", "delivery", "scheduled", "failure"]),
+  type: z.enum([
+    "acquiring",
+    "ready",
+    "turn_started",
+    "turn_done",
+    "guarded",
+    "delivery",
+    "scheduled",
+    "dashboard",
+    "failure",
+  ]),
   guildId: z.string(),
   holder: z.string().optional(),
   accepted: z.number().optional(),
+  servers: z.array(z.string()).optional(),
+  unavailable: z.array(z.string()).optional(),
+  cookie: z.boolean().optional(),
+  body: z.string().optional(),
 });
 type WorkerEvent = z.infer<typeof eventSchema>;
 
@@ -121,6 +135,18 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("sharded runtime with separate processes", 
           survivor.wait("ready", 0, readyTimeoutMs),
         ]);
         expect(firstReady.holder).not.toBe(survivorReady.holder);
+        const checkDashboard = async (primary: ReturnType<typeof worker>) => {
+          if (process.platform !== "linux") return;
+          primary.command("dashboard");
+          expect(await primary.wait("dashboard")).toMatchObject({
+            holder: survivorReady.holder,
+            servers: guildIds,
+            unavailable: [],
+            cookie: false,
+            body: JSON.stringify({ reviewer: null }),
+          });
+        };
+        await checkDashboard(first);
         const reminderIds = await Promise.all([addReminder(0), addReminder(1)]);
         for (const processWorker of processes) processWorker.command("schedule");
         await Promise.all(processes.map((processWorker) => processWorker.wait("scheduled")));
@@ -161,6 +187,7 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("sharded runtime with separate processes", 
         const [claim] = await testSql`SELECT holder, token::text FROM cluster_leases WHERE name = 'shard:0'`;
         expect(claim.holder).toBe(replaced.holder);
         expect(BigInt(claim.token)).toBeGreaterThan(BigInt(predecessor.token));
+        await checkDashboard(replacement);
         replacement.command("schedule");
         await replacement.wait("scheduled");
         expect(replacement.events.filter((event) => event.type === "delivery")).toHaveLength(1);

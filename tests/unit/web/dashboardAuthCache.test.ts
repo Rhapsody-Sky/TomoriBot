@@ -90,7 +90,10 @@ describe("dashboard Discord guild cache", () => {
     expect(partial[1]).toMatchObject({ memberCount: 6, canManage: false });
     expect(session.guildCache).toBe(previous);
     const recovered = await getSharedGuilds(session, createClient(), emptyCore, async () => ({
-      members: new Map([[local, 2], [remote, 10]]),
+      members: new Map([
+        [local, 2],
+        [remote, 10],
+      ]),
       unavailable: new Set(),
     }));
     expect(recovered[1]).toMatchObject({ id: remote, memberCount: 10 });

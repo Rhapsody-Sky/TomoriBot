@@ -17,10 +17,13 @@ import type { RunnableChatAdmission } from "@/utils/chat/types";
 import { sql } from "@/utils/db/client";
 import { statRepository } from "@/utils/db/repositories/StatRepository";
 import { initializeLocalizer } from "@/utils/text/localizer";
+import { DashboardCluster } from "@/web/dashboard/cluster";
+import { getDashboardRuntimeConfig } from "@/web/dashboard/runtimeConfig";
 
 const shard = z.enum(["0", "1"]).parse(Bun.argv[2]);
 const topology = initializeShardTopology({ SHARD_COUNT: "2", SHARD_IDS: shard });
 const guildId = shard === "0" ? "1200000000004194304" : "1200000000000000000";
+const otherGuildId = shard === "0" ? "1200000000000000000" : "1200000000004194304";
 const channelId = shard === "0" ? "1400000000000000000" : "1400000000004194304";
 const lifetime = new AbortController();
 const client = createDiscordClient(false, undefined, topology, lifetime.signal);
@@ -33,7 +36,7 @@ const channel: TextChannel = Reflect.construct(TextChannel, [
 client.guilds.cache.set(guild.id, guild);
 client.channels.cache.set(channel.id, channel);
 let sequence = 0n;
-const send = (type: string, details: Record<string, string | number> = {}) => {
+const send = (type: string, details: Record<string, string | number | boolean | string[]> = {}) => {
   process.send?.({ type, guildId, ...details });
 };
 function message(): Message {
@@ -52,8 +55,7 @@ function message(): Message {
 }
 function admission(foreign = false): RunnableChatAdmission {
   const trigger = message();
-  if (foreign)
-    Object.defineProperty(trigger, "guildId", { value: shard === "0" ? "1200000000000000000" : "1200000000004194304" });
+  if (foreign) Object.defineProperty(trigger, "guildId", { value: otherGuildId });
   return {
     incoming: normalizeChatInvocation({ client, message: trigger, isFromQueue: false }),
     disposition: "run",
@@ -78,6 +80,7 @@ Object.defineProperty(channel, "send", {
     return message();
   },
 });
+let closeDashboard: (() => Promise<void>) | undefined;
 const shutdown = registerShutdown(client, {
   stopScheduledWork: () => {
     lifetime.abort();
@@ -86,7 +89,7 @@ const shutdown = registerShutdown(client, {
   flushStats: () => statRepository.shutdown(),
   cleanupMcp: async () => {},
   cleanupCoordination: async () => {
-    await Promise.all([stopInvalidationBus(), releaseShardLeases()]);
+    await Promise.all([closeDashboard?.(), stopInvalidationBus(), releaseShardLeases()]);
   },
 });
 send("acquiring", { holder: clusterHolderId });
@@ -106,14 +109,52 @@ if (
   throw new Error("Fixture acquisition failed");
 await startInvalidationBus(sql, topology);
 await initializeLocalizer();
+const dashboard =
+  process.platform === "linux"
+    ? new DashboardCluster(client, {
+        ...getDashboardRuntimeConfig(),
+        clientId: "1500000000000000001",
+        sessionSecret: "isolated-shard-test",
+      })
+    : undefined;
+if (dashboard && shard === "1") {
+  closeDashboard = dashboard.listen(async (job, body) => {
+    if (job.guild.id !== guildId) throw new Error("Wrong dashboard owner");
+    return new Response(body, { headers: { "Set-Cookie": "worker=private", "X-Owner": clusterHolderId } });
+  }, 1024);
+}
 send("ready", { holder: clusterHolderId });
 
-const commands = z.object({ action: z.enum(["hold", "turn", "schedule", "foreign", "stop"]) });
+const commands = z.object({ action: z.enum(["hold", "turn", "schedule", "foreign", "dashboard", "stop"]) });
 process.on("message", (input: unknown) => {
   const command = commands.parse(input);
   void (async () => {
     if (command.action === "stop") {
       await shutdown.shutdown({ immediate: true });
+      return;
+    }
+    if (command.action === "dashboard" && dashboard) {
+      const { members, unavailable } = await dashboard.checkGuilds([guildId, otherGuildId]);
+      const result = await dashboard.dispatch(
+        {
+          kind: "operation",
+          action: "PATCH /settings/api/guilds/:guildId/settings/response-drafting",
+          guild: { id: otherGuildId, name: "Fixture", memberCount: null, iconUrl: null },
+          params: { guildId: otherGuildId },
+          actor: { id: "1300000000000000000", name: "Juno" },
+          query: "",
+          contentType: "application/json",
+        },
+        new TextEncoder().encode(JSON.stringify({ reviewer: null })).buffer,
+        lifetime.signal,
+      );
+      send("dashboard", {
+        holder: result.headers.get("X-Owner") ?? "",
+        servers: [...members.keys()],
+        unavailable: [...unavailable],
+        cookie: result.headers.has("Set-Cookie"),
+        body: await result.text(),
+      });
       return;
     }
     if (command.action === "schedule") {
