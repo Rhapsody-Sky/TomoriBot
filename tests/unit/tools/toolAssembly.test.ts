@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
 import { Client } from "discord.js";
+import { MotionViewerTool } from "@/tools/functionCalls/motionViewerTool";
 import { assembleToolsForContext } from "@/tools/assembly";
 import { UseSkillTool } from "@/tools/functionCalls/useSkillTool";
 import { skillRepository } from "@/utils/db/repositories/SkillRepository";
@@ -98,6 +99,7 @@ function createAssemblyState(overrides: Partial<ToolAssemblyState> = {}): ToolAs
       task_management_enabled: true,
       cross_channel_messaging_enabled: true,
       danbooru_enabled: true,
+      motion_viewer_enabled: true,
     },
     ...overrides,
   };
@@ -528,6 +530,27 @@ describe("tool schema assembly", () => {
     expect(tool).toBeDefined();
     expect(getPropertyNames(tool as Tool)).toContain("voice_instructions");
   });
+});
+
+it("offers Motion Viewer only with permission and an image-capable chat or vision model", () => {
+  const state = createAssemblyState();
+  const viewer = new MotionViewerTool();
+  for (const [direct, vision, enabled, expected] of [
+    [true, undefined, true, true],
+    [true, true, false, false],
+    [false, true, true, true],
+    [false, true, false, false],
+    [false, false, true, false],
+    [false, undefined, true, false],
+  ] as const) {
+    const tools = getAvailableToolsForContext([viewer], "google", {
+      ...state,
+      llm: { ...state.llm, sees_images: direct },
+      vision_llm: vision === undefined ? undefined : { sees_images: vision },
+      config: { ...state.config, motion_viewer_enabled: enabled },
+    });
+    expect(tools.includes(viewer)).toBe(expected);
+  }
 });
 
 describe("Danbooru Search toggle", () => {
