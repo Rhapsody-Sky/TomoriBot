@@ -1,2 +1,3 @@
+export const VOICE_NAME_MAX_LENGTH = 100;
 export const MAX_VOICE_DESIGN_PROMPT_LENGTH = 1_000;
 export const DEFAULT_VOICE_SOURCE_PRIORITY = "clone";

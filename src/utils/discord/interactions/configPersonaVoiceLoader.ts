@@ -1,5 +1,5 @@
 import { DEFAULT_VOICE_SOURCE_PRIORITY } from "@/constants/speech";
-import { hasLiveCredential } from "@/providers/google/geminiLive";
+import { findLivePreset, hasLiveCredential, resolveLiveCredential } from "@/providers/google/geminiLive";
 import { isZonosEndpoint } from "@/utils/speech/voiceSourceCapabilities";
 import type { CustomEndpointRow, SpeechModelRow } from "@/types/db/schema";
 import { resolveVoiceSourceCandidates } from "@/utils/speech/voiceSourceResolution";
@@ -97,6 +97,11 @@ function projectVoiceSample(sample: VoiceSampleRow): ConfigPersonaVoiceSampleVie
     ref_text: sample.ref_text,
     duration_ms: sample.duration_ms,
   };
+}
+
+export async function resolveLivePresetName(serverId: number, userId: number, name: string) {
+  const credential = await resolveLiveCredential(serverId, userId);
+  return credential ? findLivePreset(credential, name) : null;
 }
 
 export async function loadConfigPersonaVoiceView(

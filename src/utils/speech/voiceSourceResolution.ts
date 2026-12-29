@@ -18,6 +18,10 @@ import {
 } from "@/utils/provider/speechEndpointResolver";
 import type { ResolvedVoiceSource } from "@/utils/speech/voiceMessageSynthesis";
 
+export function savedVoiceDesignPrompt(persona: TomoriState): string | null {
+  return persona.speech_voice_design_is_inherited ? null : (persona.speech_voice_design_prompt ?? null);
+}
+
 export { resolveVoiceSourceCapabilities } from "@/utils/speech/voiceSourceCapabilities";
 
 export type VoiceSourceId =

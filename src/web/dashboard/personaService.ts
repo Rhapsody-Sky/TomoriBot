@@ -3,7 +3,9 @@ import { dashboardLocale } from "./locale";
 import { createHash } from "node:crypto";
 import type { Client, Guild } from "discord.js";
 import { z } from "zod";
-import { MAX_VOICE_DESIGN_PROMPT_LENGTH } from "@/constants/speech";
+import { isZonosDefaultSpeaker } from "@/utils/speech/voiceSourceCapabilities";
+import { savedVoiceDesignPrompt } from "@/utils/speech/voiceSourceResolution";
+import { MAX_VOICE_DESIGN_PROMPT_LENGTH, VOICE_NAME_MAX_LENGTH } from "@/constants/speech";
 import type { TomoriPresetRow } from "@/types/db/schema";
 import {
   resolveAvailablePersonaName,
@@ -54,7 +56,11 @@ import { addressingStyleSchema, PERSONA_NAMING_VALUE_MAX_LENGTH } from "@/types/
 import { conditioningMemoryRepository } from "@/utils/db/repositories/ConditioningMemoryRepository";
 import { computeConditioningRemoveFingerprint } from "@/utils/discord/configPanelCatalog";
 import { configPersonaOperations } from "@/utils/discord/interactions/configPersonaOperations";
-import { loadConfigPersonaVoiceView } from "@/utils/discord/interactions/configPersonaVoiceLoader";
+import {
+  type ConfigPersonaVoiceView,
+  loadConfigPersonaVoiceView,
+  resolveLivePresetName,
+} from "@/utils/discord/interactions/configPersonaVoiceLoader";
 import {
   resolveRegisteredElevenLabsTarget,
   speechTargetFingerprint,
@@ -100,6 +106,12 @@ const attgSchema = z.strictObject({
   nai_attg_stars: z.number().int().min(1).max(5).nullable(),
 });
 
+function voiceAssignmentMode(view: ConfigPersonaVoiceView) {
+  if (view.capability.apiStyle === "openai-compatible-tts" && !view.zonos) return "named";
+  return view.elevenLabsAvailable && !view.zonos ? "elevenlabs" : "sample";
+}
+
+const voiceName = z.string().trim().max(VOICE_NAME_MAX_LENGTH);
 const voiceSchema = z
   .strictObject({
     priority: z.enum(["design", "clone"]).optional(),
@@ -107,11 +119,13 @@ const voiceSchema = z
     assignment: z
       .discriminatedUnion("mode", [
         z.strictObject({ mode: z.literal("sample"), id: z.number().int().positive().nullable() }),
+        z.strictObject({ mode: z.literal("named"), id: voiceName.min(1).nullable() }),
         z.strictObject({ mode: z.literal("elevenlabs"), id: z.string().min(1).max(128).nullable() }),
       ])
       .optional(),
   })
-  .refine((patch) => Object.keys(patch).length > 0);
+  .refine((patch) => Object.keys(patch).length > 0)
+  .or(z.strictObject({ liveVoiceName: voiceName }));
 
 const presetResyncSchema = z.strictObject({ revision: z.string().regex(/^[a-f0-9]{64}$/) });
 
@@ -874,8 +888,9 @@ export class DashboardPersonaService {
   async loadVoiceSettings(snapshot: DashboardGuildSnapshot, personaId: number, userId: number) {
     const persona = getPersona(snapshot, personaId);
     const view = await loadConfigPersonaVoiceView(persona, userId);
-    const mode = view.elevenLabsAvailable ? "elevenlabs" : "sample";
-    let options = view.samples.map((sample) => ({ id: String(sample.sample_id), label: sample.name }));
+    const mode = voiceAssignmentMode(view);
+    let options =
+      mode === "sample" ? view.samples.map((sample) => ({ id: String(sample.sample_id), label: sample.name })) : [];
     let catalogUnavailable = false;
     if (mode === "elevenlabs") {
       const target = await this.loadElevenLabsVoiceTarget(snapshot.serverId);
@@ -886,10 +901,14 @@ export class DashboardPersonaService {
     }
     return {
       priority: persona.voice_source_priority,
-      designPrompt: persona.speech_voice_design_prompt ?? "",
+      designPrompt: savedVoiceDesignPrompt(persona) ?? "",
+      inheritedDesignPrompt: persona.speech_voice_design_is_inherited ? persona.speech_voice_design_prompt : null,
+      liveVoiceAvailable: view.liveVoiceAvailable === true,
+      liveVoiceName: persona.gemini_live_voice_name ?? "",
+      nameLimit: VOICE_NAME_MAX_LENGTH,
       maxLength: MAX_VOICE_DESIGN_PROMPT_LENGTH,
       mode,
-      selectedId: (mode === "elevenlabs" ? persona.speech_voice_id : persona.speech_voice_sample_id)?.toString() ?? "",
+      selectedId: (mode === "sample" ? persona.speech_voice_sample_id : persona.speech_voice_id)?.toString() ?? "",
       options,
       catalogUnavailable,
       effectiveSource: view.effectiveSource,
@@ -897,57 +916,81 @@ export class DashboardPersonaService {
     };
   }
 
-  async updateVoiceSettings(snapshot: DashboardGuildSnapshot, personaId: number, value: unknown, userId: number) {
-    const persona = getPersona(snapshot, personaId);
+  async updateVoiceSettings(
+    snapshot: DashboardGuildSnapshot,
+    personaId: number,
+    value: unknown,
+    userId: number,
+    refresh: () => Promise<DashboardGuildSnapshot>,
+  ) {
+    let persona = getPersona(snapshot, personaId);
     const parsed = voiceSchema.safeParse(value);
     if (!parsed.success) throw personaSettingsError("persona_voice_invalid", 422);
+    if ("liveVoiceName" in parsed.data) {
+      const name = parsed.data.liveVoiceName;
+      const preset = name ? await resolveLivePresetName(snapshot.serverId, userId, name) : null;
+      if (name && !preset)
+        throw new DashboardServiceError(
+          "persona_live_voice_invalid",
+          422,
+          localizer(dashboardLocale(), "commands.config.panel.live_voice_invalid"),
+        );
+      if (name) persona = getPersona(await refresh(), personaId);
+      if ((persona.gemini_live_voice_name ?? null) === preset) return;
+      checkDashboardWork();
+      if (!(await personaRepository.setLiveVoiceName(personaId, preset)))
+        throw personaSettingsError("persona_voice_failed", 500);
+      invalidateTomoriStateCache(snapshot.serverDiscordId);
+      return;
+    }
     const { priority, designPrompt, assignment } = parsed.data;
-    const voice = {
-      speech_voice_sample_id: persona.speech_voice_sample_id ?? null,
-      speech_voice_id: persona.speech_voice_id ?? null,
-      speech_voice_name: persona.speech_voice_name ?? null,
-      speech_voice_design_prompt:
-        designPrompt === undefined ? (persona.speech_voice_design_prompt ?? null) : designPrompt || null,
-      voice_source_priority: priority ?? persona.voice_source_priority,
-    };
+    let assignedName: string | null = null;
+    let resetSpeaker = false;
     if (assignment) {
       const view = await loadConfigPersonaVoiceView(persona, userId);
-      const target = view.elevenLabsAvailable ? await this.loadElevenLabsVoiceTarget(snapshot.serverId) : null;
-      if (
-        (view.elevenLabsAvailable ? "elevenlabs" : "sample") !== assignment.mode ||
-        (assignment.mode === "elevenlabs" && !target)
-      )
-        throw personaSettingsError("persona_voice_changed", 409);
+      if (assignment.mode !== voiceAssignmentMode(view)) throw personaSettingsError("persona_voice_changed", 409);
       if (assignment.mode === "elevenlabs") {
-        const elevenLabsTarget = target;
-        if (!elevenLabsTarget) throw personaSettingsError("persona_voice_changed", 409);
-        if (assignment.id !== null && assignment.id !== voice.speech_voice_id) {
-          const targetFingerprint = speechTargetFingerprint(elevenLabsTarget);
-          const catalog = await fetchElevenLabsVoiceCatalog(elevenLabsTarget.apiKey);
+        const target = await this.loadElevenLabsVoiceTarget(snapshot.serverId);
+        if (!target) throw personaSettingsError("persona_voice_changed", 409);
+        if (assignment.id !== null) {
+          const catalog = await fetchElevenLabsVoiceCatalog(target.apiKey);
           if (!catalog.success) throw personaSettingsError("persona_voice_catalog_unavailable", 502);
           const chosen = catalog.voices?.find((entry) => entry.voiceId === assignment.id);
+          persona = getPersona(await refresh(), personaId);
           const currentTarget = await this.loadElevenLabsVoiceTarget(snapshot.serverId);
-          if (!chosen || speechTargetFingerprint(currentTarget) !== targetFingerprint)
+          if (
+            !chosen ||
+            speechTargetFingerprint(currentTarget) !== speechTargetFingerprint(target) ||
+            voiceAssignmentMode(await loadConfigPersonaVoiceView(persona, userId)) !== "elevenlabs"
+          )
             throw personaSettingsError("persona_voice_changed", 409);
-          voice.speech_voice_id = chosen.voiceId;
-          voice.speech_voice_name = chosen.name;
-        } else if (assignment.id === null) {
-          voice.speech_voice_id = null;
-          voice.speech_voice_name = null;
+          assignedName = chosen.name;
         }
-      } else if (assignment.id !== null && assignment.id !== voice.speech_voice_sample_id) {
-        const chosen = (await loadVoiceSamples(snapshot.serverId)).find((entry) => entry.sample_id === assignment.id);
-        const currentView = await loadConfigPersonaVoiceView(persona, userId);
-        if (!chosen || currentView.elevenLabsAvailable) throw personaSettingsError("persona_voice_changed", 409);
-        voice.speech_voice_sample_id = assignment.id;
-        voice.speech_voice_name = chosen.name;
-      } else if (assignment.id === null) {
-        voice.speech_voice_sample_id = null;
-        voice.speech_voice_name = null;
+      } else if (assignment.mode === "named") {
+        assignedName = assignment.id;
+      } else {
+        if (assignment.id !== null) {
+          const chosen = (await loadVoiceSamples(snapshot.serverId)).find((entry) => entry.sample_id === assignment.id);
+          if (!chosen) throw personaSettingsError("persona_voice_changed", 409);
+          assignedName = chosen.name;
+        }
+        resetSpeaker = view.zonos === true && isZonosDefaultSpeaker(persona.speech_voice_id);
       }
     }
-    if (!(await personaRepository.setVoiceConfig(personaId, voice)))
-      throw personaSettingsError("persona_voice_failed", 500);
+    checkDashboardWork();
+    const saved = await personaRepository.setVoiceConfig(personaId, {
+      speech_voice_sample_id: assignment?.mode === "sample" ? assignment.id : (persona.speech_voice_sample_id ?? null),
+      speech_voice_id:
+        assignment && assignment.mode !== "sample"
+          ? assignment.id
+          : resetSpeaker
+            ? null
+            : (persona.speech_voice_id ?? null),
+      speech_voice_name: assignment ? assignedName : (persona.speech_voice_name ?? null),
+      speech_voice_design_prompt: designPrompt === undefined ? savedVoiceDesignPrompt(persona) : designPrompt || null,
+      voice_source_priority: priority ?? persona.voice_source_priority,
+    });
+    if (!saved) throw personaSettingsError("persona_voice_failed", 500);
     invalidateTomoriStateCache(snapshot.serverDiscordId);
   }
 

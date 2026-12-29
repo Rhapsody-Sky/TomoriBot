@@ -781,7 +781,10 @@ export default {
       interface_persona_voice_clone: "Voice clone",
       interface_persona_voice_design_prompt: "Voice description",
       interface_persona_voice_design_hint:
-        "Describe the voice's sound and delivery. Leave empty to remove the description.",
+        "Describe how the voice sounds. Leave this blank to use the preset description if it has one.",
+      interface_persona_live_voice_hint: "This voice applies only to Gemini Live calls with this persona.",
+      interface_persona_live_voice_setup:
+        "Use a Google key for your personal text model or allow the server to pay for Gemini Live with its own key.",
       interface_persona_voice_sample: "Server voice sample",
       interface_persona_voice_provider: "ElevenLabs voice",
       interface_persona_voice_assignment: "Voice assignment",

@@ -151,6 +151,21 @@ export function registerPersonaConfigRoutes(app: Hono<DashboardEnv>, client: Cli
       result.personaId,
       await context.req.json().catch(() => null),
       result.userId,
+      async () => {
+        const latest = await requireManagedPersona(context, client, core, true);
+        if (
+          latest instanceof Response ||
+          latest.snapshot.serverId !== result.snapshot.serverId ||
+          latest.userId !== result.userId
+        ) {
+          throw new DashboardServiceError(
+            "admin_required",
+            403,
+            localizer(dashboardLocale(), "general.dashboard.interface_settings_manage_required"),
+          );
+        }
+        return latest.snapshot;
+      },
     );
     return context.json({ saved: true });
   });

@@ -4,11 +4,13 @@ import {
   type SpeechTargetResult,
 } from "@/utils/provider/speechEndpointResolver";
 import { withProviderUsageContext } from "@/utils/provider/providerUsage";
-import { findLivePreset, hasLiveCredential, resolveLiveCredential } from "@/providers/google/geminiLive";
+import { resolveLivePresetName } from "@/utils/discord/interactions/configPersonaVoiceLoader";
+import { hasLiveCredential } from "@/providers/google/geminiLive";
 import { personaRepository } from "@/utils/db/repositories/PersonaRepository";
 import { isZonosDefaultSpeaker, isZonosEndpoint } from "@/utils/speech/voiceSourceCapabilities";
 import { createHash } from "node:crypto";
-import { MAX_VOICE_DESIGN_PROMPT_LENGTH } from "@/constants/speech";
+import { savedVoiceDesignPrompt } from "@/utils/speech/voiceSourceResolution";
+import { MAX_VOICE_DESIGN_PROMPT_LENGTH, VOICE_NAME_MAX_LENGTH } from "@/constants/speech";
 import { TextInputStyle, type ModalSubmitInteraction } from "discord.js";
 import type { TomoriState } from "@/types/db/schema";
 import type { ElevenLabsVoiceCatalogEntry } from "@/utils/audio/elevenLabsVoiceCatalog";
@@ -40,7 +42,6 @@ import { safeSelectOptionText } from "@/utils/discord/ui/modals";
 import { replyPanelReceipt } from "@/utils/discord/ui/panel";
 
 const VOICE_NAME_FIELD = "voice_name";
-const VOICE_NAME_MAX_LENGTH = 100;
 const VOICE_DESIGN_PROMPT_FIELD = "voice_design_prompt";
 
 const CONFIG_PERSONA_VOICE_ACTIONS = new Set<ConfigPanelRoute["action"]>([
@@ -401,10 +402,6 @@ async function providerVoiceAfterSampleChange(
     if (isZonosEndpoint(target?.endpoint)) return null;
   }
   return persona.speech_voice_id ?? null;
-}
-
-function savedVoiceDesignPrompt(persona: TomoriState): string | null {
-  return persona.speech_voice_design_is_inherited ? null : (persona.speech_voice_design_prompt ?? null);
 }
 
 async function handleVoiceSelection(
@@ -871,11 +868,10 @@ export async function handleConfigPersonaVoiceRoutes(context: ConfigPersonaVoice
     const name = (context.interaction as ModalSubmitInteraction).fields
       .getTextInputValue(buildConfigModalFieldId(VOICE_NAME_FIELD, nonce))
       .trim();
-    const credential =
+    const preset =
       name && name.length <= VOICE_NAME_MAX_LENGTH
-        ? await resolveLiveCredential(persona.server_id, scope.userId)
+        ? await resolveLivePresetName(persona.server_id, scope.userId, name)
         : null;
-    const preset = name && credential ? await findLivePreset(credential, name) : null;
     if (name && !preset) {
       await repaintVoice(context, scope, personaId, {
         receipt: receipt(

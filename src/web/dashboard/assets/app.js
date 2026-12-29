@@ -1919,6 +1919,11 @@
                 { ...destination, searchRoot: "[data-persona-voice]", panelTargets: ["[data-persona-voice]"] },
                 path,
               );
+              addMarkup(
+                renderLiveVoiceField(),
+                { ...destination, searchRoot: '[data-voice-mode="live"]', panelTargets: ['[data-voice-mode="live"]'] },
+                `${path} / Gemini Live`,
+              );
               break;
           }
         }
@@ -4903,20 +4908,35 @@
   }
 
   function renderPersonaVoiceFields(voice = {}, unavailable = []) {
-    const assignmentLabels = { elevenlabs: ui("persona_voice_provider"), sample: ui("persona_voice_sample") };
+    const assignmentLabels = {
+      named: ui("voice_name_label"),
+      elevenlabs: ui("persona_voice_provider"),
+      sample: ui("persona_voice_sample"),
+    };
     const assignmentLabel = voice.mode ? assignmentLabels[voice.mode] : ui("persona_voice_assignment");
     const searchAlias = voice.mode
       ? ""
       : ` data-search-alias="${escapeHtml(Object.values(assignmentLabels).join("\n"))}"`;
     return `<div class="stack"><label class="field">${fieldLabel(ui("persona_voice_priority"), ui("persona_voice_priority_hint"))}
           <select name="priority">${["design", "clone"].map((kind) => `<option value="${kind}"${kind === voice.priority ? " selected" : ""}>${escapeHtml(personaVoiceSourceLabel(kind))}</option>`).join("")}</select></label>
-        <label class="field"${searchAlias}>${fieldLabel(assignmentLabel)}
-          <select name="assignment" data-searchable><option value="">${escapeHtml(ui("persona_voice_unassigned"))}</option>
+        <label class="field"${searchAlias}>${fieldLabel(assignmentLabel, voice.mode === "named" ? ui("voice_name_help") : "")}
+          ${
+            voice.mode === "named"
+              ? `<input name="assignment" maxlength="${voice.nameLimit}" value="${escapeHtml(voice.selectedId)}">`
+              : `<select name="assignment" data-searchable><option value="">${escapeHtml(ui("persona_voice_unassigned"))}</option>
           ${unavailable.map((id) => `<option value="${escapeHtml(id)}"${id === voice.selectedId ? " selected" : ""}>${escapeHtml(ui("persona_voice_unavailable"))}</option>`).join("")}
           ${(voice.options ?? []).map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === voice.selectedId ? " selected" : ""}>${escapeHtml(label)}</option>`).join("")}</select>
-          ${voice.catalogUnavailable ? `<small class="hint">${escapeHtml(ui("persona_voice_catalog_unavailable"))}</small>` : ""}</label>
+          ${voice.catalogUnavailable ? `<small class="hint">${escapeHtml(ui("persona_voice_catalog_unavailable"))}</small>` : ""}`
+          }</label>
         <label class="field">${fieldLabel(ui("persona_voice_design_prompt"), ui("persona_voice_design_hint"))}
-          <textarea name="designPrompt" maxlength="${voice.maxLength ?? ""}" rows="4">${escapeHtml(voice.designPrompt ?? "")}</textarea></label></div>`;
+          <textarea name="designPrompt" maxlength="${voice.maxLength ?? ""}" rows="4" placeholder="${escapeHtml(voice.inheritedDesignPrompt ?? "")}">${escapeHtml(voice.designPrompt ?? "")}</textarea></label></div>`;
+  }
+
+  function renderLiveVoiceField(voice = {}) {
+    return `<label class="field" data-search-alias="${escapeHtml(`Gemini Live\n${ui("live_voice_title")}`)}">
+      ${fieldLabel(ui("live_voice_label"), voice.liveVoiceAvailable === false ? ui("persona_live_voice_setup") : ui("live_voice_help"))}
+      <input name="liveVoiceName" maxlength="${voice.nameLimit ?? ""}" value="${escapeHtml(voice.liveVoiceName ?? "")}" placeholder="${escapeHtml(ui("live_voice_default"))}"${voice.liveVoiceAvailable === false ? " disabled" : ""}>
+    </label>`;
   }
 
   async function loadPersonaVoice(host, personaId) {
@@ -4947,7 +4967,14 @@
         ${personaCardHead(ui("persona_voice_title"), ui("persona_voice_hint"))}
         ${renderPersonaVoiceFields(voice, unavailable)}
         ${cardSaveActions(ui("persona_save"))}
-      </form><aside class="card">${personaCardHead(ui("persona_voice_status"), "", refreshButton("voice", ui("persona_voice_refresh")))}<p class="hint">${escapeHtml(current)}</p></aside></div>`;
+      </form><div class="col">
+        <aside class="card">${personaCardHead(ui("persona_voice_status"), "", refreshButton("voice", ui("persona_voice_refresh")))}<p class="hint">${escapeHtml(current)}</p></aside>
+        <form class="card" data-fx="track" data-persona-voice="${personaId}" data-voice-mode="live" data-settings-key="persona-voice/${personaId}/live">
+          ${personaCardHead("Gemini Live", ui("persona_live_voice_hint"))}
+          <div class="stack">${renderLiveVoiceField(voice)}</div>
+          ${voice.liveVoiceAvailable ? cardSaveActions(ui("persona_save")) : ""}
+        </form>
+      </div></div>`;
       host.querySelector("[data-voice-refresh]").onclick = () => loadPersonaVoice(host, personaId);
       initDraftForms(host);
       enhanceDashboard(host);

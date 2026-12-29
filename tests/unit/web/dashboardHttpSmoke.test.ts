@@ -2959,6 +2959,78 @@ describe("dashboard memory and naming authorization", () => {
     );
   });
 
+  it("edits named and Live voices independently, keeping inherited defaults and rechecking access after lookup", async () => {
+    const { app, headers } = setup(true);
+    let allowed = true;
+    spyOn(fakeClient.guilds.cache, "get").mockReturnValue({
+      members: {
+        fetch: async () => ({ permissions: new PermissionsBitField(allowed ? PermissionFlagsBits.ManageGuild : 0n) }),
+      },
+    } as unknown as Guild);
+    const guildId = "123456789012345678";
+    const snapshot = await new TomoriDashboardCore().loadGuildSnapshot(guildId);
+    if (!snapshot) throw new Error("Expected guild fixture");
+    Object.assign(snapshot.rawPersonas[0], {
+      speech_voice_design_is_inherited: true,
+      speech_voice_design_prompt: "Warm",
+      speech_voice_sample_id: 10,
+      speech_voice_id: "alloy",
+      gemini_live_voice_name: "Kore",
+    });
+    const loader = spyOn(voiceLoader, "loadConfigPersonaVoiceView").mockResolvedValue({
+      capability: { apiStyle: "openai-compatible-tts", assignable: true, supportsVoiceDesign: true },
+      liveVoiceAvailable: true,
+      samples: [],
+    });
+    const resolvePreset = spyOn(voiceLoader, "resolveLivePresetName").mockResolvedValue(null);
+    const regular = spyOn(personaRepository, "setVoiceConfig").mockResolvedValue(true);
+    const live = spyOn(personaRepository, "setLiveVoiceName").mockResolvedValue(true);
+    const path = `/settings/api/guilds/${guildId}/personas/9/voice`;
+    const patch = (body: unknown) => app.request(path, { method: "PATCH", headers, body: JSON.stringify(body) });
+    expect(await (await app.request(path, { headers })).json()).toMatchObject({
+      mode: "named",
+      selectedId: "alloy",
+      liveVoiceName: "Kore",
+      designPrompt: "",
+      inheritedDesignPrompt: "Warm",
+    });
+    expect((await patch({ assignment: { mode: "sample", id: 10 } })).status).toBe(409);
+    expect((await patch({ liveVoiceName: "Aoede", priority: "clone" })).status).toBe(422);
+    expect((await patch({ assignment: { mode: "named", id: "  nova " } })).status).toBe(200);
+    expect(regular).toHaveBeenLastCalledWith(
+      9,
+      expect.objectContaining({
+        speech_voice_sample_id: 10,
+        speech_voice_id: "nova",
+        speech_voice_name: "nova",
+        speech_voice_design_prompt: null,
+      }),
+    );
+    expect((await patch({ liveVoiceName: "unknown" })).status).toBe(422);
+    expect(live).not.toHaveBeenCalled();
+    resolvePreset.mockResolvedValue("Aoede");
+    expect((await patch({ liveVoiceName: "aoede" })).status).toBe(200);
+    expect(resolvePreset).toHaveBeenLastCalledWith(42, 7, "aoede");
+    expect(live).toHaveBeenLastCalledWith(9, "Aoede");
+    expect((await patch({ liveVoiceName: " " })).status).toBe(200);
+    expect(live).toHaveBeenLastCalledWith(9, null);
+    expect(regular).toHaveBeenCalledTimes(1);
+    loader.mockResolvedValue({
+      capability: { apiStyle: "openai-compatible-tts", assignable: true, supportsVoiceDesign: true },
+      liveVoiceAvailable: true,
+      samples: [],
+      zonos: true,
+      elevenLabsAvailable: true,
+    });
+    expect((await patch({ assignment: { mode: "named", id: "nova" } })).status).toBe(409);
+    resolvePreset.mockImplementationOnce(async () => {
+      allowed = false;
+      return "Fenrir";
+    });
+    expect((await patch({ liveVoiceName: "Fenrir" })).status).toBe(403);
+    expect(live).toHaveBeenCalledTimes(2);
+  });
+
   it("exports only an authorized persona as an importable JSON or PNG card", async () => {
     const { app, headers } = setup(true);
     const guildId = "123456789012345678";
