@@ -33,10 +33,12 @@ prompts, locales or sprite instructions alone need only the TomoriBot PR.
      that locale. `bun run check-seed-catalogs` fails until every language is covered.
    - `name`, `desc`, `attributes`, paired `sampleDialoguesIn` / `sampleDialoguesOut`, `language`,
      `avatarPath`, `triggerWords`.
+   - Write the character introduction in `desc`. It supplies the persona prompt and the
+     dashboard banner preview. Keep it out of `attributes` so the model receives it once.
    - By default, only the first attribute is public. To choose which attributes other personas can see,
      set `attributePublicFlags` to one boolean per attribute, in the same order. Use `true` for public
      attributes and `false` for private ones.
-   - Start the appearance attribute with `{bot}'s Appearance:` or its localized heading.
+   - Put appearance first and start it with `{bot}'s Appearance:` or its localized heading.
      The dashboard's `renderPersonaAppearance` recognizes the heading independently of attribute
      order and visibility. Check the Images tab for every translation when changing headings.
    - Add the lineage to `OFFICIAL_LINEAGE_IDS` in `personaSeed.ts`.

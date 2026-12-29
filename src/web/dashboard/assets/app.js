@@ -5642,6 +5642,15 @@
       .join(" ")}`;
   }
 
+  function personaBannerDescription(persona) {
+    const text =
+      persona.personaPrompt?.trim() ||
+      persona.presetDescription ||
+      persona.attributes?.find((attribute) => attribute.isPublic)?.text ||
+      "";
+    return text.replaceAll("{bot}", () => persona.nickname);
+  }
+
   function updatePersonaBanner(workspace, persona, personas) {
     const banner = workspace.querySelector("[data-persona-banner]");
     const personaChanged = banner.dataset.personaId !== String(persona.personaId);
@@ -5664,9 +5673,6 @@
       banner.querySelectorAll("[data-persona-alter-only]").forEach((action) => {
         action.hidden = !persona.isAlter;
       });
-      const description = banner.querySelector("[data-persona-description]");
-      description.textContent = persona.attributes?.find((attribute) => attribute.isPublic)?.text || "";
-      description.hidden = !description.textContent;
       const art = banner.querySelector("[data-persona-art]");
       const portrait = art.querySelector("[data-persona-portrait]");
       portrait.outerHTML = renderPersonaArt(persona);
@@ -5679,6 +5685,9 @@
       }
       syncPersonaChat(workspace, persona);
     }
+    const description = banner.querySelector("[data-persona-description]");
+    description.textContent = personaBannerDescription(persona);
+    description.hidden = !description.textContent;
     const chips = banner.querySelector("[data-persona-chips]");
     chips.innerHTML = renderPersonaTriggerSummary(persona.triggerWords);
     chips.hidden = !persona.triggerWords.length;
@@ -12181,8 +12190,12 @@
             }
           }
           completeFormSave(personaForm);
-          if (section === "identity" || values.triggerWords) {
-            state.avatarRevision += 1;
+          if (
+            (section === "identity" || section === "prompt") &&
+            personaForm.isConnected &&
+            state.personaId === personaId
+          ) {
+            if (section === "identity" || values.triggerWords) state.avatarRevision += 1;
             const workspace = personaForm.closest("[data-dashboard-view]");
             updatePersonaBanner(workspace, currentPersona, state.overview.personas);
             if (section === "identity") syncPersonaChat(workspace, currentPersona);

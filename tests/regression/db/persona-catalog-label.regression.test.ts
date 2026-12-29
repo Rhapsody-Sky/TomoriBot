@@ -51,7 +51,8 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("persona catalog", () => {
     for (const { rows: presets } of personaSections) {
       for (const preset of presets) {
         const row = seeded.get(preset.name);
-        const publicIndices = preset.lineageId === 1337 ? [1, 24] : preset.lineageId === 256 ? [0, 1, 2] : [0];
+        const publicIndices =
+          preset.lineageId === 1337 ? [0, preset.attributes.length - 1] : preset.lineageId === 256 ? [0, 1, 2] : [0];
         if (
           row?.preset_attribute_public_flags.length !== preset.attributes.length ||
           row.preset_attribute_list.length !== preset.attributes.length ||

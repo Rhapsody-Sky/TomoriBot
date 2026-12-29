@@ -433,22 +433,22 @@ describe("dashboard HTTP shell", () => {
     });
   });
 
-  it("renders persona prompts in Identity and only appearance attributes in Images", async () => {
+  it("previews prompts in the banner and keeps appearance attributes separate in Images", async () => {
     const source = await Bun.file("src/web/dashboard/assets/app.js").text();
     const ast = ts.createSourceFile("app.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
     const declarations: string[] = [];
     const walk = (node: ts.Node) => {
       if (
         ts.isFunctionDeclaration(node) &&
-        ["renderPersonaIdentity", "renderPersonaAppearance"].includes(node.name?.text ?? "")
+        ["renderPersonaIdentity", "renderPersonaAppearance", "personaBannerDescription"].includes(node.name?.text ?? "")
       ) {
         declarations.push(node.getText(ast));
       }
       ts.forEachChild(node, walk);
     };
     walk(ast);
-    const { renderPersonaIdentity, renderPersonaAppearance } = runInNewContext(
-      `${declarations.join("\n")}\n({ renderPersonaIdentity, renderPersonaAppearance })`,
+    const { renderPersonaIdentity, renderPersonaAppearance, personaBannerDescription } = runInNewContext(
+      `${declarations.join("\n")}\n({ renderPersonaIdentity, renderPersonaAppearance, personaBannerDescription })`,
       {
         state: { overview: {} },
         ui: (key: string) => key,
@@ -465,8 +465,22 @@ describe("dashboard HTTP shell", () => {
         renderPersonaReference: () => "",
         renderPersonaChipEditor: () => "",
       },
-    ) as { renderPersonaIdentity: (persona: unknown) => string; renderPersonaAppearance: (persona: unknown) => string };
+    ) as {
+      renderPersonaIdentity: (persona: unknown) => string;
+      renderPersonaAppearance: (persona: unknown) => string;
+      personaBannerDescription: (persona: unknown) => string;
+    };
     const persona = { personaId: 7, nickname: "Juno", personaPrompt: "Speak in short sentences." };
+    const attributes = [
+      { text: "private", isPublic: false },
+      { text: "{bot} draws maps.", isPublic: true },
+    ];
+    expect(personaBannerDescription({ ...persona, attributes })).toBe(persona.personaPrompt);
+    expect(personaBannerDescription({ nickname: "Juno", presetDescription: "{bot} explores.", attributes })).toBe(
+      "Juno explores.",
+    );
+    expect(personaBannerDescription({ nickname: "Juno", personaPrompt: "  ", attributes })).toBe("Juno draws maps.");
+    expect(personaBannerDescription({ attributes: attributes.slice(0, 1) })).toBe("");
     const introduction = "{bot}'s Description: An apprentice cartographer.";
     const description = "Silver hair and a green coat.";
     for (const label of [
@@ -493,8 +507,7 @@ describe("dashboard HTTP shell", () => {
     const missing: string[] = [];
     for (const { rows } of personaSections) {
       for (const preset of rows) {
-        const attributes = preset.attributes.map((text) => ({ text }));
-        const html = renderPersonaAppearance({ ...persona, attributes });
+        const html = renderPersonaAppearance({ ...persona, attributes: [{ text: preset.attributes[0] }] });
         if (!html.includes("persona_visual_description")) missing.push(`${preset.name}/${preset.language}`);
       }
     }
@@ -830,6 +843,11 @@ describe("dashboard memory and naming authorization", () => {
     expect(manager.canManage).toBe(true);
     expect(manager.canReplacePersona).toBe(false);
     permissions.remove(PermissionFlagsBits.ManageGuild);
+    const preset = personaSections[0].rows[0];
+    snapshot.personas.push(
+      { ...persona, personaId: 10, isPointer: true, lineageId: preset.lineageId, personaPrompt: preset.desc.trim() },
+      { ...persona, personaId: 11, isPointer: true },
+    );
     const member = await overview();
     expect(member).toMatchObject({
       canManage: false,
@@ -839,18 +857,20 @@ describe("dashboard memory and naming authorization", () => {
       personaGuildSettings: null,
       personaNaming: { values: {} },
     });
-    expect(member.personas).toEqual([
-      {
-        personaId: 9,
-        lineageId: 77,
-        nickname: "Tomori",
-        isAlter: true,
-        avatarUrl: null,
-        triggerWords: ["rose"],
-        attributes: [{ text: "description", isPublic: true }],
-      },
-    ]);
+    expect(member.personas[0]).toEqual({
+      personaId: 9,
+      lineageId: 77,
+      nickname: "Tomori",
+      isAlter: true,
+      avatarUrl: null,
+      triggerWords: ["rose"],
+      attributes: [{ text: "description", isPublic: true }],
+    });
+    expect(member.personas[1].presetDescription).toBe(preset.desc.trim());
+    expect(member.personas[2]).not.toHaveProperty("presetDescription");
+    expect(member.personas.some((entry: object) => "personaPrompt" in entry)).toBe(false);
     expect(JSON.stringify(member)).not.toContain("private-");
+    snapshot.personas.splice(1);
     snapshot.serverDiscordId = session.user.id;
     session.guildCache?.guilds.push({
       id: session.user.id,

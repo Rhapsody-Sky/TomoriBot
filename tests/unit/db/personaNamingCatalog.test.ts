@@ -28,17 +28,21 @@ describe("official persona naming catalog", () => {
 describe("Zaya preset catalog", () => {
   const personas = personaSections.flatMap((section) => section.rows);
 
-  it("keeps appearance public and aligned with the approved attribute order", () => {
-    for (const language of ["en-US", "ja"] as const) {
+  it("keeps the introduction in the prompt and only the appearance and money attributes public", () => {
+    const failures: string[] = [];
+    for (const language of new Set(personas.map((persona) => persona.language))) {
       const zaya = personas.find((persona) => persona.lineageId === 1337 && persona.language === language);
-      if (!zaya) throw new Error(`Missing Zaya preset for ${language}`);
-
-      expect(zaya.attributes[0]).toContain(language === "en-US" ? "Description" : "説明");
-      expect(zaya.attributes[1]).toContain(language === "en-US" ? "Appearance" : "外見");
-      expect(zaya.attributes.at(-1)).toContain(language === "en-US" ? "money" : "お金");
-      expect(zaya.attributePublicFlags).toEqual(
-        zaya.attributes.map((_, index) => index === 1 || index === zaya.attributes.length - 1),
+      if (!zaya?.desc.trim() || zaya.attributes.some((text) => text.includes(zaya.desc.trim()))) {
+        failures.push(language);
+        continue;
+      }
+      if (language === "en-US" || language === "ja") {
+        expect(zaya.attributes.at(-1)).toContain(language === "en-US" ? "money" : "お金");
+      }
+      expect(zaya.attributePublicFlags, language).toEqual(
+        zaya.attributes.map((_, index) => index === 0 || index === zaya.attributes.length - 1),
       );
     }
+    expect(failures).toEqual([]);
   });
 });

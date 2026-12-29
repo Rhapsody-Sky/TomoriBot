@@ -2,6 +2,7 @@ import { LOGIT_BIAS_IMPORT_BYTES } from "../serverModelService";
 import { dashboardLocale } from "../locale";
 import { PermissionFlagsBits, type Client } from "discord.js";
 import type { Hono } from "hono";
+import { personaSections } from "@/db/seed/catalog/personas";
 import { log } from "@/utils/misc/logger";
 import { localizer } from "@/utils/text/localizer";
 import { addressingStyleSchema, PERSONA_NAMING_VALUE_MAX_LENGTH } from "@/types/personaNaming";
@@ -18,6 +19,8 @@ import {
   requireGuildContext,
   serializeProfile,
 } from "../http";
+
+const publicPresetDescriptions = new Set(personaSections.flatMap(({ rows }) => rows.map(({ desc }) => desc.trim())));
 
 const DASHBOARD_STATS_TIMEFRAMES = new Set<DashboardStatsTimeframe>([
   "today",
@@ -50,13 +53,25 @@ export function registerOverviewRoutes(app: Hono<DashboardEnv>, client: Client, 
       personas: result.actor.canManage
         ? result.snapshot.personas
         : result.snapshot.personas.map(
-            ({ personaId, lineageId, nickname, isAlter, avatarUrl, triggerWords, attributes }) => ({
+            ({
               personaId,
               lineageId,
               nickname,
               isAlter,
               avatarUrl,
               triggerWords,
+              attributes,
+              isPointer,
+              personaPrompt,
+            }) => ({
+              personaId,
+              lineageId,
+              nickname,
+              isAlter,
+              avatarUrl,
+              triggerWords,
+              presetDescription:
+                isPointer && personaPrompt && publicPresetDescriptions.has(personaPrompt) ? personaPrompt : undefined,
               attributes: attributes.filter((attribute) => attribute.isPublic).slice(0, 1),
             }),
           ),
