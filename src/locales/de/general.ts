@@ -646,6 +646,42 @@ export default {
         "Über diese Verbindung verfügbare Modelle, nach Funktionen gruppiert.",
       interface_connections_hint:
         "Wähle einen Anbieter aus, um seine Zugangsdaten, verfügbaren Modelle und Parameter zu verwalten.",
+      provider_transfer_forbidden:
+        "Du brauchst auf beiden Servern die Berechtigung „Server verwalten“, um Anbieter zu kopieren. Prüfe deinen Zugriff und die Einrichtung auf beiden Servern.",
+      provider_transfer_invalid:
+        "Prüfe den ausgewählten Server, die Verbindungen und den Schlüssel und versuche es erneut.",
+      provider_copy_stale:
+        "Die Verbindungen wurden geändert. Wähle den Quellserver erneut aus, um die Vorschau zu aktualisieren.",
+      provider_verify_limit: "Zu viele Versuche. Warte eine Minute und versuche es erneut.",
+      provider_verify_failed:
+        "Keiner der noch nicht beanspruchten Schlüssel passt. Prüfe den Schlüssel und aktualisiere die Verbindungen.",
+      interface_provider_verify: "Schlüsselbesitz bestätigen",
+      interface_provider_verify_hint:
+        "Gib den vorhandenen Schlüssel ein, um den Besitz zu bestätigen. Der Schlüssel und alle Modelleinstellungen bleiben dabei erhalten.",
+      interface_provider_verified: "Schlüsselbesitz bestätigt.",
+      interface_provider_copy: "Von anderem Server kopieren",
+      interface_provider_copy_source: "Quellserver",
+      interface_provider_copy_select: "Server auswählen",
+      interface_provider_copy_hint:
+        "Wähle einen Server aus, den du verwaltest. Du kannst nur Verbindungen kopieren, die dir gehören.",
+      interface_provider_copy_none: "Du verwaltest keine anderen Server mit diesem Bot.",
+      interface_provider_copy_excluded: "Nicht verfügbare Verbindungen",
+      interface_provider_copy_loading: "Verbindungen werden geprüft...",
+      interface_provider_copy_empty: "Keine gespeicherten Verbindungen auf diesem Server.",
+      interface_provider_copy_connections: "Zu kopierende Verbindungen",
+      interface_provider_copy_existing: "Hier bereits eingerichtet",
+      interface_provider_copy_other: "Gehört einem anderen Mitglied",
+      interface_provider_copy_host: "Nur der Botbetreiber kann diesen Endpunkt übernehmen",
+      interface_provider_copy_unverified: "Bestätige zuerst den Schlüsselbesitz auf dem Quellserver",
+      interface_provider_copy_missing: "Unvollständige Verbindung",
+      interface_provider_copy_counts: "Registrierte Modelle: {models} · Ersatzschlüssel: {backups}",
+      interface_provider_copy_skipped: "Übersprungene Ersatzschlüssel: {count}",
+      interface_provider_copy_review: "Auswahl prüfen",
+      interface_provider_copy_back: "Zurück",
+      interface_provider_copy_confirm: "Ausgewählte Verbindungen kopieren",
+      interface_provider_copy_summary:
+        "Die vorhandenen Verbindungen und aktiven Modelle auf dem Zielserver bleiben unverändert.",
+      interface_provider_copied: "Ausgewählte Verbindungen kopiert.",
       interface_add_provider: "Anbieter hinzufügen",
       interface_provider_other: "Anderer Anbieter",
       interface_provider_store_key: "Schlüssel verschlüsselt speichern",
@@ -1408,6 +1444,20 @@ export default {
       interface_my_memories: "Meine Erinnerungen",
       interface_global_memory_hint: "Deine privaten Erinnerungen über alle Personas und Server hinweg.",
       interface_global_memory_saved: "Gespeicherte Erinnerungen",
+      persona_stm_stale:
+        "Der Gesprächsverlauf oder die Gedächtniskategorien haben sich geändert. Lade den Kanal neu, bevor du speicherst.",
+      persona_stm_invalid: "Prüfe alle Felder. Jede Kategorie darf bis zu {limit} Zeichen enthalten.",
+      persona_stm_dm_unavailable:
+        "Schreibe dieser Persona zuerst in Discord eine Direktnachricht, bevor du ihr Kurzzeitgedächtnis bearbeitest.",
+      interface_persona_stm: "Kurzzeitgedächtnis der Persona",
+      interface_persona_stm_hint:
+        "Bearbeite, woran sich diese Persona im ausgewählten Kanal erinnert. Erinnerungen aus anderen Kanälen und persönliche Erinnerungen bleiben getrennt.",
+      interface_persona_stm_dm_hint: "Bearbeite, woran sich diese Persona in euren Direktnachrichten erinnert.",
+      interface_persona_stm_loading: "Kurzzeitgedächtnis wird geladen...",
+      interface_persona_stm_clear_field: "Lass ein Feld leer, um diesen Teil des Gedächtnisses zu löschen.",
+      interface_persona_stm_saved: "Kurzzeitgedächtnis gespeichert.",
+      interface_persona_stm_summary: "Gesprächszusammenfassung",
+      interface_persona_stm_select: "Wähle einen Kanal aus, um das Kurzzeitgedächtnis dieser Persona anzuzeigen.",
       interface_personal_stm: "Persönliches Kurzzeitgedächtnis",
       interface_personal_stm_hint:
         "Der jüngste Gesprächskontext, den Tomori für dein Konto über Server und Direktnachrichten hinweg behält.",
@@ -1678,6 +1728,21 @@ export default {
       random_schedule_failed: "Die Änderung am Zeitplan konnte nicht gespeichert werden.",
       interface_tools: "Tools & Medien",
       interface_tools_hint: "Wähle aus, welche Tools Tomori auf diesem Server nutzen darf.",
+      skill_invalid_input: "Prüfe Skillname, Zweck und Prompt. Halte die vorgegebenen Feldgrenzen ein.",
+      interface_media_skills: "Skills",
+      interface_skills_title: "Gespeicherte Prompts",
+      interface_skills_description:
+        "Mit /skill können Mitglieder diese Prompts ausführen. Gib einen Zweck an, damit Tomori im Gespräch einen Skill auswählen kann.",
+      interface_skills_search: "Skills durchsuchen",
+      interface_skills_loading: "Skills werden geladen...",
+      interface_skills_add: "Skill hinzufügen",
+      interface_skills_edit: "Skill bearbeiten",
+      interface_skills_manual: "Nur mit /skill",
+      interface_skills_no_results: "Keine passenden Skills.",
+      interface_skills_hint:
+        "Setze {input} dort ein, wo der Text des Mitglieds stehen soll. Ohne Platzhalter hängt Tomori den Text an den Prompt an.",
+      interface_skills_delete: "„{name}“ entfernen?",
+      interface_skills_saved: "Skill gespeichert.",
       interface_media_general: "Allgemein",
       interface_media_voice: "Sprachverarbeitung",
       interface_media_novelai: "NovelAI",

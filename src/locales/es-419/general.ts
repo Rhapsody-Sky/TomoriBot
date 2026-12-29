@@ -636,6 +636,41 @@ export default {
         "Modelos disponibles a través de esta conexión, agrupados por capacidad.",
       interface_connections_hint:
         "Elige un proveedor para administrar sus credenciales, modelos disponibles y parámetros.",
+      provider_transfer_forbidden:
+        "Necesitas el permiso Gestionar servidor en ambos servidores para copiar proveedores. Revisa tus permisos y la configuración de cada servidor.",
+      provider_transfer_invalid: "Revisa el servidor seleccionado, las conexiones y la clave, y vuelve a intentarlo.",
+      provider_copy_stale:
+        "Las conexiones cambiaron. Vuelve a seleccionar el servidor de origen para actualizar la vista previa.",
+      provider_verify_limit: "Demasiados intentos. Espera un minuto antes de volver a intentarlo.",
+      provider_verify_failed:
+        "Ninguna clave pendiente de reclamar coincide. Revisa la clave y actualiza las conexiones.",
+      interface_provider_verify: "Verificar propiedad de la clave",
+      interface_provider_verify_hint:
+        "Ingresa la clave existente para reclamarla. Se conservarán la clave y todos los ajustes de los modelos.",
+      interface_provider_verified: "Se verificó la propiedad de la clave.",
+      interface_provider_copy: "Copiar desde otro servidor",
+      interface_provider_copy_source: "Servidor de origen",
+      interface_provider_copy_select: "Elige un servidor",
+      interface_provider_copy_hint:
+        "Selecciona un servidor que administres. Solo puedes copiar las conexiones que te pertenecen.",
+      interface_provider_copy_none: "No administras ningún otro servidor con este bot.",
+      interface_provider_copy_excluded: "Conexiones no disponibles",
+      interface_provider_copy_loading: "Revisando conexiones...",
+      interface_provider_copy_empty: "No hay conexiones guardadas en este servidor.",
+      interface_provider_copy_connections: "Conexiones para copiar",
+      interface_provider_copy_existing: "Ya está configurada aquí",
+      interface_provider_copy_other: "Pertenece a otro miembro",
+      interface_provider_copy_host: "Solo quien opera el bot puede reclamar este endpoint",
+      interface_provider_copy_unverified: "Verifica la propiedad en el servidor de origen primero",
+      interface_provider_copy_missing: "Conexión incompleta",
+      interface_provider_copy_counts: "Modelos registrados: {models} · Claves de respaldo: {backups}",
+      interface_provider_copy_skipped: "Claves de respaldo omitidas: {count}",
+      interface_provider_copy_review: "Revisar selección",
+      interface_provider_copy_back: "Volver",
+      interface_provider_copy_confirm: "Copiar conexiones seleccionadas",
+      interface_provider_copy_summary:
+        "Las conexiones existentes y los modelos activos del servidor de destino se conservarán.",
+      interface_provider_copied: "Se copiaron las conexiones seleccionadas.",
       interface_add_provider: "Agregar proveedor",
       interface_provider_other: "Otro proveedor",
       interface_provider_store_key: "Guardar clave cifrada",
@@ -1383,6 +1418,20 @@ export default {
       interface_my_memories: "Mis memorias",
       interface_global_memory_hint: "Tus memorias privadas para todas las personas y todos los servidores.",
       interface_global_memory_saved: "Memorias guardadas",
+      persona_stm_stale:
+        "Esta conversación o sus categorías de memoria cambiaron. Vuelve a cargar el canal antes de guardar.",
+      persona_stm_invalid: "Revisa cada campo. Cada categoría admite hasta {limit} caracteres.",
+      persona_stm_dm_unavailable:
+        "Inicia una conversación por mensaje directo con esta persona en Discord antes de editar su memoria a corto plazo.",
+      interface_persona_stm: "Memoria a corto plazo",
+      interface_persona_stm_hint:
+        "Edita lo que esta persona recuerda de este canal. La memoria de otros canales y la memoria personal se mantienen separadas.",
+      interface_persona_stm_dm_hint: "Edita lo que esta persona recuerda de tu conversación por mensaje directo.",
+      interface_persona_stm_loading: "Cargando memoria a corto plazo...",
+      interface_persona_stm_clear_field: "Deja un campo vacío para borrar esa parte de la memoria.",
+      interface_persona_stm_saved: "Se guardó la memoria a corto plazo.",
+      interface_persona_stm_summary: "Resumen de la conversación",
+      interface_persona_stm_select: "Elige un canal para ver la memoria a corto plazo de esta persona.",
       interface_personal_stm: "Memoria personal a corto plazo",
       interface_personal_stm_hint:
         "Contexto de conversaciones recientes que Tomori conserva para tu cuenta en todos los servidores y mensajes directos.",
@@ -1653,6 +1702,22 @@ export default {
       random_schedule_failed: "No se pudo guardar el cambio de programación.",
       interface_tools: "Herramientas y multimedia",
       interface_tools_hint: "Elige qué herramientas puede usar Tomori en este servidor.",
+      skill_invalid_input:
+        "Revisa el nombre, el propósito y el prompt de la habilidad. Respeta los límites de cada campo.",
+      interface_media_skills: "Habilidades",
+      interface_skills_title: "Prompts guardados",
+      interface_skills_description:
+        "Los miembros pueden ejecutar estos prompts con /skill. Agrega un propósito para que Tomori pueda elegir una habilidad durante una conversación.",
+      interface_skills_search: "Buscar habilidades",
+      interface_skills_loading: "Cargando habilidades...",
+      interface_skills_add: "Agregar habilidad",
+      interface_skills_edit: "Editar habilidad",
+      interface_skills_manual: "Solo con /skill",
+      interface_skills_no_results: "No hay habilidades que coincidan.",
+      interface_skills_hint:
+        "Escribe {input} donde quieras insertar el texto del miembro. Si no incluyes ese marcador, Tomori agrega el texto al final del prompt.",
+      interface_skills_delete: "¿Eliminar «{name}»?",
+      interface_skills_saved: "Habilidad guardada.",
       interface_media_general: "General",
       interface_media_voice: "Procesamiento de voz",
       interface_media_novelai: "NovelAI",
