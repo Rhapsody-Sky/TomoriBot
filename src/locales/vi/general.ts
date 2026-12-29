@@ -358,6 +358,7 @@ export default {
         "Đây là các model mặc định của máy chủ. Persona, kênh và nhà cung cấp cá nhân có thể dùng model riêng.",
       interface_channel_settings_hint:
         "Chọn kênh rồi thiết lập cách Tomori ứng xử và xử lý ngữ cảnh trong các kênh đó.",
+      interface_voice_channel: "Kênh thoại",
       interface_channel_search: "Tìm kênh hoặc danh mục",
       interface_channel_select_all: "Chọn tất cả mục đang hiện",
       interface_channel_deselect_all: "Bỏ chọn tất cả mục đang hiện",
@@ -787,7 +788,10 @@ export default {
       interface_persona_voice_design: "Thiết kế giọng nói",
       interface_persona_voice_clone: "Sao chép giọng nói",
       interface_persona_voice_design_prompt: "Mô tả giọng nói",
-      interface_persona_voice_design_hint: "Mô tả chất giọng và cách nói. Để trống để xóa mô tả.",
+      interface_persona_voice_design_hint: "Mô tả chất giọng. Để trống để dùng mô tả trong preset nếu có.",
+      interface_persona_live_voice_hint: "Giọng này chỉ dùng cho cuộc gọi Gemini Live với persona này.",
+      interface_persona_live_voice_setup:
+        "Dùng khóa Google cho model văn bản cá nhân, hoặc cho phép máy chủ dùng khóa riêng để trả phí cuộc gọi Gemini Live.",
       interface_persona_voice_sample: "Mẫu giọng của máy chủ",
       interface_persona_voice_provider: "Giọng ElevenLabs",
       interface_persona_voice_assignment: "Gán giọng nói",
@@ -1512,9 +1516,8 @@ export default {
       interface_profile_impersonation: "Prompt mạo danh",
       interface_profile_impersonation_hint: "Hướng dẫn Tomori viết tin nhắn theo giọng văn của bạn.",
       interface_memory: "Bộ nhớ",
-      interface_learning: "Sử dụng bộ nhớ và học hỏi",
-      interface_learning_hint:
-        "Chọn bộ nhớ Tomori sử dụng và những ai có thể dạy kiến thức chung hoặc cập nhật thông tin nhân vật.",
+      interface_learning: "Bộ nhớ và quyền của thành viên",
+      interface_learning_hint: "Chọn bộ nhớ Tomori dùng và những gì thành viên có thể dạy hoặc xuất.",
       interface_boundaries: "Phạm vi bộ nhớ",
       interface_boundaries_hint: "Tách riêng ngữ cảnh từng kênh và chọn nơi có thể chia sẻ bộ nhớ ngắn hạn.",
       interface_channels: "Kênh và tự động hóa",
@@ -2041,7 +2044,15 @@ export default {
       catalog_cfg_weight: "Trọng số CFG",
       catalog_chatterbox_turbo: "Chatterbox Turbo",
       catalog_voice_transcription_and_local_chatterbox_generation_behavior:
-        "Cách chuyển giọng nói thành văn bản và tạo giọng nói cục bộ bằng Chatterbox.",
+        "Chọn cách Tomori xử lý tin nhắn thoại và theo dõi trò chuyện trong kênh thoại.",
+      voice_turns_label: "Ngữ cảnh trò chuyện thoại",
+      voice_turns_hint: "Tomori nên cân nhắc bao nhiêu lượt nói gần đây khi trả lời?",
+      retry_reply_label: "Thử lại phản hồi",
+      retry_reply_hint: "Hiện ↻ bên dưới phản hồi để thành viên thay phản hồi đó bằng câu trả lời mới.",
+      continue_reply_label: "Tiếp tục phản hồi",
+      continue_reply_hint: "Hiện → bên dưới phản hồi để thành viên yêu cầu cùng persona tiếp lời trong tin nhắn mới.",
+      member_persona_export_hint:
+        "Cho phép thành viên dùng /persona export cho thẻ và gói persona công khai, bao gồm cả mẫu giọng nói.",
       catalog_maximum_threshold: "Ngưỡng tối đa",
       catalog_minimum_threshold: "Ngưỡng tối thiểu",
       catalog_autochat_channels: "Kênh trò chuyện tự động",
@@ -2078,7 +2089,7 @@ export default {
       catalog_user_blocking: "Chặn người dùng",
       catalog_sticker_use: "Dùng sticker",
       catalog_emoji_use: "Dùng emoji",
-      catalog_voice_messages: "Tin nhắn thoại",
+      catalog_voice_messages: "Tin nhắn thoại và trò chuyện thoại",
       catalog_video_generation: "Tạo video",
       catalog_thread_creation: "Tạo luồng",
       catalog_message_management: "Quản lý tin nhắn",
@@ -2187,7 +2198,7 @@ export default {
       catalog_allows_tomori_to_send_available_discord_stickers: "Cho phép Tomori gửi các sticker Discord có sẵn.",
       catalog_allows_tomori_to_use_server_and_standard:
         "Cho phép Tomori dùng emoji của máy chủ và emoji tiêu chuẩn khi trả lời.",
-      catalog_allows_tomori_to_create_and_send_generated: "Cho phép Tomori tạo và gửi tin nhắn thoại.",
+      catalog_allows_tomori_to_create_and_send_generated: "Cho phép Tomori gửi tin nhắn thoại và tham gia kênh thoại.",
       catalog_allows_video_generation_models_and_endpoints_to:
         "Cho phép dùng model và endpoint tạo video trên máy chủ này.",
       catalog_allows_image_generation_models_and_endpoints_to:

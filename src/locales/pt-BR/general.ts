@@ -360,6 +360,7 @@ export default {
         "Estes são os modelos padrão do servidor. Personas, canais e provedores pessoais podem substituí-los.",
       interface_channel_settings_hint:
         "Escolha os canais e defina como a Tomori se comporta e lida com o contexto em cada um.",
+      interface_voice_channel: "Canal de voz",
       interface_channel_search: "Buscar canais ou categorias",
       interface_channel_select_all: "Selecionar todos os exibidos",
       interface_channel_deselect_all: "Desmarcar todos os exibidos",
@@ -797,7 +798,10 @@ export default {
       interface_persona_voice_clone: "Clonagem de voz",
       interface_persona_voice_design_prompt: "Descrição da voz",
       interface_persona_voice_design_hint:
-        "Descreva o som da voz e a maneira de falar. Deixe em branco para remover a descrição.",
+        "Descreva como a voz soa. Deixe em branco para usar a descrição da predefinição, se houver.",
+      interface_persona_live_voice_hint: "Esta voz só se aplica a chamadas do Gemini Live com esta persona.",
+      interface_persona_live_voice_setup:
+        "Use uma chave do Google para seu modelo de texto pessoal ou permita que o servidor pague pelo Gemini Live com a própria chave.",
       interface_persona_voice_sample: "Amostra de voz do servidor",
       interface_persona_voice_provider: "Voz do ElevenLabs",
       interface_persona_voice_assignment: "Atribuição de voz",
@@ -1550,9 +1554,8 @@ export default {
       interface_profile_impersonation: "Prompt de imitação",
       interface_profile_impersonation_hint: "Instruções para mensagens que a Tomori escreve como se fosse você.",
       interface_memory: "Memória",
-      interface_learning: "Uso da memória e aprendizado",
-      interface_learning_hint:
-        "Controle quais memórias a Tomori usa e quem pode ensinar informações compartilhadas ou atualizar dados da personagem.",
+      interface_learning: "Memória e permissões dos membros",
+      interface_learning_hint: "Escolha quais memórias a Tomori usa e o que os membros podem ensinar ou exportar.",
       interface_boundaries: "Limites da memória",
       interface_boundaries_hint:
         "Separe o contexto de cada canal e escolha onde compartilhar a memória de curto prazo.",
@@ -2095,7 +2098,16 @@ export default {
       catalog_cfg_weight: "Peso de CFG",
       catalog_chatterbox_turbo: "Chatterbox Turbo",
       catalog_voice_transcription_and_local_chatterbox_generation_behavior:
-        "Configurações de transcrição de voz e geração local com o Chatterbox.",
+        "Escolha como a Tomori processa mensagens de voz e acompanha conversas no chat de voz.",
+      voice_turns_label: "Contexto do chat de voz",
+      voice_turns_hint: "Quantos turnos de fala recentes a Tomori deve considerar ao responder no chat de voz?",
+      retry_reply_label: "Tentar outra resposta",
+      retry_reply_hint: "Mostrar ↻ abaixo de uma resposta para que os membros possam substituí-la por uma nova.",
+      continue_reply_label: "Continuar a resposta",
+      continue_reply_hint:
+        "Mostrar → abaixo de uma resposta para que os membros possam pedir à mesma persona que continue em uma nova mensagem.",
+      member_persona_export_hint:
+        "Permitir que os membros usem /persona export para exportar publicamente cartões de persona e pacotes, incluindo amostras de voz.",
       catalog_maximum_threshold: "Limite máximo",
       catalog_minimum_threshold: "Limite mínimo",
       catalog_autochat_channels: "Canais de conversa automática",
@@ -2131,7 +2143,7 @@ export default {
       catalog_user_blocking: "Bloqueio de usuários",
       catalog_sticker_use: "Uso de figurinhas",
       catalog_emoji_use: "Uso de emojis",
-      catalog_voice_messages: "Mensagens de voz",
+      catalog_voice_messages: "Mensagens de voz e chat de voz",
       catalog_video_generation: "Geração de vídeos",
       catalog_thread_creation: "Criação de tópicos",
       catalog_message_management: "Gerenciamento de mensagens",
@@ -2241,7 +2253,8 @@ export default {
         "Permite que a Tomori envie figurinhas disponíveis no Discord.",
       catalog_allows_tomori_to_use_server_and_standard:
         "Permite que a Tomori use emojis do servidor e emojis padrão nas respostas.",
-      catalog_allows_tomori_to_create_and_send_generated: "Permite que a Tomori gere e envie mensagens de voz.",
+      catalog_allows_tomori_to_create_and_send_generated:
+        "Permite que a Tomori envie mensagens de voz e entre em canais de voz.",
       catalog_allows_video_generation_models_and_endpoints_to:
         "Permite o uso de modelos e endpoints de geração de vídeo neste servidor.",
       catalog_allows_image_generation_models_and_endpoints_to:

@@ -354,6 +354,7 @@ export default {
       interface_server_primary_models_hint:
         "サーバーのデフォルトモデルです。ペルソナやチャンネル、個人のプロバイダー設定で上書きできます。",
       interface_channel_settings_hint: "チャンネルを選び、そこでのTomoriの振る舞いやコンテキストの扱いを設定します。",
+      interface_voice_channel: "ボイスチャンネル",
       interface_channel_search: "チャンネルまたはカテゴリーを検索",
       interface_channel_select_all: "表示中の項目をすべて選択",
       interface_channel_deselect_all: "表示中の項目をすべて選択解除",
@@ -776,7 +777,11 @@ export default {
       interface_persona_voice_design: "音声デザイン",
       interface_persona_voice_clone: "音声クローン",
       interface_persona_voice_design_prompt: "声の説明",
-      interface_persona_voice_design_hint: "声質や話し方を説明してください。空欄にすると説明を削除します。",
+      interface_persona_voice_design_hint:
+        "声の特徴を説明してください。空欄の場合、プリセットに説明があればそれを使用します。",
+      interface_persona_live_voice_hint: "この音声は、このペルソナとのGemini Live通話にのみ適用されます。",
+      interface_persona_live_voice_setup:
+        "個人用のテキストモデルにはGoogleキーを使うか、サーバーが自身のキーでGemini Liveの料金を負担できるようにしてください。",
       interface_persona_voice_sample: "サーバーの音声サンプル",
       interface_persona_voice_provider: "ElevenLabsの音声",
       interface_persona_voice_assignment: "音声の割り当て",
@@ -1505,9 +1510,8 @@ export default {
       interface_profile_impersonation: "なりきりプロンプト",
       interface_profile_impersonation_hint: "Tomoriがあなたになりきってメッセージを書くときの指示です。",
       interface_memory: "記憶",
-      interface_learning: "記憶の利用と学習",
-      interface_learning_hint:
-        "Tomoriが使う記憶や、共有知識を教えたりキャラクター情報を更新したりできる人を設定します。",
+      interface_learning: "記憶とメンバーの権限",
+      interface_learning_hint: "Tomoriが使う記憶と、メンバーが教えたりエクスポートしたりできる内容を選んでください。",
       interface_boundaries: "記憶の共有範囲",
       interface_boundaries_hint: "チャンネルごとにコンテキストを分け、短期記憶を共有できる範囲を選びます。",
       interface_channels: "チャンネルと自動化",
@@ -2036,7 +2040,16 @@ export default {
       catalog_cfg_weight: "CFGの重み",
       catalog_chatterbox_turbo: "Chatterbox Turbo",
       catalog_voice_transcription_and_local_chatterbox_generation_behavior:
-        "音声の文字起こしとローカルでのChatterboxによる生成を設定します。",
+        "ボイスメッセージの処理方法と、ボイスチャットで会話を追う方法を設定します。",
+      voice_turns_label: "ボイスチャットのコンテキスト",
+      voice_turns_hint: "返信時に考慮する直近の発話ターン数を選んでください。",
+      retry_reply_label: "返信を再生成",
+      retry_reply_hint: "返信の下に↻を表示し、メンバーが新しい回答で置き換えられるようにします。",
+      continue_reply_label: "返信を続ける",
+      continue_reply_hint:
+        "返信の下に→を表示し、同じペルソナに新しいメッセージで続きを書くよう依頼できるようにします。",
+      member_persona_export_hint:
+        "メンバーが/persona exportを使って、音声サンプルを含む公開ペルソナカードやバンドルをエクスポートできるようにします。",
       catalog_maximum_threshold: "しきい値の上限",
       catalog_minimum_threshold: "しきい値の下限",
       catalog_autochat_channels: "自動チャットのチャンネル",
@@ -2072,7 +2085,7 @@ export default {
       catalog_user_blocking: "ユーザーのブロック",
       catalog_sticker_use: "スタンプの使用",
       catalog_emoji_use: "絵文字の使用",
-      catalog_voice_messages: "ボイスメッセージ",
+      catalog_voice_messages: "ボイスメッセージとボイスチャット",
       catalog_video_generation: "動画生成",
       catalog_thread_creation: "スレッド作成",
       catalog_message_management: "メッセージ管理",
@@ -2179,7 +2192,8 @@ export default {
         "Tomoriが利用可能なDiscordスタンプを送れるようにします。",
       catalog_allows_tomori_to_use_server_and_standard:
         "Tomoriが返信にサーバーの絵文字と標準絵文字を使えるようにします。",
-      catalog_allows_tomori_to_create_and_send_generated: "Tomoriがボイスメッセージを生成して送信できるようにします。",
+      catalog_allows_tomori_to_create_and_send_generated:
+        "Tomoriがボイスメッセージを送信し、ボイスチャンネルに参加できるようにします。",
       catalog_allows_video_generation_models_and_endpoints_to:
         "このサーバーで動画生成モデルやエンドポイントを使えるようにします。",
       catalog_allows_image_generation_models_and_endpoints_to:

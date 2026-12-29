@@ -367,6 +367,7 @@ export default {
         "Diese Modelle sind die Standardmodelle des Servers. Für Personas, Kanäle und persönliche Anbieter kannst du andere Modelle festlegen.",
       interface_channel_settings_hint:
         "Wähle Kanäle aus und lege fest, wie Tomori sich dort verhält und den Kontext nutzt.",
+      interface_voice_channel: "Sprachkanal",
       interface_channel_search: "Kanäle oder Kategorien suchen",
       interface_channel_select_all: "Alle sichtbaren auswählen",
       interface_channel_deselect_all: "Alle sichtbaren abwählen",
@@ -818,7 +819,10 @@ export default {
       interface_persona_voice_clone: "Stimmklon",
       interface_persona_voice_design_prompt: "Stimmbeschreibung",
       interface_persona_voice_design_hint:
-        "Beschreibe Klang und Sprechweise. Leere das Feld, um die Beschreibung zu entfernen.",
+        "Beschreibe den Klang der Stimme. Lass das Feld leer, damit die Vorlagenbeschreibung verwendet wird, sofern vorhanden.",
+      interface_persona_live_voice_hint: "Diese Stimme gilt nur für Anrufe mit Gemini Live und dieser Persona.",
+      interface_persona_live_voice_setup:
+        "Nutze einen Google-Schlüssel für dein persönliches Textmodell oder erlaube dem Server, Gemini Live mit seinem eigenen Schlüssel zu bezahlen.",
       interface_persona_voice_sample: "Stimmprobe des Servers",
       interface_persona_voice_provider: "ElevenLabs-Stimme",
       interface_persona_voice_assignment: "Stimmzuweisung",
@@ -1587,9 +1591,9 @@ export default {
       interface_profile_impersonation: "Prompt für deine Rolle",
       interface_profile_impersonation_hint: "Anweisungen für Nachrichten, die Tomori in deinem Stil schreibt.",
       interface_memory: "Gedächtnis",
-      interface_learning: "Gedächtnis & Lernen",
+      interface_learning: "Gedächtnis und Mitgliederberechtigungen",
       interface_learning_hint:
-        "Lege fest, welche Erinnerungen Tomori nutzt und wer gemeinsames Wissen vermitteln oder Charakterinformationen ändern darf.",
+        "Wähle aus, welche Erinnerungen Tomori verwendet und was Mitglieder beibringen oder exportieren dürfen.",
       interface_boundaries: "Gedächtnisgrenzen",
       interface_boundaries_hint:
         "Trenne den Kontext einzelner Kanäle und lege fest, wo das Kurzzeitgedächtnis gemeinsam genutzt werden darf.",
@@ -2150,7 +2154,17 @@ export default {
       catalog_cfg_weight: "CFG-Gewichtung",
       catalog_chatterbox_turbo: "Chatterbox Turbo",
       catalog_voice_transcription_and_local_chatterbox_generation_behavior:
-        "Transkription von Sprache und lokale Spracherzeugung mit Chatterbox.",
+        "Lege fest, wie Tomori Sprachnachrichten verarbeitet und Gesprächen im Sprachchat folgt.",
+      voice_turns_label: "Gesprächskontext im Sprachchat",
+      voice_turns_hint:
+        "Wie viele der letzten Gesprächsbeiträge im Sprachchat soll Tomori beim Antworten berücksichtigen?",
+      retry_reply_label: "Antwort erneut generieren",
+      retry_reply_hint: "Zeige ↻ unter einer Antwort an, damit Mitglieder sie durch eine neue Antwort ersetzen können.",
+      continue_reply_label: "Antwort fortsetzen",
+      continue_reply_hint:
+        "Zeige → unter einer Antwort an, damit Mitglieder dieselbe Persona bitten können, in einer neuen Nachricht weiterzuschreiben.",
+      member_persona_export_hint:
+        "Erlaube Mitgliedern, über /persona export öffentliche Persona-Karten und Pakete einschließlich Stimmproben zu exportieren.",
       catalog_maximum_threshold: "Oberer Schwellenwert",
       catalog_minimum_threshold: "Unterer Schwellenwert",
       catalog_autochat_channels: "Autochat-Kanäle",
@@ -2187,7 +2201,7 @@ export default {
       catalog_user_blocking: "Nutzer blockieren",
       catalog_sticker_use: "Sticker verwenden",
       catalog_emoji_use: "Emojis verwenden",
-      catalog_voice_messages: "Sprachnachrichten",
+      catalog_voice_messages: "Sprachnachrichten und Sprachchat",
       catalog_video_generation: "Videoerzeugung",
       catalog_thread_creation: "Threads erstellen",
       catalog_message_management: "Nachrichten verwalten",
@@ -2296,7 +2310,8 @@ export default {
       catalog_allows_tomori_to_send_available_discord_stickers: "Tomori darf verfügbare Discord-Sticker senden.",
       catalog_allows_tomori_to_use_server_and_standard:
         "Tomori darf in Antworten Server-Emojis und Standard-Emojis verwenden.",
-      catalog_allows_tomori_to_create_and_send_generated: "Tomori darf Sprachnachrichten erzeugen und senden.",
+      catalog_allows_tomori_to_create_and_send_generated:
+        "Tomori darf Sprachnachrichten senden und Sprachkanälen beitreten.",
       catalog_allows_video_generation_models_and_endpoints_to:
         "Erlaubt Modelle und Endpunkte zur Videoerzeugung auf diesem Server.",
       catalog_allows_image_generation_models_and_endpoints_to:
