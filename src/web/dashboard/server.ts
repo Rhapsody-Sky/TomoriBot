@@ -16,6 +16,7 @@ import { registerSettingsRoutes } from "./routes/settings";
 import { registerPersonaConfigRoutes } from "./routes/personaConfig";
 import { registerPersonaImportRoutes } from "./routes/personaImport";
 import { registerSpritesRoutes } from "./routes/sprites";
+import { registerPersonaStmRoutes } from "./routes/personaStm";
 import { registerPersonaRoutes } from "./routes/persona";
 import { registerProfileRoutes } from "./routes/profile";
 import { registerAuthenticationRoutes } from "./routes/authentication";
@@ -57,6 +58,7 @@ function createGateway(client: Client, core: TomoriDashboardCore, cluster?: Dash
   registerPersonaImportRoutes(routes, client, core);
   registerSpritesRoutes(routes, client, core);
   registerPersonaRoutes(routes, client, core);
+  registerPersonaStmRoutes(routes, client, core);
   return guildGateway(routes, client, core, cluster);
 }
 

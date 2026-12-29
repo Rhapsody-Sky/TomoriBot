@@ -36,6 +36,48 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("STM summarizer storage", () => {
     await cleanupFixtures(testSql);
   });
 
+  it("edits one persona's live memory without replacing member history or a newer snapshot", async () => {
+    const { serverId, personaId, personaLineageId } = fixtures;
+    const channelId = "_rt_stm_editor";
+    const target = {
+      kind: "server" as const,
+      serverId,
+      ownerId: scope.serverId,
+      channelId,
+      personaId,
+      personaLineageId,
+    };
+    const messages = [{ role: "user" as const, content: "Look upstairs.", timestamp: Date.now() }];
+    const original = await shortTermMemoryRepository.getStmCategories(serverId);
+    try {
+      await storeShortTermMemory(scope.userId, channelId, messages, scope.serverId, undefined, undefined, personaId);
+      const old = await shortTermMemoryRepository.loadPersonaStmForEdit(target);
+      await shortTermMemoryRepository.upsertStmCategories(serverId, [{ position: 0, label: "Plans", description: "" }]);
+      expect(await shortTermMemoryRepository.editPersonaStm(target, old, { summary: "Old" })).toBe(false);
+      const before = await shortTermMemoryRepository.loadPersonaStmForEdit(target);
+      const categories = { plans: "Check upstairs." };
+      expect(await shortTermMemoryRepository.editPersonaStm(target, before, { categories })).toBe(true);
+      expect(await shortTermMemoryRepository.editPersonaStm(target, before, { categories: {} })).toBe(false);
+      expect(getShortTermMemoryForServerChannel(scope.serverId, channelId, personaId)).toMatchObject({
+        messages,
+        categories,
+      });
+      expect(getShortTermMemoryForUserChannel(scope.userId, channelId, personaId)?.messages).toEqual(messages);
+      const rows = await testSql<
+        Array<{ plans: string | null }>
+      >`SELECT categories ->> 'plans' AS plans FROM short_term_memories
+        WHERE channel_disc_id = ${channelId} ORDER BY scope_kind`;
+      expect(rows.map((row) => row.plans)).toEqual([categories.plans, null]);
+      const updated = await shortTermMemoryRepository.loadPersonaStmForEdit(target);
+      await deleteChannelShortTermMemory(channelId);
+      expect(await shortTermMemoryRepository.editPersonaStm(target, updated, { categories })).toBe(false);
+      expect((await shortTermMemoryRepository.loadPersonaStmForEdit(target)).id).toBeNull();
+    } finally {
+      await shortTermMemoryRepository.upsertStmCategories(serverId, original);
+      await deleteChannelShortTermMemory(channelId);
+    }
+  });
+
   it("clears user and server STM only for the refreshed channel, including persisted summaries", async () => {
     const otherChannel = "_rt_other_stm_refresh_room";
     const { serverId, userId, channelId } = scope;

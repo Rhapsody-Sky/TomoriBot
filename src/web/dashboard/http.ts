@@ -53,7 +53,7 @@ export function canViewDashboardChannel(channel: GuildBasedChannel, member: Guil
   return channel.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel) === true;
 }
 
-function isDashboardTextChannel(channel: GuildBasedChannel) {
+export function isDashboardTextChannel(channel: GuildBasedChannel) {
   return channel.isTextBased() && !channel.isThread();
 }
 

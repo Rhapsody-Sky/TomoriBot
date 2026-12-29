@@ -682,7 +682,8 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
   min-width: 140px;
 }
 @container content (min-width: 861px) {
-  [data-channel-settings].split {
+  [data-channel-settings].split,
+  [data-persona-stm-workspace].split {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.618fr);
   }
 }

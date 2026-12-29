@@ -1,6 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "@/utils/db/client";
-import { shortTermMemoryRepository, type StmContent } from "@/utils/db/repositories/ShortTermMemoryRepository";
+import {
+  shortTermMemoryRepository,
+  type StmContent,
+  type PersonaStmScope,
+} from "@/utils/db/repositories/ShortTermMemoryRepository";
 import { normalizeStmCategories, type ShortTermMemoryRow } from "@/types/db/schema";
 import { log } from "@/utils/misc/logger";
 import { z } from "zod";
@@ -897,10 +901,35 @@ function evictChannelStm(channelId: string): void {
   }
 }
 
+export function applyPersonaStmEdit(scope: PersonaStmScope, row: ShortTermMemoryRow): void {
+  const { kind, ownerId, channelId, personaId } = scope;
+  const key =
+    kind === "server"
+      ? getServerCacheKey(ownerId, channelId, personaId)
+      : getUserCacheKey(ownerId, channelId, personaId);
+  stmHydrationRevision++;
+  const entry = cache.get(key);
+  if (!entry) warmRowIntoCache(key, row);
+  else {
+    const categories = normalizeStmCategories(row.categories);
+    entry.summary = row.summary ?? undefined;
+    entry.categories = Object.keys(categories).length ? categories : undefined;
+    entry.lastUpdated = Date.now();
+  }
+  broadcastInvalidation("channelStm", [[channelId, key]]);
+}
+
 registerInvalidation(
   "channelStm",
-  z.tuple([invalidationKey]),
-  ([channelId]) => evictChannelStm(channelId),
+  z.tuple([invalidationKey, invalidationKey.optional()]),
+  ([channelId, key]) => {
+    if (!key) return evictChannelStm(channelId);
+    const parsed = parseStmKey(key);
+    if (!parsed || parsed.channelDiscId !== channelId) return;
+    stmHydrationRevision++;
+    if (cache.delete(key)) stats.invalidations++;
+    (parsed.scopeKind === "server" ? bulkWarmedServers : bulkWarmedUsers).delete(parsed.discId);
+  },
   () => {
     stmHydrationRevision++;
     evictUserShortTermMemory();

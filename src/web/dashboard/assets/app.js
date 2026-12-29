@@ -352,6 +352,7 @@
     personaId: 0,
     personaPanel: "personal",
     personaSectionViews: {},
+    personaStmChannel: null,
     lorebookBookId: null,
     lorebookData: null,
     lorebookImportReceipt: null,
@@ -461,7 +462,7 @@
   };
 
   const draftForms =
-    "[data-site-entry], [data-profile-section], [data-settings-sections], [data-drafting-selections], [data-channel-settings], [data-channel-allowlist], [data-persona-naming], [data-persona-habit-form], [data-persona-attg], [data-persona-voice], [data-lorebook-form], [data-moderation-quota], [data-spotlight-form], [data-nudge-form], #stm-categories-form, form[data-provider-scope][data-fx=track]";
+    "[data-site-entry], [data-profile-section], [data-settings-sections], [data-drafting-selections], [data-channel-settings], [data-channel-allowlist], [data-persona-naming], [data-persona-habit-form], [data-persona-attg], [data-persona-voice], [data-persona-stm], [data-lorebook-form], [data-moderation-quota], [data-spotlight-form], [data-nudge-form], #stm-categories-form, form[data-provider-scope][data-fx=track]";
   const localEditForms =
     "[data-persona-section], [data-persona-text-model], [data-persona-entry-form], #persona-channel-workspace form, #server-models-form, [data-advanced-models], #memory-compose-form, #memory-edit-form";
   const editForms = `${draftForms}, ${localEditForms}`;
@@ -1896,6 +1897,9 @@
             searchRoot: undefined,
             targets: [{ selector: `#persona-tab-${panel.id}` }],
             ...(panel.id === "conditioning" ? { hint: ui("persona_conditioning_hint") } : {}),
+            ...(panel.id === "stm"
+              ? { hint: ui(state.overview.guild.isDirectMessage ? "persona_stm_dm_hint" : "persona_stm_hint") }
+              : {}),
           });
           switch (panel.id) {
             case "lorebook":
@@ -4848,6 +4852,7 @@
           { id: "personal", title: ui("persona_personal_memory") },
           { id: "server", title: ui("persona_server_memory") },
           { id: "lorebook", title: ui("persona_lorebooks") },
+          ...(canManage ? [{ id: "stm", title: ui("persona_stm") }] : []),
         ],
       },
       { id: "preferences", title: personaNaming.copy.tab, icon: "sliders-horizontal" },
@@ -5784,6 +5789,9 @@
       case "channels":
         body = '<section id="persona-channel-workspace"></section>';
         break;
+      case "stm":
+        body = `<div class="${state.overview.guild.isDirectMessage ? "stack" : "split"}" data-persona-stm-workspace></div>`;
+        break;
       case "lorebook":
         body = '<div id="lorebook-workspace"></div>';
         break;
@@ -5833,6 +5841,8 @@
     stage.dataset.personaId = persona.personaId;
     if (panel === "channels") {
       renderPersonaChannels(workspace.querySelector("#persona-channel-workspace"), persona);
+    } else if (panel === "stm") {
+      renderPersonaStm(content.querySelector("[data-persona-stm-workspace]"), persona);
     } else if (panel === "lorebook") {
       loadLorebooks(persona.lineageId);
     } else if (panel === "conditioning") {
@@ -5879,6 +5889,99 @@
         if (preset) void loadPersonaPreset(preset, persona.personaId);
       }
     }
+  }
+
+  function renderPersonaStm(host, persona) {
+    const { guild, channels } = state.overview;
+    const direct = guild.isDirectMessage;
+    const selected = direct
+      ? "@me"
+      : (channels.find(({ id }) => id === state.personaStmChannel)?.id ?? channels[0]?.id);
+    const picker = direct
+      ? ""
+      : `<section class="card">${renderChannelSelector("personaStmChannel", [selected], true, channels, {
+          required: true,
+          includeExcluded: true,
+          collection: true,
+          title: ui("channel_uncategorized"),
+        })}</section>`;
+    host.innerHTML = `${picker}<div class="col" data-stm-details></div>`;
+    const editor = host.querySelector("[data-stm-details]");
+    const selector = host.querySelector("[data-channel-selector]");
+    const show = async (id) => {
+      if (!id) {
+        editor.innerHTML = `<section class="card"><div class="empty-note">${escapeHtml(ui("persona_stm_select"))}</div></section>`;
+        return;
+      }
+      state.personaStmChannel = id;
+      const title = direct ? ui("persona_stm") : `#${channels.find((channel) => channel.id === id).name}`;
+      const path = `/guilds/${state.guildId}/personas/${persona.personaId}/stm/${id}`;
+      const heading = personaCardHead(
+        title,
+        ui(direct ? "persona_stm_dm_hint" : "persona_stm_hint"),
+        refreshButton("stm", ui("refresh_memories")),
+      );
+      editor.innerHTML = `<section class="card">${heading}<div data-stm-body>${loadingBar(ui("persona_stm_loading"))}</div></section>`;
+      const body = editor.querySelector("[data-stm-body]");
+      editor.querySelector("[data-stm-refresh]").onclick = async () => {
+        if (!savingForms && (await confirmDraftDiscard(body)) && body.isConnected) await show(id);
+      };
+      try {
+        const { revision, fields, maxLength, mode } = await api(path);
+        if (!body.isConnected) return;
+        body.innerHTML = `<form class="stack" data-persona-stm data-fx="track" data-settings-key="stm/${persona.personaId}/${id}/${revision}">
+          ${fields
+            .map(
+              ({ key, label, description, value }) =>
+                `<label class="field">${fieldLabel(mode === "summary" ? ui("persona_stm_summary") : label, description)}
+              <textarea name="${key}" maxlength="${maxLength}" rows="${mode === "summary" ? 9 : 3}" dir="auto">${escapeHtml(value)}</textarea></label>`,
+            )
+            .join("")}
+          <p class="hint">${escapeHtml(ui("persona_stm_clear_field"))}</p>
+          ${cardSaveActions(ui("save"))}
+        </form>`;
+        const form = body.querySelector("form");
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          if (savingForms) return;
+          const values = Object.fromEntries(new FormData(form));
+          try {
+            await withBusyForm(form, () =>
+              api(path, {
+                method: "PATCH",
+                body: JSON.stringify({ revision, fields: values }),
+              }),
+            );
+            if (!form.isConnected) return;
+            completeFormSave(form);
+            toast(ui("persona_stm_saved"));
+            await show(id);
+          } catch (error) {
+            if (form.isConnected) showFormError(form, error);
+          }
+        };
+        initDraftForms(body);
+        enhanceDashboard(editor);
+      } catch (error) {
+        if (body.isConnected)
+          body.innerHTML = `<div class="empty-note"><p role="alert">${escapeHtml(error.message)}</p></div>`;
+      }
+    };
+    const sync = () => {
+      for (const input of selector.querySelectorAll('[name="personaStmChannel"]'))
+        input.checked = input.value === state.personaStmChannel;
+      updateChannelCounts(selector);
+    };
+    selector?.addEventListener("change", async (event) => {
+      if (event.target.name !== "personaStmChannel") return;
+      const id = event.target.value;
+      sync();
+      if (savingForms || id === state.personaStmChannel || !(await confirmDraftDiscard(editor)) || !host.isConnected)
+        return;
+      void show(id);
+      sync();
+    });
+    void show(selected);
   }
 
   function personaChannelSelection(data, personaId) {
@@ -9122,6 +9225,7 @@
     state.personaId = 0;
     state.personaPanel = "personal";
     state.personaSectionViews = {};
+    state.personaStmChannel = null;
     state.personaTestChats = {};
     state.personaChatOpen = false;
   }

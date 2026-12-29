@@ -13,16 +13,27 @@ export interface PersonaStmView {
   stmCategories: StmCategoryRow[];
 }
 
-function isSummaryMode(categories: readonly StmCategoryRow[]): boolean {
+export function isSummaryMode(categories: readonly StmCategoryRow[]): boolean {
   return categories.length === 1 && categories[0]?.label.toLowerCase() === "summary";
 }
 
-function stmFields({ stmCategories, stmEntry }: PersonaStmView) {
+export function stmFields({
+  stmCategories,
+  stmEntry,
+}: {
+  stmCategories: StmCategoryRow[];
+  stmEntry?: Pick<ShortTermMemoryEntry, "summary" | "categories">;
+}) {
   const summaryMode = isSummaryMode(stmCategories);
   return Array.from(buildSlugMap(stmCategories), ([slug, label]) => ({
     slug,
     label,
-    value: (summaryMode ? stmEntry?.summary : stmEntry?.categories?.[slug]) ?? "",
+    value:
+      (summaryMode
+        ? stmEntry?.summary
+        : stmEntry?.categories && Object.hasOwn(stmEntry.categories, slug)
+          ? stmEntry.categories[slug]
+          : "") ?? "",
   })).slice(0, 5);
 }
 

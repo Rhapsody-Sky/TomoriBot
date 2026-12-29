@@ -1,3 +1,4 @@
+import type { SQL, TransactionSQL } from "bun";
 import { isDeepStrictEqual } from "node:util";
 import { sql, withTransientDbRetry } from "@/utils/db/client";
 import type { ServerStmConfigRow, ShortTermMemoryRow, StmCategoryRow } from "@/types/db/schema";
@@ -16,6 +17,8 @@ import {
   hydrateStmRows,
   warmUserStmRows,
   invalidateShortTermMemory,
+  applyPersonaStmEdit,
+  queueChannelStmWrite,
   clearShortTermMemoryForChannel,
   clearShortTermMemoryForServerChannel,
   clearShortTermMemoryForUser,
@@ -32,12 +35,60 @@ type StmContentRow = Pick<
   "scope_kind" | "summary" | "categories" | "summarized_through" | "last_refreshed_turn"
 > & { stm_id: number };
 
+export interface PersonaStmScope {
+  kind: "server" | "user";
+  ownerId: string;
+  channelId: string;
+  serverId: number;
+  personaId: number;
+  personaLineageId: number;
+}
+
+interface StmEditSnapshot {
+  id: number | null;
+  summary: string | null;
+  categories: Record<string, string>;
+  definitions: StmCategoryRow[];
+}
+
 const STM_SNAPSHOT_CHANGED = new Error("STM snapshot changed during the write");
 const DEFAULT_STM_CATEGORY = {
   position: 0,
   label: "summary",
   description: "A running summary of recent events, topics, and context from this conversation.",
 } satisfies StmCategory;
+
+async function readStmForEdit(db: SQL | TransactionSQL, scope: PersonaStmScope, lock: boolean) {
+  const [row] = await db<Pick<ShortTermMemoryRow, "stm_id" | "summary" | "categories">[]>`
+    SELECT stm_id, summary, categories
+    FROM short_term_memories
+    WHERE scope_kind = ${scope.kind}
+      AND COALESCE(server_disc_id, '') = ${scope.kind === "server" ? scope.ownerId : ""}
+      AND COALESCE(user_disc_id, '') = ${scope.kind === "user" ? scope.ownerId : ""}
+      AND channel_disc_id = ${scope.channelId} AND COALESCE(persona_id, 0) = ${scope.personaId}
+    ${lock ? db`FOR UPDATE` : db``}
+  `;
+  const raw = typeof row?.categories === "string" ? JSON.parse(row.categories) : row?.categories;
+  if (
+    row &&
+    (!raw ||
+      typeof raw !== "object" ||
+      Array.isArray(raw) ||
+      Object.values(raw).some((value) => typeof value !== "string"))
+  )
+    throw new Error("Invalid stored STM categories");
+  return { id: row?.stm_id ?? null, summary: row?.summary ?? null, categories: normalizeStmCategories(raw) };
+}
+
+async function lockStmCategories(tx: TransactionSQL, serverId: number, expected: readonly StmCategory[]) {
+  await tx`SELECT server_id FROM servers WHERE server_id = ${serverId} FOR NO KEY UPDATE`;
+  const rows = await tx<StmCategory[]>`
+    SELECT position, label, description FROM stm_categories
+    WHERE server_id = ${serverId} ORDER BY position ASC
+  `;
+  const fields = ({ position, label, description }: StmCategory) => ({ position, label, description });
+  return isDeepStrictEqual((rows.length ? rows : [DEFAULT_STM_CATEGORY]).map(fields), expected.map(fields));
+}
 
 type ShortTermMemoryExportShape = {
   stm_config: {
@@ -75,6 +126,24 @@ class ShortTermMemoryRepository implements IRepository<ShortTermMemoryExportShap
     ...args: Parameters<typeof getShortTermMemoryForUserChannel>
   ): ReturnType<typeof getShortTermMemoryForUserChannel> {
     return getShortTermMemoryForUserChannel(...args);
+  }
+
+  async findDirectMessageChannel(userDiscId: string, personaId: number): Promise<string | null> {
+    const [row] = await withTransientDbRetry(
+      async () =>
+        await sql<{ channel_disc_id: string }[]>`
+          SELECT channel_disc_id
+          FROM short_term_memories
+          WHERE scope_kind = 'user'
+            AND server_disc_id IS NULL
+            AND user_disc_id = ${userDiscId}
+            AND persona_id = ${personaId}
+          ORDER BY updated_at DESC
+          LIMIT 1
+        `,
+      "resolve persona STM direct message channel",
+    );
+    return row?.channel_disc_id ?? null;
   }
 
   store(...args: Parameters<typeof storeShortTermMemory>): ReturnType<typeof storeShortTermMemory> {
@@ -141,24 +210,8 @@ class ShortTermMemoryRepository implements IRepository<ShortTermMemoryExportShap
     const { serverId, userId, channelId, personaId } = scope;
     return await sql
       .begin(async (tx) => {
-        if (categorySnapshot) {
-          await tx`SELECT server_id FROM servers WHERE server_id = ${categorySnapshot.serverId} FOR NO KEY UPDATE`;
-          const categories = await tx<StmCategory[]>`
-            SELECT position, label, description FROM stm_categories
-            WHERE server_id = ${categorySnapshot.serverId} ORDER BY position ASC
-          `;
-          if (
-            !isDeepStrictEqual(
-              (categories.length > 0 ? categories : [DEFAULT_STM_CATEGORY]).map(({ position, label, description }) => ({
-                position,
-                label,
-                description,
-              })),
-              categorySnapshot.categories.map(({ position, label, description }) => ({ position, label, description })),
-            )
-          )
-            return false;
-        }
+        if (categorySnapshot && !(await lockStmCategories(tx, categorySnapshot.serverId, categorySnapshot.categories)))
+          return false;
         const rows = await tx<StmContentRow[]>`
           SELECT stm_id, scope_kind, summary, categories, summarized_through, last_refreshed_turn
           FROM short_term_memories
@@ -269,32 +322,81 @@ class ShortTermMemoryRepository implements IRepository<ShortTermMemoryExportShap
 
   async getStmCategories(serverId: number): Promise<StmCategoryRow[]> {
     try {
-      const rows = await withTransientDbRetry(
-        async () =>
-          await sql`
-          SELECT * FROM stm_categories
-          WHERE server_id = ${serverId}
-          ORDER BY position ASC
-        `,
-        "load short-term memory categories",
-      );
-
-      const categories: StmCategoryRow[] = [];
-      for (const row of rows) {
-        const parsed = stmCategorySchema.safeParse(row);
-        if (parsed.success) categories.push(parsed.data);
-      }
-
-      if (categories.length === 0) {
-        // Fallback: return the implicit default so callers never get an empty list
-        return [{ server_id: serverId, ...DEFAULT_STM_CATEGORY }];
-      }
-
-      return categories;
+      return await this.getStmCategoriesForEdit(serverId);
     } catch (error) {
       log.error(`[STMRepo] Failed to load stm_categories for server ${serverId}`, error);
       return [{ server_id: serverId, ...DEFAULT_STM_CATEGORY }];
     }
+  }
+
+  async getStmCategoriesForEdit(serverId: number): Promise<StmCategoryRow[]> {
+    const rows = await withTransientDbRetry(
+      async () =>
+        await sql`
+          SELECT * FROM stm_categories
+          WHERE server_id = ${serverId}
+          ORDER BY position ASC
+        `,
+      "load short-term memory categories",
+    );
+
+    const categories: StmCategoryRow[] = [];
+    for (const row of rows) {
+      const parsed = stmCategorySchema.safeParse(row);
+      if (parsed.success) categories.push(parsed.data);
+    }
+
+    return categories.length > 0 ? categories : [{ server_id: serverId, ...DEFAULT_STM_CATEGORY }];
+  }
+
+  async loadPersonaStmForEdit(scope: PersonaStmScope): Promise<StmEditSnapshot> {
+    const [definitions, entry] = await Promise.all([
+      this.getStmCategoriesForEdit(scope.serverId),
+      withTransientDbRetry(() => readStmForEdit(sql, scope, false), "load persona short-term memory"),
+    ]);
+    return { ...entry, definitions };
+  }
+
+  async editPersonaStm(scope: PersonaStmScope, expected: StmEditSnapshot, content: StmContent): Promise<boolean> {
+    const { kind, ownerId, channelId, serverId, personaId, personaLineageId } = scope;
+    return queueChannelStmWrite(channelId, async () => {
+      const row = await sql.begin(async (tx) => {
+        if (!(await lockStmCategories(tx, serverId, expected.definitions))) return null;
+        const [persona] = await tx`
+          SELECT persona_id FROM personas WHERE server_id = ${serverId}
+            AND persona_id = ${personaId} AND persona_lineage_id = ${personaLineageId}
+          FOR SHARE
+        `;
+        if (!persona) return null;
+        const live = await readStmForEdit(tx, scope, true);
+        if (
+          live.id !== expected.id ||
+          live.summary !== expected.summary ||
+          !isDeepStrictEqual(live.categories, expected.categories)
+        )
+          return null;
+        const summary = "summary" in content ? content.summary || null : live.summary;
+        const categories = JSON.stringify("categories" in content ? content.categories : live.categories);
+        const [saved] =
+          live.id === null
+            ? await tx<ShortTermMemoryRow[]>`
+              INSERT INTO short_term_memories (scope_kind, server_disc_id, user_disc_id, channel_disc_id,
+                persona_id, persona_lineage_id, summary, categories)
+              VALUES (${kind}, ${kind === "server" ? ownerId : null}, ${kind === "user" ? ownerId : null},
+                ${channelId}, ${personaId}, ${personaLineageId}, ${summary}, ${categories}::text::jsonb)
+              ON CONFLICT DO NOTHING RETURNING *
+            `
+            : await tx<ShortTermMemoryRow[]>`
+              UPDATE short_term_memories
+              SET ${"summary" in content ? tx`summary = ${summary}` : tx`categories = ${categories}::text::jsonb`}
+              WHERE stm_id = ${live.id} RETURNING *
+            `;
+        return saved ?? null;
+      });
+      if (!row) return false;
+      applyPersonaStmEdit(scope, row);
+      return true;
+    });
   }
 
   async upsertStmConfig(serverId: number, patch: Partial<Omit<ServerStmConfigRow, "server_id">>): Promise<boolean> {

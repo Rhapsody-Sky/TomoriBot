@@ -12,6 +12,7 @@ import {
   PermissionsBitField,
   RESTJSONErrorCodes,
   type Client,
+  type GuildBasedChannel,
   type Guild,
 } from "discord.js";
 import { execute as openDashboard } from "@/commands/dashboard";
@@ -40,6 +41,7 @@ import { getMemoryLimits } from "@/utils/misc/memoryLimits";
 import { humanizerSettingsFromDegree } from "@/constants/humanizer";
 import { configPersonaOperations } from "@/utils/discord/interactions/configPersonaOperations";
 import { configModelOperations } from "@/utils/discord/interactions/configModelOperations";
+import { shortTermMemoryRepository } from "@/utils/db/repositories/ShortTermMemoryRepository";
 import { skillRepository } from "@/utils/db/repositories/SkillRepository";
 import * as copySources from "@/utils/discord/providerCopySource";
 import * as providerCopies from "@/utils/db/repositories/ProviderCopyRepository";
@@ -1312,6 +1314,51 @@ describe("dashboard memory and naming authorization", () => {
     expect(load).toHaveBeenCalledWith(serverId);
     expect(write).toHaveBeenCalledWith(42, "openrouter");
     expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it("binds persona short-term memory to the visible channel and rechecks access before saving", async () => {
+    const { app, headers, snapshot, permissions } = setup(true);
+    const guildId = snapshot.serverDiscordId;
+    const channelId = "234567890123456789";
+    const channel = {
+      id: channelId,
+      type: ChannelType.GuildVoice,
+      isThread: () => false,
+      isTextBased: () => true,
+      permissionsFor: () => permissions,
+    };
+    fakeClient.guilds.cache.get(guildId)?.channels.cache.set(channelId, channel as unknown as GuildBasedChannel);
+    const load = spyOn(shortTermMemoryRepository, "loadPersonaStmForEdit").mockResolvedValue({
+      id: 8,
+      definitions: [
+        { server_id: 42, position: 0, label: "Goals", description: "" },
+        { server_id: 42, position: 1, label: "Goals!", description: "" },
+      ],
+      categories: { goals: "Read a book", goals_2: "Take notes", archive: "Old" },
+      summary: null,
+    });
+    const write = spyOn(shortTermMemoryRepository, "editPersonaStm").mockResolvedValue(true);
+    const path = `/settings/api/guilds/${guildId}/personas/9/stm/${channelId}`;
+    expect((await app.request(path, { headers })).status).toBe(404);
+    expect(load).not.toHaveBeenCalled();
+    permissions.add(PermissionFlagsBits.ViewChannel);
+    const data = await (await app.request(path, { headers })).json();
+    expect(data.fields.map((field: { value: string }) => field.value)).toEqual(["Read a book", "Take notes"]);
+    const patch = (fields: Record<string, string>) =>
+      app.request(path, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ revision: data.revision, fields }),
+      });
+    const fields = { field_0: "", field_1: "Visit the library" };
+    expect((await patch({ field_0: "" })).status).toBe(422);
+    permissions.remove(PermissionFlagsBits.ViewChannel);
+    expect((await patch(fields)).status).toBe(404);
+    expect(write).not.toHaveBeenCalled();
+    permissions.add(PermissionFlagsBits.ViewChannel);
+    expect((await patch(fields)).status).toBe(200);
+    expect(write.mock.calls[0][0]).toMatchObject({ kind: "server", ownerId: guildId, channelId, personaId: 9 });
+    expect(write.mock.calls[0][2]).toEqual({ categories: { goals_2: fields.field_1, archive: "Old" } });
   });
 
   it("limits skill detail to managers and protects simultaneous edits and deletes", async () => {
