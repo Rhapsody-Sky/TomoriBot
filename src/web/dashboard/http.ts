@@ -1,7 +1,7 @@
 import { authorizeGuildMember } from "./auth";
 import type { DashboardGuild } from "./types";
 import { dashboardLocale } from "./locale";
-import { PermissionFlagsBits, type Client, type GuildBasedChannel, type GuildMember } from "discord.js";
+import { ChannelType, PermissionFlagsBits, type Client, type GuildBasedChannel, type GuildMember } from "discord.js";
 import type { Context } from "hono";
 import { getLocaleEndonym, getSupportedLocales, localizer, resolveSupportedLocale } from "@/utils/text/localizer";
 import {
@@ -75,6 +75,7 @@ export function serializeChannels(channels: Iterable<GuildBasedChannel>, member:
         id: channel.id,
         name: channel.name,
         type: channel.type,
+        voice: channel.type === ChannelType.GuildVoice || channel.type === ChannelType.GuildStageVoice,
         parentId: visibleParent?.id ?? null,
         parentName: visibleParent?.name ?? null,
         parentPosition: visibleParent?.position ?? -1,

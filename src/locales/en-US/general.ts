@@ -353,6 +353,7 @@ export default {
       interface_server_primary_models_hint:
         "These models are the server defaults. Personas, channels, and personal providers can override them.",
       interface_channel_settings_hint: "Choose channels, then set how Tomori behaves and handles context in them.",
+      interface_voice_channel: "Voice channel",
       interface_channel_search: "Search channels or categories",
       interface_channel_select_all: "Select all shown",
       interface_channel_deselect_all: "Deselect all shown",

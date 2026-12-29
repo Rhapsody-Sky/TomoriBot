@@ -88,6 +88,7 @@ describe("dashboard connections", () => {
         "buildSettingsSearchIndex",
         "filterSettingsSearch",
         "renderPersonaVoiceFields",
+        "renderLiveVoiceField",
         "personaVoiceSourceLabel",
       ].map(dashboardFunction),
     );
@@ -314,7 +315,7 @@ describe("dashboard connections", () => {
       expect(entries.find((entry) => entry.title === "conversation options")?.profileTab).toBe("conversation");
       expect(entries.filter((entry) => entry.personaHome).map((entry) => entry.personaId)).toEqual([2, 3]);
       if (canManage) {
-        for (const label of ["persona_voice_sample", "persona_voice_provider"]) {
+        for (const label of ["persona_voice_sample", "persona_voice_provider", "voice_name_label"]) {
           const hit = filter(entries, `Juno ${label}`)[0];
           expect(hit).toMatchObject({
             title: "persona_voice_assignment",
@@ -852,17 +853,20 @@ describe("dashboard connections", () => {
   });
 
   it("filters channel choices while preserving stored selections outside the allowlist", async () => {
-    const source = await dashboardFunction("renderChannelSelector");
+    const source = [await dashboardFunction("channelMarker"), await dashboardFunction("renderChannelSelector")].join(
+      "\n",
+    );
     const overview = {
       allowedChannelIds: ["1"],
       channelWhitelistActive: true,
       channels: [
         { id: "1", name: "general" },
-        { id: "2", name: "private" },
+        { id: "2", name: "private", voice: true },
       ],
     };
     const render = runInNewContext(`${source}; renderChannelSelector`, {
       state: { overview },
+      navigationIcon: String,
       ui: String,
       escapeHtml: String,
     });
@@ -870,7 +874,10 @@ describe("dashboard connections", () => {
     expect(filtered).toContain('data-channel-search="general');
     expect(filtered).not.toContain('data-channel-search="private');
     expect(filtered).toContain('<label hidden><input type="checkbox" name="channelDiscIds" value="2" checked>');
-    expect(render("allowedChannels", [])).toContain('data-channel-search="private');
+    const all = render("allowedChannels", []);
+    expect(all).toContain('data-channel-search="private');
+    expect(all).toContain('aria-label="voice_channel"');
+    expect(filtered).not.toContain('aria-label="voice_channel"');
     overview.allowedChannelIds = [];
     expect(render("channelDiscIds", [])).not.toContain("data-channel-search");
     overview.channelWhitelistActive = false;
@@ -878,10 +885,13 @@ describe("dashboard connections", () => {
   });
 
   it("preserves stored admin selections when their channels are hidden from the inventory", async () => {
-    const source = await dashboardFunction("renderChannelSelector");
+    const source = [await dashboardFunction("channelMarker"), await dashboardFunction("renderChannelSelector")].join(
+      "\n",
+    );
     const overview = { channels: [{ id: "1", name: "general" }], allowedChannelIds: [] };
     const render = runInNewContext(`${source}; renderChannelSelector`, {
       state: { overview },
+      navigationIcon: String,
       ui: String,
       escapeHtml: String,
     });

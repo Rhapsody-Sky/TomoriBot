@@ -6275,6 +6275,12 @@
     }
   }
 
+  function channelMarker(channel) {
+    return channel.voice
+      ? `<span class="hash" role="img" aria-label="${escapeHtml(ui("voice_channel"))}">${navigationIcon("mic")}</span>`
+      : `<span class="hash" aria-hidden="true">#</span>`;
+  }
+
   function renderChannelSelector(
     name,
     values = [],
@@ -6328,7 +6334,7 @@
          ${group.channels
            .map(
              (channel) =>
-               `<label class="channel" data-channel-search="${escapeHtml([channel.name, channel.topic, group.name].filter(Boolean).join(" ").toLowerCase())}"><span class="hash" aria-hidden="true">#</span><span class="name"><strong>${escapeHtml(channel.name)}</strong>${channel.topic ? `<small>${escapeHtml(channel.topic)}</small>` : ""}</span>${metadata?.(channel.id) ?? ""}<input type="${single ? "radio" : "checkbox"}" name="${escapeHtml(name)}" value="${escapeHtml(channel.id)}"${selected.has(String(channel.id)) ? " checked" : ""}${single && required ? " required" : ""}></label>`,
+               `<label class="channel" data-channel-search="${escapeHtml([channel.name, channel.topic, group.name, channel.voice && ui("voice_channel")].filter(Boolean).join(" ").toLowerCase())}">${channelMarker(channel)}<span class="name"><strong>${escapeHtml(channel.name)}</strong>${channel.topic ? `<small>${escapeHtml(channel.topic)}</small>` : ""}</span>${metadata?.(channel.id) ?? ""}<input type="${single ? "radio" : "checkbox"}" name="${escapeHtml(name)}" value="${escapeHtml(channel.id)}"${selected.has(String(channel.id)) ? " checked" : ""}${single && required ? " required" : ""}></label>`,
            )
            .join("")}`,
         )
@@ -6361,7 +6367,7 @@
       [...groups.values()]
         .map(
           (group) =>
-            `<h3 class="channel-category">${escapeHtml(group.name)}</h3>${group.channels.map((channel) => `<label class="channel-choice" data-channel-search="${escapeHtml(`${channel.name} ${group.name}`.toLowerCase())}"><input type="${single ? "radio" : "checkbox"}" name="${escapeHtml(name)}" value="${escapeHtml(channel.id)}"${selected.has(String(channel.id)) ? " checked" : ""}${single && required ? " required" : ""}><span aria-hidden="true">#</span><span>${escapeHtml(channel.name)}</span></label>`).join("")}`,
+            `<h3 class="channel-category">${escapeHtml(group.name)}</h3>${group.channels.map((channel) => `<label class="channel-choice" data-channel-search="${escapeHtml([channel.name, group.name, channel.voice && ui("voice_channel")].filter(Boolean).join(" ").toLowerCase())}"><input type="${single ? "radio" : "checkbox"}" name="${escapeHtml(name)}" value="${escapeHtml(channel.id)}"${selected.has(String(channel.id)) ? " checked" : ""}${single && required ? " required" : ""}>${channelMarker(channel)}<span>${escapeHtml(channel.name)}</span></label>`).join("")}`,
         )
         .join("");
     const actions = single
@@ -6853,10 +6859,10 @@
       }
       form._selectionKey = selectionKey;
       const label = form.querySelector("[data-channel-count]");
-      label.textContent =
-        selected.length === 1
-          ? `# ${channels.find((channel) => channel.id === selected[0]).name}`
-          : ui("channel_selected");
+      const channel = selected.length === 1 ? channels.find((entry) => entry.id === selected[0]) : null;
+      label.innerHTML = channel
+        ? `${channelMarker(channel)} ${escapeHtml(channel.name)}`
+        : escapeHtml(ui("channel_selected"));
       if (selected.length > 1) {
         const count = document.createElement("small");
         count.textContent = String(selected.length);
