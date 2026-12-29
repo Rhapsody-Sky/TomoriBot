@@ -3,7 +3,9 @@ import { createHmac } from "node:crypto";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import {
+  type ChatInputCommandInteraction,
   ChannelType,
+  MessageFlags,
   Collection,
   DiscordAPIError,
   PermissionFlagsBits,
@@ -12,6 +14,7 @@ import {
   type Client,
   type Guild,
 } from "discord.js";
+import { execute as openDashboard } from "@/commands/dashboard";
 import { createDashboardApp } from "@/web/dashboard/server";
 import { TomoriDashboardCore } from "@/web/dashboard/core";
 import type { DashboardGuildSnapshot } from "@/web/dashboard/types";
@@ -88,6 +91,23 @@ describe("dashboard setup entry", () => {
   beforeAll(() => initializeLocalizer());
   afterEach(() => mock.restore());
   useEnvSandbox(["WEB_SETTINGS_ENABLED", "WEB_SETTINGS_PUBLIC_URL", "RUN_ENV"]);
+
+  it("edits the deferred dashboard notice with a link only when enabled", async () => {
+    process.env.WEB_SETTINGS_PUBLIC_URL = "https://dashboard.example.org";
+    for (const enabled of [true, false]) {
+      process.env.WEB_SETTINGS_ENABLED = String(enabled);
+      const editReply = mock(async (_options: unknown) => {});
+      await openDashboard(
+        fakeClient,
+        { editReply } as unknown as ChatInputCommandInteraction,
+        createUserRow(),
+        "en-US",
+      );
+      const reply = editReply.mock.calls[0][0];
+      expect(reply).toMatchObject({ flags: MessageFlags.IsComponentsV2 });
+      expect(JSON.stringify(reply).includes("https://dashboard.example.org/settings")).toBe(enabled);
+    }
+  });
 
   it("keeps the setup destination through OAuth and rejects an invalid target", async () => {
     const { app, config } = createDashboardApp(fakeClient);

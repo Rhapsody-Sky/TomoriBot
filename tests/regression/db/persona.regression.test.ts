@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { useEnvSandbox } from "../../helpers/env";
 import { MessageFlags, type ChatInputCommandInteraction, type Client, type ModalSubmitInteraction } from "discord.js";
 import { execute as generateImage } from "@/commands/generate/image";
 import { execute as generateScene } from "@/commands/generate/scene";
@@ -53,6 +54,7 @@ async function executeMigrationFile(fileName: string): Promise<void> {
 }
 
 describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
+  useEnvSandbox(["MAX_PERSONAS_PER_SERVER"]);
   let refs: FixtureRefs;
 
   beforeAll(async () => {
@@ -1743,7 +1745,6 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
   });
 
   it("serializes persona creation at the server limit", async () => {
-    const previousLimit = process.env.MAX_PERSONAS_PER_SERVER;
     process.env.MAX_PERSONAS_PER_SERVER = "2";
     const createdIds: number[] = [];
     try {
@@ -1766,8 +1767,6 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
       if (fulfilled[0]?.status === "fulfilled" && fulfilled[0].value?.persona_id)
         createdIds.push(fulfilled[0].value.persona_id);
     } finally {
-      if (previousLimit === undefined) delete process.env.MAX_PERSONAS_PER_SERVER;
-      else process.env.MAX_PERSONAS_PER_SERVER = previousLimit;
       if (createdIds.length)
         await testSql`DELETE FROM personas WHERE persona_id = ANY(${testSql.array(createdIds, "INT8")})`;
     }

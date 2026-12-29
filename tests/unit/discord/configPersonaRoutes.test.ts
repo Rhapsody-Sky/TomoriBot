@@ -5349,14 +5349,18 @@ describe("persona idle nudge operations", () => {
         recommendedTools: ["web_search", "tool:web_search".slice("tool:".length)],
       };
       await naturalNudgePanelDependencies.operations.addPersonaNudge(55, "ping_user", form);
-      expect(add).toHaveBeenCalledWith(55, {
-        category: "ping_user",
-        title: "Added",
-        brief: "Brief",
-        agenda_hint: null,
-        prerequisites: ["recent_memory"],
-        recommended_tools: ["web_search"],
-      });
+      expect(add).toHaveBeenCalledWith(
+        55,
+        {
+          category: "ping_user",
+          title: "Added",
+          brief: "Brief",
+          agenda_hint: null,
+          prerequisites: ["recent_memory"],
+          recommended_tools: ["web_search"],
+        },
+        undefined,
+      );
 
       const authored = config.idle_nudges[0] as PersonaAuthoredIdleNudge;
       const fp = computePersonaNudgeFingerprint(55, idleNudgeContentFromAuthored(authored));

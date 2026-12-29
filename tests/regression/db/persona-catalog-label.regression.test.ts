@@ -41,17 +41,26 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("persona catalog", () => {
     `;
     await seedPersonasFromCatalog(testSql);
 
-    const rows = await testSql<Array<{ persona_preset_name: string; preset_attribute_public_flags: boolean[] }>>`
-      SELECT persona_preset_name, preset_attribute_public_flags FROM persona_presets
+    const rows = await testSql<
+      Array<{ persona_preset_name: string; preset_attribute_list: string[]; preset_attribute_public_flags: boolean[] }>
+    >`
+      SELECT persona_preset_name, preset_attribute_list, preset_attribute_public_flags FROM persona_presets
     `;
-    const flags = new Map(rows.map((row) => [row.persona_preset_name, row.preset_attribute_public_flags]));
+    const seeded = new Map(rows.map((row) => [row.persona_preset_name, row]));
     const failures: string[] = [];
     for (const { rows: presets } of personaSections) {
       for (const preset of presets) {
-        const publicCount = preset.lineageId === 256 ? 3 : 1;
-        const expected = preset.attributes.map((_, index) => index < publicCount);
-        const actual = flags.get(preset.name);
-        if (actual?.length !== expected.length || expected.some((flag, index) => flag !== actual[index])) {
+        const row = seeded.get(preset.name);
+        const publicIndices = preset.lineageId === 1337 ? [1, 24] : preset.lineageId === 256 ? [0, 1, 2] : [0];
+        if (
+          row?.preset_attribute_public_flags.length !== preset.attributes.length ||
+          row.preset_attribute_list.length !== preset.attributes.length ||
+          preset.attributes.some(
+            (attribute, index) =>
+              row.preset_attribute_list[index] !== attribute ||
+              row.preset_attribute_public_flags[index] !== publicIndices.includes(index),
+          )
+        ) {
           failures.push(preset.name);
         }
       }

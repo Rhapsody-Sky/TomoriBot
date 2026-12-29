@@ -1,6 +1,7 @@
 import { type HumanizerSettings, humanizerSettingsFromDegree } from "@/constants/humanizer";
 import { SETUP_FEATURES, type SetupFeature } from "@/types/db/schema";
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { useEnvSandbox } from "../../helpers/env";
 import { createHmac } from "node:crypto";
 import { PermissionFlagsBits, PermissionsBitField, type Client, type Guild } from "discord.js";
 import { configRepository } from "@/utils/db/repositories/ConfigRepository";
@@ -33,6 +34,7 @@ const WEB_PRESET_GUILD = "812345678901234567";
 const FEATURE_SERVER_IDS = ["_rt_setup_features_all", "_rt_setup_features_none", "_rt_setup_features_bundles"];
 
 describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () => {
+  useEnvSandbox(["MAX_PERSONAS_PER_SERVER"]);
   let presetId = 1;
   let catalogProvider = "openai";
 
@@ -196,7 +198,6 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () =
       guilds: [{ id: WEB_PRESET_GUILD, name: "Test guild", iconUrl: null, memberCount: 5, canManage: true }],
     };
     const sessionLookup = spyOn(DashboardSessionStore.prototype, "get").mockReturnValue(session);
-    const previousLimit = process.env.MAX_PERSONAS_PER_SERVER;
     process.env.MAX_PERSONAS_PER_SERVER = "2";
     try {
       const [mainPreset, alternatePreset] =
@@ -257,8 +258,6 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Server setup transaction regression", () =
       if (!mainId) throw new Error("Expected a main persona ID");
       expect(main?.persona_id).toBe(mainId);
     } finally {
-      if (previousLimit === undefined) delete process.env.MAX_PERSONAS_PER_SERVER;
-      else process.env.MAX_PERSONAS_PER_SERVER = previousLimit;
       sessionLookup.mockRestore();
     }
   });

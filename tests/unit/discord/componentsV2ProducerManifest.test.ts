@@ -106,6 +106,11 @@ export const COMPONENTS_V2_PRODUCER_MANIFEST: readonly ProducerManifestEntry[] =
     coverage: { kind: "suite", suites: ["tests/unit/discord/setupPanelLimits.test.ts"] },
   },
   {
+    modulePath: "src/commands/dashboard.ts",
+    reason: "Private dashboard entry notice",
+    coverage: { kind: "suite", suites: ["tests/unit/web/dashboardHttpSmoke.test.ts"] },
+  },
+  {
     modulePath: "src/commands/persona/create.ts",
     reason: "Terminal persona creation flow message",
     coverage: {
