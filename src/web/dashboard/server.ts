@@ -11,6 +11,7 @@ import { registerMemoryRoutes } from "./routes/memory";
 import { registerLorebookRoutes } from "./routes/lorebook";
 import { registerModerationRoutes } from "./routes/moderation";
 import { registerProvidersRoutes } from "./routes/providers";
+import { registerSkillRoutes } from "./routes/skills";
 import { registerSettingsRoutes } from "./routes/settings";
 import { registerPersonaConfigRoutes } from "./routes/personaConfig";
 import { registerPersonaImportRoutes } from "./routes/personaImport";
@@ -51,6 +52,7 @@ function createGateway(client: Client, core: TomoriDashboardCore, cluster?: Dash
   registerModerationRoutes(routes, client, core);
   registerProvidersRoutes(routes, client, core);
   registerSettingsRoutes(routes, client, core);
+  registerSkillRoutes(routes, client, core);
   registerPersonaConfigRoutes(routes, client, core);
   registerPersonaImportRoutes(routes, client, core);
   registerSpritesRoutes(routes, client, core);

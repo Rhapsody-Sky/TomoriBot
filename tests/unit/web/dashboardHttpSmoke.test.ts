@@ -40,6 +40,7 @@ import { getMemoryLimits } from "@/utils/misc/memoryLimits";
 import { humanizerSettingsFromDegree } from "@/constants/humanizer";
 import { configPersonaOperations } from "@/utils/discord/interactions/configPersonaOperations";
 import { configModelOperations } from "@/utils/discord/interactions/configModelOperations";
+import { skillRepository } from "@/utils/db/repositories/SkillRepository";
 import * as copySources from "@/utils/discord/providerCopySource";
 import * as providerCopies from "@/utils/db/repositories/ProviderCopyRepository";
 import { providerPanelOperations } from "@/utils/provider/providerPanelOperations";
@@ -1311,6 +1312,32 @@ describe("dashboard memory and naming authorization", () => {
     expect(load).toHaveBeenCalledWith(serverId);
     expect(write).toHaveBeenCalledWith(42, "openrouter");
     expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it("limits skill detail to managers and protects simultaneous edits and deletes", async () => {
+    const { app, headers, permissions } = setup();
+    const url = "/settings/api/guilds/123456789012345678/skills";
+    const original = { skill_id: 7, name: "Translator", purpose: "", prompt: "Translate {input}." };
+    const list = spyOn(skillRepository, "list").mockResolvedValue([original]);
+    const edit = spyOn(skillRepository, "edit").mockResolvedValue("success");
+    const remove = spyOn(skillRepository, "remove").mockResolvedValue("success");
+    const get = (path = "") => app.request(url + path, { headers });
+    const write = (method: string, value: unknown) =>
+      app.request(`${url}/7`, { method, headers, body: JSON.stringify(value) });
+    expect((await get("/7")).status).toBe(403);
+    expect(list).not.toHaveBeenCalled();
+    permissions.add(PermissionFlagsBits.ManageGuild);
+    const overview = await (await get()).json();
+    expect(overview.skills[0]).not.toHaveProperty("prompt");
+    const { skill } = await (await get("/7")).json();
+    expect(skill.prompt).toBe(original.prompt);
+    const update = { name: original.name, purpose: "", prompt: "Reword {input}.", expectedRevision: skill.revision };
+    expect((await write("PATCH", { ...update, serverId: 2 })).status).toBe(422);
+    expect((await write("PATCH", update)).status).toBe(200);
+    expect(edit).toHaveBeenCalledWith(42, original, { name: update.name, purpose: "", prompt: update.prompt });
+    list.mockResolvedValue([{ ...original, prompt: update.prompt }]);
+    expect((await write("DELETE", { expectedRevision: skill.revision })).status).toBe(409);
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it("rechecks both managers before copying and accepts only reviewed identifiers", async () => {

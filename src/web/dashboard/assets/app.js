@@ -315,6 +315,7 @@
         },
         { section: "novelai", mediaTab: "media_novelai" },
         { section: "motionViewer", mediaTab: "media_motion" },
+        { section: "skills", mediaTab: "media_skills", serverOnly: true, sources: [] },
       ],
     },
     {
@@ -1758,8 +1759,9 @@
         const route = { view: "settings", settingsGroup: group.id };
         const path = `${ui("nav_server_settings")} / ${ui(group.labelKey)}`;
         for (const panel of group.panels) {
+          if (panel.serverOnly && state.overview.guild.isDirectMessage) continue;
           const resolved = resolveSettingsPanel(panel, catalog);
-          if (!resolved) continue;
+          if (!resolved && !panel.mediaTab) continue;
           let destination = route;
           let sectionPath = path;
           if (panel.mediaTab) {
@@ -1768,6 +1770,15 @@
             sectionPath = `${path} / ${title}`;
             page("settings", title, { ...destination, path, targets: [{ selector: `#media-tab-${panel.section}` }] });
           }
+          if (panel.section === "skills") {
+            page("settings", ui("skills_title"), {
+              ...destination,
+              path: sectionPath,
+              hint: ui("skills_description"),
+              targets: [{ selector: "[data-skills]" }],
+            });
+          }
+          if (!resolved) continue;
           const { key, title, description, sources } = resolved;
           const card = `[data-server-settings-content] [data-settings-key="${CSS.escape(key)}"]`;
           const panelPath = sectionPath.endsWith(` / ${title}`) ? sectionPath : `${sectionPath} / ${title}`;
@@ -7130,6 +7141,10 @@
       workspace.innerHTML = `<section class="card"><div class="empty-note"><strong>${escapeHtml(ui("settings_manage_required"))}</strong></div></section>`;
       return;
     }
+    const mediaPanels = settingsGroups
+      .find((group) => group.id === "media")
+      .panels.filter((panel) => !panel.serverOnly || !state.overview.guild.isDirectMessage);
+    if (!mediaPanels.some((panel) => panel.section === state.mediaSection)) state.mediaSection = mediaPanels[0].section;
     if (!workspace.querySelector("[data-server-settings-content]")) {
       const title = escapeHtml(ui("nav_server_settings"));
       workspace.innerHTML = `
@@ -7147,14 +7162,14 @@
         <section id="server-settings-stage" class="stage" role="tabpanel">
           <div class="toolbar">
             <nav class="segmented" data-fx="indicator" data-overflow role="tablist" aria-label="${escapeHtml(ui("tools"))}" data-media-tabs hidden>
-              ${settingsGroups
-                .find((group) => group.id === "media")
-                .panels.map(
+              ${mediaPanels
+                .map(
                   (panel) =>
                     `<button type="button" id="media-tab-${panel.section}" role="tab" data-media-section="${panel.section}" aria-controls="server-settings-content">${escapeHtml(ui(panel.mediaTab))}</button>`,
                 )
                 .join("")}
             </nav><div class="actions">
+            <button class="button small primary" type="button" hidden data-skill-add aria-haspopup="dialog" data-fx="spark">${navigationIcon("plus")}${escapeHtml(ui("skills_add"))}</button>
             <button class="button icon" type="button" data-overview-refresh aria-label="${escapeHtml(ui("refresh_all"))}">${navigationIcon("refresh-cw")}</button>
           </div></div>
           <div class="card-columns" id="server-settings-content" data-server-settings-content></div>
@@ -7186,6 +7201,16 @@
       content.removeAttribute("role");
       content.removeAttribute("aria-labelledby");
     }
+    const addSkill = workspace.querySelector("[data-skill-add]");
+    addSkill.hidden = true;
+    if (media && state.mediaSection === "skills") {
+      content.className = "stack";
+      content.innerHTML = '<section class="card" data-skills></section>';
+      const host = content.firstElementChild;
+      void loadSkillPanel(host, addSkill);
+      window.TomoriFX.stagger(content);
+      return;
+    }
     content.className = motion ? "split" : "card-columns";
     content.innerHTML = `
       ${media && state.mediaSection === "capabilities" ? '<section class="card" id="tool-phrase-panel"></section>' : ""}
@@ -7209,6 +7234,138 @@
     if (toolHost) void loadToolPhrasePanel(toolHost);
     const scheduleHost = content.querySelector("#random-schedule-panel");
     if (scheduleHost) void loadRandomSchedulePanel(scheduleHost);
+  }
+
+  async function loadSkillPanel(host, add, query = "") {
+    const path = `/guilds/${state.guildId}/skills`;
+    host.innerHTML = loadingBar(ui("skills_loading"));
+    add.hidden = true;
+    const reload = () => loadSkillPanel(host, add, host.querySelector("input[type=search]")?.value || "");
+    try {
+      const { skills, limit, lengths } = await api(path);
+      if (!host.isConnected) return;
+      const edit = async (button, id) => {
+        const { dialog, form, fields, save } = openDashboardEditor(
+          button,
+          id ? "skills_edit" : "skills_add",
+          false,
+          "media_skills",
+        );
+        let skill;
+        try {
+          if (id) skill = (await api(`${path}/${id}`)).skill;
+        } catch (error) {
+          if (dialog.open) {
+            dialog.close();
+            toast(error.message, "error");
+            await reload();
+          }
+          return;
+        }
+        if (!dialog.open || !host.isConnected) return;
+        fields.innerHTML = `<label class="field">${fieldLabel(ui("skill_name"))}
+            <input name="name" maxlength="${lengths.name}" required value="${escapeHtml(skill?.name || "")}"></label>
+          <label class="field">${fieldLabel(ui("skill_purpose"), ui("skill_purpose_description"))}
+            <input name="purpose" maxlength="${lengths.purpose}" value="${escapeHtml(skill?.purpose || "")}"></label>
+          <label class="field">${fieldLabel(ui("skill_prompt"), ui("skills_hint"))}
+            <textarea name="prompt" rows="7" maxlength="${lengths.prompt}" required>${escapeHtml(skill?.prompt || "")}</textarea></label>`;
+        save.hidden = false;
+        form.elements.namedItem("name").focus();
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          if (!host.isConnected) return dialog.close();
+          const body = Object.fromEntries(new FormData(form));
+          if (skill) body.expectedRevision = skill.revision;
+          try {
+            await withBusyForm(form, () =>
+              api(id ? `${path}/${id}` : path, {
+                method: id ? "PATCH" : "POST",
+                body: JSON.stringify(body),
+              }),
+            );
+            dialog.close();
+            if (!host.isConnected) return;
+            toast(ui("skills_saved"));
+            if (id) await reload();
+            else await loadSkillPanel(host, add);
+          } catch (error) {
+            showFormError(form, error);
+            if (error.code === "skill_stale") dialog.addEventListener("close", reload, { once: true });
+          }
+        };
+      };
+      const search = escapeHtml(ui("skills_search"));
+      const canAdd = skills.length < limit;
+      add.hidden = !skills.length;
+      add.disabled = !canAdd;
+      add.onclick = () => edit(add);
+      host.innerHTML = `<header class="card-head"><div>
+          <h3>${escapeHtml(ui("skills_title"))}<small>${skills.length} / ${limit}</small></h3>
+          <p class="hint">${escapeHtml(ui("skills_description"))}</p>
+        </div>${skills.length ? `<label class="field"><span class="field-label sr-only">${search}</span><input type="search" placeholder="${search}" value="${escapeHtml(query)}"></label>` : ""}</header>
+        <div class="rows" data-skill-list></div>`;
+      const list = host.querySelector("[data-skill-list]");
+      const input = host.querySelector("input[type=search]");
+      const render = () => {
+        const filter = input?.value.trim().toLocaleLowerCase(displayLocale) || "";
+        list.innerHTML = skills
+          .filter((skill) => `${skill.name} ${skill.purpose}`.toLocaleLowerCase(displayLocale).includes(filter))
+          .map(({ skill_id, name, purpose }) => {
+            const confirm = escapeHtml(ui("skills_delete").replace("{name}", () => name));
+            return `<article class="item"><div>
+              <p dir="auto"><strong>${escapeHtml(name)}</strong></p>
+              <div class="item-meta"><span dir="auto">${escapeHtml(purpose || ui("skills_manual"))}</span></div>
+            </div><div class="item-actions">
+              <button type="button" class="button small icon" aria-haspopup="dialog" data-skill-edit="${skill_id}" aria-label="${escapeHtml(ui("skills_edit"))} · ${escapeHtml(name)}">${navigationIcon("pencil")}</button>
+              <button type="button" class="button small icon danger" aria-haspopup="dialog" data-skill-remove="${skill_id}" aria-label="${confirm}">${navigationIcon("trash-2")}</button>
+            </div></article>`;
+          })
+          .join("");
+        if (!list.childElementCount) {
+          list.innerHTML = `<div class="empty-note"><strong>${escapeHtml(ui(skills.length ? "skills_no_results" : "skill_empty"))}</strong></div>`;
+          if (!skills.length) {
+            const button = add.cloneNode(true);
+            button.hidden = false;
+            button.onclick = () => edit(button);
+            list.firstElementChild.append(button);
+          }
+        }
+        enhanceDashboard(list);
+      };
+      if (input) input.oninput = render;
+      list.onclick = async (event) => {
+        const button = event.target.closest("[data-skill-edit], [data-skill-remove]");
+        if (!button) return;
+        if (button.dataset.skillEdit) return edit(button, button.dataset.skillEdit);
+        const skill = skills.find((item) => item.skill_id === Number(button.dataset.skillRemove));
+        const title = ui("skills_delete").replace("{name}", () => skill.name);
+        if (
+          !(await confirmAction(title, ui("skill_remove_description"), ui("persona_delete_entry"))) ||
+          !button.isConnected
+        )
+          return;
+        button.disabled = true;
+        try {
+          await api(`${path}/${skill.skill_id}`, {
+            method: "DELETE",
+            body: JSON.stringify({ expectedRevision: skill.revision }),
+          });
+          if (!host.isConnected) return;
+          toast(ui("skill_removed"));
+          await reload();
+        } catch (error) {
+          button.disabled = false;
+          toast(error.message, "error");
+          if (host.isConnected && error.code === "skill_stale") await reload();
+        }
+      };
+      render();
+    } catch (error) {
+      if (!host.isConnected) return;
+      host.innerHTML = `<div class="empty-note"><p role="alert">${escapeHtml(error.message)}</p>
+        <button type="button" class="button small">${escapeHtml(ui("entry_retry"))}</button></div>`;
+      host.querySelector("button").onclick = reload;
+    }
   }
 
   async function openSystemPromptPresets(button) {
