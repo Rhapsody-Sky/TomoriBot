@@ -2276,9 +2276,15 @@ export default {
       interface_internal_label: "Internal label",
       interface_not_configured: "Not configured",
       interface_default_model_used_for_video_generation: "Default model used for video generation.",
-      interface_dedicated_model_used_by_the_novelai_image: "Dedicated model used by the NovelAI image pipeline.",
+      interface_image_server_hint: "Enable the models Tomori can use to create images on this server.",
+      interface_image_personal_hint:
+        "Enable models that use your own keys. If all are off, Tomori uses server models where allowed.",
+      interface_image_default: "Model for illustrated gestures",
+      interface_image_auto_hint:
+        "For gestures such as /reward or /punish, Automatic uses the most recently enabled text-to-image model.",
+      interface_dedicated_model_used_by_the_novelai_image: "Preferred model for NovelAI image generation.",
       interface_default_model_for_standard_image_generation_providers:
-        "Default model for standard image generation providers.",
+        "Preferred model for regular image generation. Enable it under Usable Image Models.",
       interface_creates_and_searches_vectors_for_memories_and:
         "Creates and searches vectors for memories and documents.",
       interface_used_when_the_primary_text_model_cannot: "Used when the primary text model cannot inspect images.",

@@ -2301,9 +2301,15 @@ export default {
       interface_internal_label: "Nhãn nội bộ",
       interface_not_configured: "Chưa cấu hình",
       interface_default_model_used_for_video_generation: "Model mặc định để tạo video.",
-      interface_dedicated_model_used_by_the_novelai_image: "Model chuyên dụng cho quy trình tạo ảnh NovelAI.",
+      interface_image_server_hint: "Bật các model mà Tomori có thể dùng để tạo ảnh trên máy chủ này.",
+      interface_image_personal_hint:
+        "Bật các model dùng khóa API của bạn. Nếu tắt tất cả, Tomori sẽ dùng model của máy chủ khi được cho phép.",
+      interface_image_default: "Model tạo ảnh cho cử chỉ",
+      interface_image_auto_hint:
+        "Với các cử chỉ như /reward hoặc /punish, Tự động sẽ dùng model tạo ảnh từ văn bản được bật gần đây nhất.",
+      interface_dedicated_model_used_by_the_novelai_image: "Model ưu tiên để tạo ảnh bằng NovelAI.",
       interface_default_model_for_standard_image_generation_providers:
-        "Model mặc định cho nhà cung cấp dịch vụ tạo ảnh thông thường.",
+        "Model ưu tiên cho việc tạo ảnh thông thường. Bật model này trong Model tạo ảnh được phép dùng.",
       interface_creates_and_searches_vectors_for_memories_and: "Tạo và tìm kiếm vectơ cho bộ nhớ và tài liệu.",
       interface_used_when_the_primary_text_model_cannot: "Dùng khi model văn bản chính không thể xem ảnh.",
       interface_used_for_normal_server_conversations: "Dùng cho các cuộc trò chuyện thông thường trên máy chủ.",

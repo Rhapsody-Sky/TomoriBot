@@ -8,6 +8,7 @@ import {
   type GenerationModelChoice,
   type LoadedImageCatalog,
 } from "@/utils/provider/generationModels";
+import { findProviderOption } from "@/utils/provider/providerOptionRegistry";
 import { getProviderDisplayName } from "@/utils/provider/providerInfoRegistry";
 
 export interface ImageModelOption extends GenerationModelChoice {
@@ -23,6 +24,22 @@ type ImagePreferences = Awaited<ReturnType<typeof imageModelRepo.list>>;
 
 export function isTextToImageModel(model: ImageModelOption): boolean {
   return model.kind === "image-nai" || model.imageSupports?.txt2img === true;
+}
+
+export function imageModelSnapshot(model: ImageModelOption) {
+  const { provider, modelId, enabled } = model;
+  return {
+    provider,
+    modelId,
+    enabled,
+    isExplicitDefault: isTextToImageModel(model) ? model.isExplicitDefault === true : null,
+  };
+}
+
+export async function validateImageModel(scope: OpenRouterModelScope, model: ImageModelOption): Promise<boolean> {
+  const option = findProviderOption(model.provider);
+  if (!option?.selection.validateModel) return true;
+  return option.selection.validateModel({ scope, capability: "image", modelCodename: model.name });
 }
 
 function markDefault(models: ImageModelOption[], preferences: ImagePreferences): void {

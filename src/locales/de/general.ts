@@ -2413,8 +2413,16 @@ export default {
       interface_internal_label: "Interne Bezeichnung",
       interface_not_configured: "Nicht eingerichtet",
       interface_default_model_used_for_video_generation: "Standardmodell zur Videoerzeugung.",
-      interface_dedicated_model_used_by_the_novelai_image: "Spezielles Modell für die Bilderzeugung mit NovelAI.",
-      interface_default_model_for_standard_image_generation_providers: "Standardmodell für reguläre Bildanbieter.",
+      interface_image_server_hint:
+        "Aktiviere die Modelle, die Tomori auf diesem Server zur Bilderzeugung verwenden kann.",
+      interface_image_personal_hint:
+        "Aktiviere Modelle für deine eigenen Schlüssel. Bleiben alle aus, nutzt Tomori die vom Server erlaubten Modelle.",
+      interface_image_default: "Standardmodell für illustrierte Gesten",
+      interface_image_auto_hint:
+        "Bei /reward und /punish nutzt „Automatisch“ das zuletzt aktivierte Text-zu-Bild-Modell.",
+      interface_dedicated_model_used_by_the_novelai_image: "Bevorzugtes Modell für die Bilderzeugung mit NovelAI.",
+      interface_default_model_for_standard_image_generation_providers:
+        "Bevorzugtes Modell für die reguläre Bilderzeugung. Aktiviere es unter „Verfügbare Bildmodelle“.",
       interface_creates_and_searches_vectors_for_memories_and:
         "Erstellt und durchsucht Vektoren für Erinnerungen und Dokumente.",
       interface_used_when_the_primary_text_model_cannot:

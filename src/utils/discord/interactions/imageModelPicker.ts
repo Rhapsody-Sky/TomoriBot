@@ -23,9 +23,14 @@ import {
   takeRawModalSelectValue,
 } from "@/utils/discord/ui/modals";
 import { escapeMarkdown, type ButtonInteraction } from "discord.js";
-import { findProviderOption } from "@/utils/provider/providerOptionRegistry";
 import { findProviderRequestDeniedError, getProviderRequestFailureCopy } from "@/utils/provider/providerUsage";
-import { isTextToImageModel, loadImageModelOptions, type ImageModelOption } from "@/utils/provider/usableImageModels";
+import {
+  imageModelSnapshot,
+  isTextToImageModel,
+  loadImageModelOptions,
+  validateImageModel,
+  type ImageModelOption,
+} from "@/utils/provider/usableImageModels";
 import { localizer } from "@/utils/text/localizer";
 import { log } from "@/utils/misc/logger";
 
@@ -34,16 +39,6 @@ function staleSelection(locale: string): PanelReceipt {
     tone: "warning",
     heading: localizer(locale, "commands.config.panel.stale_heading"),
     detail: localizer(locale, "commands.config.panel.image_models_stale"),
-  };
-}
-
-function modelSnapshot(model: ImageModelOption) {
-  const { provider, modelId, enabled } = model;
-  return {
-    provider,
-    modelId,
-    enabled,
-    isExplicitDefault: isTextToImageModel(model) ? model.isExplicitDefault === true : null,
   };
 }
 
@@ -135,26 +130,17 @@ export async function saveImageModelPicker(
   try {
     for (const model of enabled) {
       if (!isDefault && model.enabled) continue;
-      const option = findProviderOption(model.provider);
-      if (
-        option?.selection.validateModel &&
-        !(await option.selection.validateModel({
-          scope,
-          capability: "image",
-          modelCodename: model.name,
-        }))
-      )
-        return staleSelection(locale);
+      if (!(await validateImageModel(scope, model))) return staleSelection(locale);
     }
     if (isDefault) {
       const model = enabled[0];
       const saved = await imageModelRepo.setDefault(
         scope,
         model ? { provider: model.provider, modelId: model.modelId } : null,
-        catalog.filter(isTextToImageModel).map(modelSnapshot),
+        catalog.filter(isTextToImageModel).map(imageModelSnapshot),
       );
       if (!saved) return staleSelection(locale);
-    } else if (!(await imageModelRepo.setEnabled(scope, enabled, page.map(modelSnapshot))))
+    } else if (!(await imageModelRepo.setEnabled(scope, enabled, page.map(imageModelSnapshot))))
       return staleSelection(locale);
   } catch (error) {
     const denied = findProviderRequestDeniedError(error);

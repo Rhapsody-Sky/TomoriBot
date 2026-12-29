@@ -21,6 +21,7 @@ import {
 } from "@/utils/provider/generationModels";
 import { resolveSpeechTargets } from "@/utils/provider/speechEndpointResolver";
 import { isTextToImageModel, loadImageModelOptions, loadUsableImageModels } from "@/utils/provider/usableImageModels";
+import { loadDashboardImageModels, saveDashboardImageModels } from "@/web/dashboard/imageModels";
 import { initializeLocalizer } from "@/utils/text/localizer";
 import { encryptApiKey } from "@/utils/security/crypto";
 import { createPersona, createUserRow } from "../../helpers/fixtures";
@@ -144,6 +145,36 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Invocation model selection", () => {
       await testSql`UPDATE server_novelai_imagegen_configs SET nai_diffusion_model_id = NULL WHERE server_id = ${refs.serverId}`;
       await testSql`UPDATE user_saved_provider_configs SET diffusion_model_id = NULL, nai_diffusion_model_id = NULL, assigned_capabilities = '{}', enabled_capabilities = '{}' WHERE user_id = ${refs.userId}`;
       await imageModelRepo.setEnabled(personal, []);
+    }
+  });
+
+  it("saves the enabled set and gesture default together and refuses stale or unauthorized changes", async () => {
+    const server = { kind: "server", ownerId: refs.serverId } as const;
+    const personal = { kind: "personal", ownerId: refs.userId } as const;
+    const original = await imageModelRepo.list(personal);
+    const page = await loadDashboardImageModels(server);
+    const choice = page?.options.find((option) => option.eligible && !option.enabled);
+    if (!page || !choice) throw new Error("Missing image option");
+    const save = (enabled: string[], allowed: boolean) =>
+      saveDashboardImageModels(
+        server,
+        { version: page.version, enabled, defaultModel: choice.value },
+        FIXTURE_IDS.serverDiscId,
+        async () => allowed,
+      );
+    try {
+      await expect(save([], true)).rejects.toMatchObject({ status: 409 });
+      await expect(save([choice.value], false)).rejects.toMatchObject({ status: 403 });
+      expect((await loadDashboardImageModels(server))?.version).toBe(page.version);
+      await save([choice.value], true);
+      await expect(save([choice.value], true)).rejects.toMatchObject({ status: 409 });
+      const saved = await loadDashboardImageModels(server);
+      expect(saved?.options.filter((option) => option.enabled)).toEqual([
+        expect.objectContaining({ value: choice.value, selected: true }),
+      ]);
+      expect(await imageModelRepo.list(personal)).toEqual(original);
+    } finally {
+      await imageModelRepo.setEnabled(server, []);
     }
   });
 

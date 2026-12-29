@@ -1,3 +1,5 @@
+import { authorizeGuildMember } from "../auth";
+import { loadDashboardImageModels, saveDashboardImageModels } from "../imageModels";
 import { dashboardLocale } from "../locale";
 import type { Client } from "discord.js";
 import type { Context } from "hono";
@@ -24,7 +26,11 @@ export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client,
     const result = await requireGuildContext(context, client, core);
     if (result instanceof Response) return result;
     try {
-      return context.json(await providers.loadPersonalWorkspace(result.actor, result.snapshot));
+      const [workspace, imageModels] = await Promise.all([
+        providers.loadPersonalWorkspace(result.actor, result.snapshot),
+        loadDashboardImageModels({ kind: "personal", ownerId: result.actor.user.user_id }),
+      ]);
+      return context.json({ ...workspace, imageModels });
     } catch (error) {
       return jsonError(
         context,
@@ -39,13 +45,47 @@ export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client,
     const result = await requireGuildContext(context, client, core, true);
     if (result instanceof Response) return result;
     try {
-      return context.json(await providers.loadServerWorkspace(result.snapshot));
+      const [workspace, imageModels] = await Promise.all([
+        providers.loadServerWorkspace(result.snapshot),
+        loadDashboardImageModels({ kind: "server", ownerId: result.snapshot.serverId }),
+      ]);
+      return context.json({ ...workspace, imageModels });
     } catch (error) {
       return jsonError(
         context,
         error instanceof DashboardServiceError
           ? error
           : localizer(dashboardLocale(), "general.dashboard.message_server_providers_failed"),
+      );
+    }
+  });
+
+  app.patch(`${BASE_PATH}/api/guilds/:guildId/providers/:scope/image-models`, async (context) => {
+    const kind = context.req.param("scope");
+    if (kind !== "personal" && kind !== "server") return context.notFound();
+    const result = await requireProviderConnectionContext(context, kind);
+    if (result instanceof Response) return result;
+    const { actor, snapshot } = result;
+    const server = kind === "server";
+    try {
+      await saveDashboardImageModels(
+        { kind, ownerId: server ? snapshot.serverId : actor.user.user_id },
+        await context.req.json().catch(() => null),
+        server ? snapshot.serverDiscordId : actor.discordId,
+        async () => Boolean(await authorizeGuildMember(client, actor.discordId, context.env.guild, server)),
+      );
+      return context.json({ saved: true });
+    } catch (error) {
+      return jsonError(
+        context,
+        error instanceof DashboardServiceError
+          ? error
+          : localizer(
+              dashboardLocale(),
+              server
+                ? "general.dashboard.message_server_model_update_failed"
+                : "general.dashboard.message_personal_model_update_failed",
+            ),
       );
     }
   });

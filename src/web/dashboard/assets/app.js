@@ -586,6 +586,7 @@
     const humanizerFields = form.querySelector("[data-persona-humanizer-fields]");
     if (humanizerFields) humanizerFields.hidden = form.elements.humanizerMode.value === "inherit";
     if (form.id === "fallback-form") updateFallbackSlots(form);
+    if (form.matches("[data-image-models]")) updateImageDefault(form);
     resizeAutoGrowTextareas(form);
     form.dispatchEvent(new Event("dashboard:restore"));
     if (form.dataset.fx === "track") form.dispatchEvent(new Event("input"));
@@ -1964,7 +1965,9 @@
         );
       }
       addMarkup(
-        scope === "personal" ? renderPersonalModels(data) : renderServerModels(data) + renderAdvancedServerModels(data),
+        (scope === "personal"
+          ? renderPersonalModels(data)
+          : renderServerModels(data) + renderAdvancedServerModels(data)) + renderImageModels(data, scope),
         { view, scope, providerPanel: "models" },
         `${path} / ${ui("primary_models")}`,
       );
@@ -7808,6 +7811,60 @@
     </table></div>`;
   }
 
+  function renderImageModels(data, scope) {
+    const models = data.imageModels;
+    if (!models?.options.length) return "";
+    const eligible = models.options.filter((model) => model.eligible);
+    const automatic = eligible.find((model) => model.automatic)?.label;
+    return `<form class="card" data-image-models="${escapeHtml(models.version)}" data-provider-scope="${scope}" data-settings-key="${scope}-image-models" data-fx="track">
+      ${personaCardHead(ui("usable_image_models"), ui(`image_${scope}_hint`))}
+      <label class="field">${fieldLabel(ui("image_default"), ui("image_auto_hint"))}
+        <select name="defaultModel"${eligible.length >= 8 ? " data-searchable" : ""}>
+          <option value="">${escapeHtml(ui("image_auto"))}${automatic ? ` · ${escapeHtml(automatic)}` : ""}</option>
+          ${eligible.map(({ value, label, selected, enabled }) => `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}${enabled ? "" : " disabled"}>${escapeHtml(label)}</option>`).join("")}
+        </select>
+      </label>
+      <div>${models.options
+        .map(
+          ({ value, label, enabled }) =>
+            `<label class="toggle">${fieldLabel(label)}<input type="checkbox" name="image_${escapeHtml(value)}" value="${escapeHtml(value)}"${enabled ? " checked" : ""}></label>`,
+        )
+        .join("")}</div>
+      ${cardSaveActions(ui("save"))}
+    </form>`;
+  }
+
+  function updateImageDefault(form) {
+    const choices = form.elements.defaultModel;
+    for (const option of choices.options) {
+      if (!option.value) continue;
+      option.disabled = !form.elements.namedItem(`image_${option.value}`).checked;
+      if (option.disabled && option.selected) choices.value = "";
+    }
+    const options = state.providerData[form.dataset.providerScope].imageModels.options;
+    const automatic = options.some((model) => !model.enabled && form.elements.namedItem(`image_${model.value}`).checked)
+      ? null
+      : options.find((model) => model.automatic && form.elements.namedItem(`image_${model.value}`).checked);
+    choices.options[0].textContent = automatic ? `${ui("image_auto")} · ${automatic.label}` : ui("image_auto");
+    window.TomoriControls?.enhance(form);
+  }
+
+  async function saveImageModels(form) {
+    const guildId = state.guildId;
+    const scope = form.dataset.providerScope;
+    const body = JSON.stringify({
+      version: form.dataset.imageModels,
+      enabled: [...form.querySelectorAll("input:checked")].map((model) => model.value),
+      defaultModel: form.elements.defaultModel.value || null,
+    });
+    await withBusyForm(form, () =>
+      api(`/guilds/${guildId}/providers/${scope}/image-models`, { method: "PATCH", body }),
+    );
+    if (state.guildId !== guildId || !form.isConnected) return;
+    completeFormSave(form);
+    await refreshProviders(scope, ui("image_saved"));
+  }
+
   function renderServerModels(data) {
     const workspace = data.models;
     if (!workspace) return "";
@@ -7821,7 +7878,11 @@
     ];
     const renderOptions = (kind, allowNone) => {
       const selected = workspace.selected?.[kind] ?? null;
-      const noneLabel = selected === null && !allowNone ? ui("not_configured") : ui("channel_off");
+      const noneLabel = ["image", "imageNai"].includes(kind)
+        ? ui("advanced_model_unset")
+        : selected === null && !allowNone
+          ? ui("not_configured")
+          : ui("channel_off");
       const none = allowNone || selected === null ? `<option value="">${noneLabel}</option>` : "";
       const options = (workspace.options?.[kind] || [])
         .map(
@@ -7934,20 +7995,8 @@
     return `<form class="card" data-personal-model data-provider-scope="personal" data-settings-key="personal-models" data-fx="track">
       ${personaCardHead(ui("personal_models"), ui("personal_models_hint"))}
       <div class="grid">
-        ${[
-          "text",
-          "vision",
-          "embedding",
-          "image",
-          "image_nai",
-          "video",
-          "speech_design",
-          "speech_clone",
-          "transcription",
-        ]
-          .map((capability) => {
-            const model = data.models[capability];
-            if (!model) return "";
+        ${Object.entries(data.models)
+          .map(([capability, model]) => {
             const selected = model.selected;
             const hasSelected =
               selected &&
@@ -8298,9 +8347,11 @@
     const groups = kinds
       .map((kind) => {
         const options =
-          scope === "personal" || kind === "transcription"
-            ? data.models?.[kind]?.options
-            : (data.models?.options?.[kind] ?? data.advancedModels?.find((slot) => slot.kind === kind)?.options);
+          scope === "personal" && ["image", "image_nai"].includes(kind)
+            ? data.imageModels?.options.filter((model) => model.kind === kind)
+            : scope === "personal" || kind === "transcription"
+              ? data.models?.[kind]?.options
+              : (data.models?.options?.[kind] ?? data.advancedModels?.find((slot) => slot.kind === kind)?.options);
         const models = (options || []).filter((option) => option.provider === provider);
         if (!models.length) return "";
         const key = kind === "imageNai" ? "image_nai" : kind;
@@ -8601,8 +8652,8 @@
     workspace.querySelector("[data-provider-dialogs]").innerHTML = renderProviderDialogs(data, scope);
     if (panel === "models") {
       const cards = server
-        ? `${renderServerModels(data)}${renderAdvancedServerModels(data)}${renderSettingsPanel({ section: "byok" })}`
-        : `${renderPersonalModels(data)}${renderQuickCapabilities(data)}`;
+        ? `${renderServerModels(data)}${renderImageModels(data, scope)}${renderAdvancedServerModels(data)}${renderSettingsPanel({ section: "byok" })}`
+        : `${renderPersonalModels(data)}${renderImageModels(data, scope)}${renderQuickCapabilities(data)}`;
       content.innerHTML = `<div class="card-columns">${cards}</div>`;
     } else if (panel === "fallbacks") {
       content.innerHTML = renderFallbacks(data, scope);
@@ -10791,6 +10842,10 @@
     if (event.target.matches("[data-persona-picker-sort]")) sortPersonaPicker(event.target.closest("dialog"));
     if (event.target.matches("[data-memory-channel-limit]"))
       event.target.form.querySelector("[data-memory-channel-picker]").hidden = !event.target.checked;
+    if (event.target.matches("[data-image-models] input")) {
+      updateImageDefault(event.target.form);
+      return;
+    }
     if (event.target.matches("[data-personal-capability]")) {
       await togglePersonalCapability(event.target);
       return;
@@ -11207,6 +11262,16 @@
       event.preventDefault();
       try {
         await savePersonalParameters(event.target);
+      } catch (error) {
+        showFormError(event.target, error);
+      }
+      return;
+    }
+
+    if (event.target.matches("[data-image-models]")) {
+      event.preventDefault();
+      try {
+        await saveImageModels(event.target);
       } catch (error) {
         showFormError(event.target, error);
       }

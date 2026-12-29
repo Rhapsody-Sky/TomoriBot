@@ -16,7 +16,6 @@ import {
 import * as savedProviders from "@/utils/provider/savedProviderConfig";
 import * as providerActivation from "@/utils/provider/providerActivation";
 import * as speechRepository from "@/utils/db/repositories/SpeechRepository";
-import * as usableImageModels from "@/utils/provider/usableImageModels";
 import * as customEndpointService from "@/utils/provider/customEndpointService";
 import * as openRouterModels from "@/utils/provider/openrouterModelRegistry";
 import * as openRouterCapabilities from "@/utils/cache/openrouterCapabilityCache";
@@ -160,7 +159,6 @@ describe("dashboard provider policy", () => {
   });
 
   it("lists personal speech choices and selects them through the shared operation", async () => {
-    spyOn(usableImageModels, "loadImageModelOptions").mockResolvedValue([]);
     const row = userSavedProviderConfigSchema.parse({
       user_id: 7,
       provider: "openrouter",
@@ -225,7 +223,6 @@ describe("dashboard provider policy", () => {
   });
 
   it("loads personal choices and preserves a disabled stored selection", async () => {
-    spyOn(usableImageModels, "loadImageModelOptions").mockResolvedValue([]);
     const row = userSavedProviderConfigSchema.parse({
       user_id: 7,
       provider: "openrouter",
@@ -255,11 +252,9 @@ describe("dashboard provider policy", () => {
         { id: 12, provider: "openrouter" },
       ],
     });
-    expect(models.image_nai).toMatchObject({ selected: null, enabled: false, options: [] });
   });
 
   it("delegates personal model selection and rejects invalid or unavailable choices", async () => {
-    spyOn(usableImageModels, "loadImageModelOptions").mockResolvedValue([]);
     const core = new TomoriDashboardCore();
     const operation = spyOn(personalConfigOperations, "setCapabilityModel").mockResolvedValue({ status: "success" });
     const service = new DashboardProviderService(core);
@@ -274,9 +269,12 @@ describe("dashboard provider policy", () => {
     await expect(
       service.setPersonalModel(createActor(), { capability: "text", provider: "openrouter", modelId: 0 }),
     ).rejects.toMatchObject({ code: "invalid_personal_model" });
-    operation.mockResolvedValue({ status: "write-failed" });
     await expect(
       service.setPersonalModel(createActor(), { capability: "image_nai", provider: "novelai", modelId: 12 }),
+    ).rejects.toMatchObject({ code: "invalid_personal_model" });
+    operation.mockResolvedValue({ status: "write-failed" });
+    await expect(
+      service.setPersonalModel(createActor(), { capability: "text", provider: "openrouter", modelId: 12 }),
     ).rejects.toMatchObject({ code: "personal_model_unavailable" });
   });
 

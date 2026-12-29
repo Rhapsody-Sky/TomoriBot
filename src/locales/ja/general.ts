@@ -2290,9 +2290,15 @@ export default {
       interface_internal_label: "内部ラベル",
       interface_not_configured: "未設定",
       interface_default_model_used_for_video_generation: "動画生成に使うデフォルトモデルです。",
-      interface_dedicated_model_used_by_the_novelai_image: "NovelAIの画像生成処理に使う専用モデルです。",
+      interface_image_server_hint: "Tomoriがこのサーバーで画像生成に使えるモデルを有効にします。",
+      interface_image_personal_hint:
+        "自分のAPIキーを使うモデルを有効にします。すべてオフにした場合、Tomoriは許可されたサーバーモデルを使います。",
+      interface_image_default: "ジェスチャーのイラスト生成に使うモデル",
+      interface_image_auto_hint:
+        "/rewardや/punishなどのジェスチャーでは、「自動」を選ぶと、最後に有効にしたテキストから画像を生成するモデルを使います。",
+      interface_dedicated_model_used_by_the_novelai_image: "NovelAIの画像生成で優先するモデルです。",
       interface_default_model_for_standard_image_generation_providers:
-        "標準の画像生成プロバイダーで使うデフォルトモデルです。",
+        "標準の画像生成プロバイダーで優先するモデルです。「利用可能な画像モデル」で有効にしてください。",
       interface_creates_and_searches_vectors_for_memories_and: "記憶やドキュメントのベクトルを作成・検索します。",
       interface_used_when_the_primary_text_model_cannot: "メインのテキストモデルが画像を確認できない場合に使います。",
       interface_used_for_normal_server_conversations: "サーバーでの通常の会話に使います。",

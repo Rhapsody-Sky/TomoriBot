@@ -33,7 +33,6 @@ import type {
 } from "@/types/db/schema";
 import {
   configRepository,
-  imageModelRepo,
   llmModelRepo,
   llmOverrideRepo,
   llmProviderRepo,
@@ -62,7 +61,10 @@ import {
   responseDraftingOperations,
 } from "@/utils/discord/interactions/responseDraftingOperations";
 import { findProviderOption, findProviderOptionByActiveProvider } from "@/utils/provider/providerOptionRegistry";
-import { loadImageModelOptions } from "@/utils/provider/usableImageModels";
+import {
+  QUICK_TOGGLE_CAPABILITIES,
+  type PersonalConfigManagedCapability,
+} from "@/utils/discord/personalConfigPanelCatalog";
 import { localizer } from "@/utils/text/localizer";
 import { configPersonaOperations } from "@/utils/discord/interactions/configPersonaOperations";
 import { loadAvailableModelsForCapability } from "@/utils/discord/interactions/personalConfigLoaders";
@@ -136,29 +138,6 @@ export type DashboardProviderScope =
   | { kind: "personal"; snapshot: DashboardGuildSnapshot; userId: number; userDiscordId: string };
 
 export type DashboardServerModelKind = "text" | "vision" | "embedding" | "image" | "imageNai" | "video";
-export type DashboardPersonalModelKind =
-  | "text"
-  | "vision"
-  | "embedding"
-  | "image"
-  | "image_nai"
-  | "video"
-  | "speech_design"
-  | "speech_clone"
-  | "transcription";
-
-const PERSONAL_MODEL_KINDS: DashboardPersonalModelKind[] = [
-  "text",
-  "vision",
-  "embedding",
-  "image",
-  "image_nai",
-  "video",
-  "speech_design",
-  "speech_clone",
-  "transcription",
-];
-
 interface DashboardServerModelOption {
   id: number;
   label: string;
@@ -700,28 +679,8 @@ export class TomoriDashboardCore {
 
   async loadPersonalModelWorkspace(userId: number) {
     const rows = await llmProviderRepo.loadUserSavedProviderConfigs(userId);
-    const imageOptions = await loadImageModelOptions({ kind: "personal", ownerId: userId });
     const entries = await Promise.all(
-      PERSONAL_MODEL_KINDS.map(async (capability) => {
-        if (capability === "image" || capability === "image_nai") {
-          const kind = capability === "image" ? "image" : "image-nai";
-          const options = imageOptions
-            .filter((model) => model.kind === kind && model.enabled)
-            .map((model) => ({
-              id: model.modelId,
-              provider: model.provider,
-              label: `${model.providerLabel} / ${model.name}`,
-            }));
-          const selected = imageOptions.find((model) => model.kind === kind && model.enabled && model.isDefault);
-          return [
-            capability,
-            {
-              options,
-              selected: selected ? { id: selected.modelId, provider: selected.provider } : null,
-              enabled: selected !== undefined,
-            },
-          ] as const;
-        }
+      QUICK_TOGGLE_CAPABILITIES.map(async (capability) => {
         const eligible = await loadUserSavedProvidersForCapability(userId, capability);
         const options = (
           await Promise.all(
@@ -767,7 +726,7 @@ export class TomoriDashboardCore {
       }),
     );
     return Object.fromEntries(entries) as Record<
-      DashboardPersonalModelKind,
+      PersonalConfigManagedCapability,
       {
         options: DashboardServerModelOption[];
         selected: { id: number; provider: string } | null;
@@ -779,33 +738,10 @@ export class TomoriDashboardCore {
   async setPersonalPrimaryModel(
     userId: number,
     userDiscordId: string,
-    capability: DashboardPersonalModelKind,
+    capability: PersonalConfigManagedCapability,
     provider: string,
     modelId: number,
   ): Promise<boolean> {
-    if (capability === "image" || capability === "image_nai") {
-      const kind = capability === "image" ? "image" : "image-nai";
-      const options = await loadImageModelOptions({ kind: "personal", ownerId: userId });
-      if (
-        !options.some(
-          (model) => model.kind === kind && model.provider === provider && model.modelId === modelId && model.enabled,
-        )
-      )
-        return false;
-      const preferences = await imageModelRepo.list({ kind: "personal", ownerId: userId });
-      const saved = await imageModelRepo.setDefault(
-        { kind: "personal", ownerId: userId },
-        { provider, modelId },
-        preferences.map((model) => ({
-          provider: model.provider,
-          modelId: model.modelId,
-          enabled: model.enabled,
-          isExplicitDefault: model.isExplicitDefault,
-        })),
-      );
-      if (saved) invalidateUserCache(userDiscordId);
-      return saved;
-    }
     const result = await personalConfigOperations.setCapabilityModel({
       userId,
       userDiscId: userDiscordId,

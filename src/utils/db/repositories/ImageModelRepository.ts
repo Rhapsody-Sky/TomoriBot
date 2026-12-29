@@ -105,6 +105,39 @@ async function savePreferences(
   if (result.count !== models.length) throw new Error("An image model is no longer registered in this scope");
 }
 
+async function writeDefault(
+  tx: TransactionSQL,
+  scope: OpenRouterModelScope,
+  model: ImageModelRef | null,
+): Promise<void> {
+  const { table, configId, ownerId } = ownerColumns(scope);
+  await tx`
+        UPDATE image_model_preferences p SET is_default = false
+        FROM ${tx(table)} c
+        WHERE p.${tx(configId)} = c.${tx(configId)} AND c.${tx(ownerId)} = ${scope.ownerId} AND p.is_default
+      `;
+  if (!model) return;
+  const [saved] = await tx<Array<{ custom_endpoint_id: number | null }>>`
+        UPDATE image_model_preferences p SET is_default = true
+        FROM ${tx(table)} c, image_diffusion_models m
+        WHERE p.${tx(configId)} = c.${tx(configId)} AND c.${tx(ownerId)} = ${scope.ownerId}
+          AND c.provider = ${model.provider} AND p.diffusion_model_id = ${model.modelId} AND p.enabled
+          AND m.diffusion_model_id = p.diffusion_model_id AND NOT m.is_deprecated
+          AND m.supports_txt2img IS DISTINCT FROM false
+        RETURNING p.custom_endpoint_id
+      `;
+  if (!saved) throw new Error("The default image model must be enabled in this scope");
+  if (saved.custom_endpoint_id) {
+    const [endpoint] = await tx`
+          SELECT conn.api_style, e.extra_config FROM custom_endpoints e
+          JOIN custom_endpoint_connections conn USING (connection_id)
+          WHERE e.custom_endpoint_id = ${saved.custom_endpoint_id} AND e.model_ref_id = ${model.modelId}
+        `;
+    if (!readImageEndpointSupports(endpointModes.parse(endpoint)).txt2img)
+      throw new Error("The default image model must support text-to-image generation");
+  }
+}
+
 export const imageModelRepo = {
   async list(scope: OpenRouterModelScope): Promise<ImageModelPreference[]> {
     const { table, configId, ownerId } = ownerColumns(scope);
@@ -137,34 +170,9 @@ export const imageModelRepo = {
     model: ImageModelRef | null,
     expected: readonly ImageModelSnapshot[],
   ): Promise<boolean> {
-    const { table, configId, ownerId } = ownerColumns(scope);
     return sql.begin(async (tx) => {
       if (!(await lockAndCheckPreferences(tx, scope, expected))) return false;
-      await tx`
-        UPDATE image_model_preferences p SET is_default = false
-        FROM ${tx(table)} c
-        WHERE p.${tx(configId)} = c.${tx(configId)} AND c.${tx(ownerId)} = ${scope.ownerId} AND p.is_default
-      `;
-      if (!model) return true;
-      const [saved] = await tx<Array<{ custom_endpoint_id: number | null }>>`
-        UPDATE image_model_preferences p SET is_default = true
-        FROM ${tx(table)} c, image_diffusion_models m
-        WHERE p.${tx(configId)} = c.${tx(configId)} AND c.${tx(ownerId)} = ${scope.ownerId}
-          AND c.provider = ${model.provider} AND p.diffusion_model_id = ${model.modelId} AND p.enabled
-          AND m.diffusion_model_id = p.diffusion_model_id AND NOT m.is_deprecated
-          AND m.supports_txt2img IS DISTINCT FROM false
-        RETURNING p.custom_endpoint_id
-      `;
-      if (!saved) throw new Error("The default image model must be enabled in this scope");
-      if (saved.custom_endpoint_id) {
-        const [endpoint] = await tx`
-          SELECT conn.api_style, e.extra_config FROM custom_endpoints e
-          JOIN custom_endpoint_connections conn USING (connection_id)
-          WHERE e.custom_endpoint_id = ${saved.custom_endpoint_id} AND e.model_ref_id = ${model.modelId}
-        `;
-        if (!readImageEndpointSupports(endpointModes.parse(endpoint)).txt2img)
-          throw new Error("The default image model must support text-to-image generation");
-      }
+      await writeDefault(tx, scope, model);
       return true;
     });
   },
@@ -173,8 +181,10 @@ export const imageModelRepo = {
     scope: OpenRouterModelScope,
     selections: readonly ImageModelRef[],
     page?: readonly ImageModelSnapshot[],
+    defaultModel?: ImageModelRef | null,
   ): Promise<boolean> {
     const selected = new Map(selections.map((model) => [modelKey(model), model]));
+    if (defaultModel && !selected.has(modelKey(defaultModel))) return false;
     const visible = page?.map(modelKey);
     if (visible && selections.some((model) => !visible.includes(modelKey(model)))) {
       throw new Error("Image selection is outside the displayed page");
@@ -190,6 +200,7 @@ export const imageModelRepo = {
         ${selected.size ? tx`AND (c.provider || ':' || p.diffusion_model_id) <> ALL(${tx.array([...selected.keys()], "text")})` : tx``}
       `;
       if (selected.size) await savePreferences(tx, scope, [...selected.values()], null);
+      if (defaultModel !== undefined) await writeDefault(tx, scope, defaultModel);
       return true;
     });
   },

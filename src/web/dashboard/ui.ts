@@ -20,6 +20,9 @@ function interfaceCopy(locale: string) {
   const languages = getSupportedLocales().map((value) => ({ value, label: getLocaleEndonym(value) }));
   const serialized = JSON.stringify({
     ...catalog,
+    usable_image_models: localizer(locale, "commands.config.panel.image_models_group"),
+    image_auto: localizer(locale, "commands.config.panel.image_default_auto"),
+    image_saved: localizer(locale, "commands.config.panel.image_models_updated"),
     endpoint_model_required_hint: localizer(locale, "commands.providers.model_code_description"),
     endpoint_decision_limit_hint: localizer(locale, "commands.providers.decision_input_limit_description"),
     languages,

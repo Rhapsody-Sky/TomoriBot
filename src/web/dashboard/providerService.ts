@@ -52,7 +52,11 @@ const capabilitySchema = z.enum([
 ]);
 const openRouterCapabilitySchema = z.enum(["text", "embedding", "image", "video", "decision"]);
 const personalModelSchema = z
-  .object({ capability: capabilitySchema, provider: providerNameSchema, modelId: z.number().int().positive() })
+  .object({
+    capability: z.enum(QUICK_TOGGLE_CAPABILITIES),
+    provider: providerNameSchema,
+    modelId: z.number().int().positive(),
+  })
   .strict();
 const personalCapabilityToggleSchema = z
   .object({ capability: z.enum(QUICK_TOGGLE_CAPABILITIES), enabled: z.boolean() })

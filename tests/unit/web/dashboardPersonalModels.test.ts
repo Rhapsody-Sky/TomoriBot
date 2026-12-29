@@ -187,9 +187,7 @@ describe("dashboard personal models", () => {
         text: { selected: null, enabled: false, options: [option] },
         vision: { selected: { id: 7, provider: "custom:1" }, enabled: true, options: [option] },
         embedding: { selected: { id: 7, provider: "custom:1" }, enabled: false, options: [option] },
-        image: { selected: { id: 8, provider: "other" }, enabled: false, options: [option] },
-        image_nai: { selected: null, enabled: false, options: [] },
-        video: { selected: null, enabled: false, options: [] },
+        video: { selected: { id: 8, provider: "other" }, enabled: false, options: [option] },
         speech_design: { selected: null, enabled: false, options: [] },
         speech_clone: { selected: null, enabled: false, options: [] },
         transcription: {
