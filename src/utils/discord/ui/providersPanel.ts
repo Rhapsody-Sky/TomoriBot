@@ -112,7 +112,7 @@ const CREDENTIAL_FIELD_KEYS: Record<
   },
 };
 
-const API_STYLE_KEYS: Record<CustomEndpointApiStyle, { label: string; description: string }> = {
+export const API_STYLE_KEYS: Record<CustomEndpointApiStyle, { label: string; description: string }> = {
   "openai-compatible": {
     label: "commands.providers.api_styles.openai-compatible",
     description: "commands.providers.api_style_descriptions.openai-compatible",
@@ -155,7 +155,7 @@ const API_STYLE_KEYS: Record<CustomEndpointApiStyle, { label: string; descriptio
   },
 };
 
-const CAPABILITY_KEYS: Record<ProviderPanelCapability, { label: string; placeholder: string }> = {
+export const CAPABILITY_KEYS: Record<ProviderPanelCapability, { label: string; placeholder: string }> = {
   text: {
     label: "commands.providers.capabilities.text",
     placeholder: "commands.providers.model_code_placeholders.text",

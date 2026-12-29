@@ -756,6 +756,7 @@ describe("dashboard provider policy", () => {
     const workspace = await service.loadPersonalWorkspace(createActor(), createSnapshot());
 
     expect(workspace.providers[0]?.hasApiKey).toBe(true);
+    expect(workspace.endpointCapabilities.some(({ value }) => value === "decision")).toBe(false);
     expect(JSON.stringify(workspace)).not.toContain("encrypted-secret");
     expect(core.loadPersonalProviderConfigs).toHaveBeenCalledWith(7);
   });
@@ -796,6 +797,31 @@ describe("dashboard provider policy", () => {
       ...input,
       actorDiscId: actor.discordId,
     });
+  });
+
+  it("rejects personal decisions, incomplete decision models and unsupported API styles before the network check", async () => {
+    const core = { validateCustomEndpoint: mock(() => Promise.resolve({ ok: true as const })) };
+    const service = new DashboardProviderService(core as unknown as DashboardProviderCore);
+    const input = {
+      label: "local",
+      endpointUrl: "https://example.com/v1",
+      capability: "decision",
+      apiStyle: "openai-decisions",
+      numCtx: 4096,
+      modelName: "decider",
+    };
+    for (const [scope, patch] of [
+      ["personal", {}],
+      ["server", { numCtx: null }],
+      ["server", { modelName: "  " }],
+      ["server", { capability: "video", apiStyle: "openai-compatible" }],
+      ["server", { capability: "speech", apiStyle: "elevenlabs" }],
+    ] as const) {
+      await expect(
+        service.registerEndpoint(scope, createActor(), createSnapshot(), { ...input, ...patch }),
+      ).rejects.toMatchObject({ status: 422 });
+    }
+    expect(core.validateCustomEndpoint).not.toHaveBeenCalled();
   });
 
   it("does not register a custom endpoint that fails the shared reachability check", async () => {

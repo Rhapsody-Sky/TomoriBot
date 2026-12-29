@@ -7,11 +7,11 @@ import type {
   FallbackModelRef,
   PersonalProviderCapability,
 } from "@/types/db/schema";
-import { customEndpointApiStyleSchema } from "@/types/db/schema";
+import { customEndpointApiStyleSchema, customEndpointConnectionSchema } from "@/types/db/schema";
 import { z } from "zod";
 import { personalConfigOperations } from "@/utils/discord/interactions/personalConfigOperations";
 import { QUICK_TOGGLE_CAPABILITIES, ROUTING_CAPABILITY_LOCALE_KEYS } from "@/utils/discord/personalConfigPanelCatalog";
-import { offeredChatCompatFlags } from "@/utils/discord/ui/providersPanel";
+import { API_STYLE_KEYS, CAPABILITY_KEYS, offeredChatCompatFlags } from "@/utils/discord/ui/providersPanel";
 import { invalidateUserCache } from "@/utils/cache/userCache";
 import { llmProviderRepo, toolRepository } from "@/utils/db/repositories";
 import {
@@ -33,12 +33,7 @@ import { findProviderOption, findProviderOptionByActiveProvider } from "@/utils/
 import { providerPanelOperations } from "@/utils/provider/providerPanelOperations";
 import { IMPORT_LIMITS } from "@/utils/security/rateLimiter";
 import { localizer } from "@/utils/text/localizer";
-import type {
-  DashboardCustomEndpointInput,
-  DashboardProviderScope,
-  DashboardServerModelKind,
-  TomoriDashboardCore,
-} from "./core";
+import type { DashboardProviderScope, DashboardServerModelKind, TomoriDashboardCore } from "./core";
 import { DashboardServiceError } from "./errors";
 import { loadAdvancedServerModels } from "./serverModelService";
 import type { DashboardActor, DashboardGuildSnapshot } from "./types";
@@ -95,6 +90,19 @@ const providerCapabilitySchema = z
   })
   .strict();
 
+function endpointCapabilities(scope: DashboardProviderScope["kind"]) {
+  const locale = dashboardLocale();
+  return customEndpointConnectionSchema.shape.capability.options
+    .filter((capability) => scope === "server" || capability !== "decision")
+    .map((capability) => ({
+      value: capability,
+      name: localizer(locale, CAPABILITY_KEYS[capability].label),
+      styles: customEndpointApiStyleSchema.options
+        .filter((style) => CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE[style].includes(capability))
+        .map((style) => ({ value: style, name: localizer(locale, API_STYLE_KEYS[style].label) })),
+    }));
+}
+
 const customEndpointSchema = z
   .object({
     label: z
@@ -103,12 +111,12 @@ const customEndpointSchema = z
       .min(1)
       .max(48)
       .regex(/^[a-zA-Z0-9_-]+$/),
-    capability: z.enum(["text", "embedding", "image", "video", "speech", "transcription", "decision"]),
+    capability: customEndpointConnectionSchema.shape.capability,
     apiStyle: customEndpointApiStyleSchema,
     endpointUrl: z.string().trim().url().max(2_048),
     modelName: z.string().trim().max(180).nullable().default(null),
     authToken: z.string().trim().max(4_000).nullable().default(null),
-    numCtx: z.number().int().min(512).max(2_000_000).nullable().default(null),
+    numCtx: z.number().int().min(512).max(10_000_000).nullable().default(null),
     hasTools: z.boolean().default(false),
     seesImages: z.boolean().default(false),
     seesVideos: z.boolean().default(false),
@@ -117,11 +125,10 @@ const customEndpointSchema = z
     supportsPrefixCompletion: z.boolean().default(false),
   })
   .strict()
-  .refine(
-    (input) =>
-      CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE[input.apiStyle].some((capability) => capability === input.capability),
-    { path: ["capability"] },
-  );
+  .refine((input) => input.capability !== "decision" || (input.modelName && input.numCtx != null))
+  .refine((input) => CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE[input.apiStyle].includes(input.capability), {
+    path: ["capability"],
+  });
 
 const editConnectionSchema = z.strictObject({
   label: z.string().trim().min(1).max(40).optional(),
@@ -386,6 +393,7 @@ export class DashboardProviderService {
     ]);
     return {
       choices: this.core.getProviderChoices(),
+      endpointCapabilities: endpointCapabilities("personal"),
       providers: providers.map((row) => serializeProvider(row, this.core.getProviderDisplayName(row.provider))),
       endpoints: endpoints.map(serializeEndpoint),
       openRouterModels,
@@ -420,6 +428,7 @@ export class DashboardProviderService {
           )?.value ?? catalogProvider)
         : null;
     return {
+      endpointCapabilities: endpointCapabilities("server"),
       choices: [...this.core.getProviderChoices(), { value: "brave", name: "Brave Search" }],
       providers: providers.map((row) => ({
         ...serializeProvider(row, this.core.getProviderDisplayName(row.provider)),
@@ -737,14 +746,14 @@ export class DashboardProviderService {
     value: unknown,
   ) {
     const parsed = customEndpointSchema.safeParse(value);
-    if (!parsed.success) {
+    if (!parsed.success || (scopeKind === "personal" && parsed.data.capability === "decision")) {
       throw new DashboardServiceError(
         "invalid_endpoint",
         422,
         localizer(dashboardLocale(), "general.dashboard.message_the_custom_endpoint_settings_are_invalid"),
       );
     }
-    const input = parsed.data as DashboardCustomEndpointInput;
+    const input = parsed.data;
     checkDashboardWork();
     const reachability = await this.core.validateCustomEndpoint(input);
     if (!reachability.ok) {

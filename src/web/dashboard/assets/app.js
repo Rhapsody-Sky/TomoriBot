@@ -7717,8 +7717,8 @@
     input?.focus({ preventScroll: true });
   }
 
-  function providerChoiceOptions(data) {
-    return (data.choices || [])
+  function providerChoiceOptions(choices) {
+    return choices
       .map((choice) => `<option value="${escapeHtml(choice.value)}">${escapeHtml(choice.name)}</option>`)
       .join("");
   }
@@ -8376,19 +8376,19 @@
     return parameterCards ? `<div class="card-columns">${connectionCard}${parameterCards}</div>` : connectionCard;
   }
 
-  function renderProviderEndpointFields() {
+  function renderProviderEndpointFields(capabilities) {
     return `<div class="grid">
-            <label class="field">${fieldLabel(ui("internal_label"), ui("stable_letters_numbers_underscores_or_dashes_used"))}<input name="label" pattern="[A-Za-z0-9_\\-]+" maxlength="48" required></label>
+            <label class="field span-all">${fieldLabel(ui("internal_label"), ui("stable_letters_numbers_underscores_or_dashes_used"))}<input name="label" pattern="[A-Za-z0-9_\\-]+" maxlength="48" required></label>
             <label class="field span-all">${fieldLabel(ui("endpoint_edit_url"), ui("base_url_tomori_connects_to_it_is"))}<input name="endpointUrl" type="url" required></label>
             <label class="field">${fieldLabel(ui("connection_model_capability"), ui("type_of_generation_or_processing_this_connection"))}<select name="capability">
-              <option value="text">${escapeHtml(ui("nudge_text_models"))}</option><option value="embedding">${escapeHtml(ui("embeddings"))}</option><option value="image">${escapeHtml(ui("persona_images_tab"))}</option><option value="video">${escapeHtml(ui("motion_source"))}</option><option value="speech">${escapeHtml(ui("speech"))}</option><option value="transcription">${escapeHtml(ui("transcription"))}</option>
+              ${providerChoiceOptions(capabilities)}
             </select></label>
             <label class="field">${fieldLabel(ui("connection_model_api_style"), ui("protocol_and_request_format_implemented_by_the"))}<select name="apiStyle">
-              <option value="openai-compatible">${escapeHtml(ui("openai_compatible"))}</option><option value="comfyui">ComfyUI</option><option value="ollama-native">${escapeHtml(ui("ollama_native"))}</option><option value="elevenlabs">ElevenLabs</option><option value="elevenlabs-transcription">${escapeHtml(ui("elevenlabs_transcription"))}</option><option value="tts-clone">${escapeHtml(ui("tts_clone"))}</option><option value="openai-compatible-transcription">${escapeHtml(ui("openai_transcription"))}</option>
+              ${providerChoiceOptions(capabilities[0].styles)}
             </select></label>
             <label class="field">${fieldLabel(ui("model_name"), ui("optional_model_identifier_sent_to_endpoints_that"))}<input name="modelName" maxlength="180"></label>
             <label class="field">${fieldLabel(ui("auth_token"), ui("optional_bearer_token_or_api_secret_stored"))}<input name="authToken" type="password" autocomplete="new-password"></label>
-            <label class="field">${fieldLabel(ui("context_size"), ui("maximum_context_window_reported_for_this_text"))}<input name="numCtx" type="number" min="512" max="2000000"></label>
+            <label class="field">${fieldLabel(ui("context_size"), ui("maximum_context_window_reported_for_this_text"))}<input name="numCtx" type="number" min="512" max="10000000"></label>
           </div>
           <fieldset class="subsection">
             <legend>${escapeHtml(ui("endpoint_features"))}</legend>
@@ -8415,17 +8415,44 @@
     return `<dialog id="provider-dialog" aria-labelledby="provider-dialog-title">
         <form class="stack" id="provider-credential-form" data-provider-scope="${scope}">
           <div class="panel-header"><div class="heading"><p class="eyebrow">${escapeHtml(ui("connections"))}</p><h2 id="provider-dialog-title">${escapeHtml(ui("add_provider"))}</h2></div></div>
-          <label class="field">${fieldLabel(ui("connection_provider"), ui("service_this_credential_belongs_to_and_the"))}<select name="provider">${providerChoiceOptions(data)}<option value="other">${escapeHtml(ui("provider_other"))}</option></select></label>
+          <label class="field">${fieldLabel(ui("connection_provider"), ui("service_this_credential_belongs_to_and_the"))}<select name="provider">${providerChoiceOptions(data.choices)}<option value="other">${escapeHtml(ui("provider_other"))}</option></select></label>
           <fieldset data-provider-key-fields>
             <label class="field">${fieldLabel(ui("api_key"), ui("provider_key_hint"))}<input name="apiKey" type="password" autocomplete="new-password" minlength="10" required></label>
           </fieldset>
           <fieldset class="stack" data-provider-endpoint-fields hidden disabled>
             <legend>${escapeHtml(ui("endpoint_register_new"))}</legend>
-            ${renderProviderEndpointFields()}
+            ${renderProviderEndpointFields(data.endpointCapabilities)}
           </fieldset>
           <div class="actions" data-form-actions><button class="button" type="button" data-dialog-close="provider-dialog">${escapeHtml(ui("endpoint_cancel"))}</button><button class="button primary" type="submit">${escapeHtml(ui("provider_store_key"))}</button></div>
         </form>
       </dialog>`;
+  }
+
+  function updateEndpointCapability(form) {
+    const capability = form.elements.capability.value;
+    const { styles } = state.providerData[form.dataset.providerScope].endpointCapabilities.find(
+      (entry) => entry.value === capability,
+    );
+    const api = form.elements.apiStyle;
+    const selected = api.value;
+    api.innerHTML = providerChoiceOptions(styles);
+    if (styles.some((style) => style.value === selected)) api.value = selected;
+    const context = form.elements.numCtx;
+    const decision = capability === "decision";
+    context.required = form.elements.modelName.required = decision;
+    const field = context.closest(".field");
+    field.querySelector("strong").textContent = ui(decision ? "endpoint_model_input_limit" : "context_size");
+    field.querySelector("small").textContent = ui(
+      decision ? "endpoint_decision_limit_hint" : "maximum_context_window_reported_for_this_text",
+    );
+    form.elements.modelName.closest(".field").querySelector("small").textContent = ui(
+      decision ? "endpoint_model_required_hint" : "optional_model_identifier_sent_to_endpoints_that",
+    );
+    context.disabled = !["text", "decision"].includes(capability);
+    field.hidden = context.disabled;
+    const features = form.elements.hasTools.closest("fieldset");
+    features.hidden = features.disabled = capability !== "text";
+    window.TomoriControls?.enhance(form);
   }
 
   function updateProviderRegistration(form) {
@@ -8437,7 +8464,8 @@
     form.closest("dialog").classList.toggle("wide", endpoint);
     form.querySelector('[type="submit"]').textContent = ui(endpoint ? "endpoint_test_register" : "provider_store_key");
     form.querySelector("[data-form-error]")?.remove();
-    window.TomoriControls?.enhance(form);
+    if (endpoint) updateEndpointCapability(form);
+    else window.TomoriControls?.enhance(form);
   }
 
   const providerPanels = [
@@ -10743,6 +10771,10 @@
   document.addEventListener("holdcomplete", handleDashboardAction);
 
   document.addEventListener("change", async (event) => {
+    if (event.target.matches('#provider-credential-form select[name="capability"]')) {
+      updateEndpointCapability(event.target.form);
+      return;
+    }
     if (event.target.matches('#provider-credential-form select[name="provider"]')) {
       updateProviderRegistration(event.target.form);
       return;
@@ -11129,13 +11161,17 @@
             apiStyle: form.elements.apiStyle.value,
             modelName: form.elements.modelName.value || null,
             authToken: form.elements.authToken.value || null,
-            numCtx: form.elements.numCtx.value ? Number(form.elements.numCtx.value) : null,
-            hasTools: form.elements.hasTools.checked,
-            seesImages: form.elements.seesImages.checked,
-            seesVideos: form.elements.seesVideos.checked,
-            supportsStructOutput: form.elements.supportsStructOutput.checked,
-            strictRoleAlternation: form.elements.strictRoleAlternation.checked,
-            supportsPrefixCompletion: form.elements.supportsPrefixCompletion.checked,
+            numCtx:
+              !form.elements.numCtx.disabled && form.elements.numCtx.value ? Number(form.elements.numCtx.value) : null,
+            hasTools: form.elements.capability.value === "text" && form.elements.hasTools.checked,
+            seesImages: form.elements.capability.value === "text" && form.elements.seesImages.checked,
+            seesVideos: form.elements.capability.value === "text" && form.elements.seesVideos.checked,
+            supportsStructOutput:
+              form.elements.capability.value === "text" && form.elements.supportsStructOutput.checked,
+            strictRoleAlternation:
+              form.elements.capability.value === "text" && form.elements.strictRoleAlternation.checked,
+            supportsPrefixCompletion:
+              form.elements.capability.value === "text" && form.elements.supportsPrefixCompletion.checked,
           }
         : { provider, apiKey: form.elements.apiKey.value };
       try {

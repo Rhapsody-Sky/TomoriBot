@@ -20,6 +20,8 @@ function interfaceCopy(locale: string) {
   const languages = getSupportedLocales().map((value) => ({ value, label: getLocaleEndonym(value) }));
   const serialized = JSON.stringify({
     ...catalog,
+    endpoint_model_required_hint: localizer(locale, "commands.providers.model_code_description"),
+    endpoint_decision_limit_hint: localizer(locale, "commands.providers.decision_input_limit_description"),
     languages,
     request_failed: localizer(locale, "general.dashboard.message_dashboard_request_failed"),
   }).replaceAll("<", "\\u003c");
