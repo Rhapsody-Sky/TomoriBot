@@ -174,7 +174,8 @@ describe("dashboard personal models", () => {
 
   it("renders disabled and unavailable selections without redundant status captions or a clearing option", async () => {
     const source = await dashboardFunction("renderPersonalModels");
-    const render = runInNewContext(`(${source})`, {
+    const searchAttributes = await dashboardFunction("modelSearchAttributes");
+    const render = runInNewContext(`${searchAttributes}\n(${source})`, {
       ui: (key: string) => key,
       escapeHtml: (value: string) => value.replaceAll('"', "&quot;"),
       fieldLabel: (label: string, hint: string) => `<span>${label}:${hint}</span>`,

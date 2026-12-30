@@ -50,6 +50,8 @@ type SettingsFieldType =
   | "persona";
 
 interface SettingsFieldDefinition {
+  searchAlias?: string;
+  searchPriority?: "low" | "normal" | "high";
   key: string;
   label: string;
   hint?: string;
@@ -1191,11 +1193,91 @@ const getSettingsCatalogSource = (): SettingsSectionDefinition[] => [
   },
 ];
 
+const fieldSearch: Record<string, Pick<SettingsFieldDefinition, "searchAlias" | "searchPriority">> = {
+  llm_temperature: {
+    searchAlias: "temperature, temp, creativity, randomness, Temperatur, Kreativität, Zufall",
+    searchPriority: "high",
+  },
+  thinking_level: {
+    searchAlias: "reasoning, thinking budget, reasoning effort, Denkstufe, Denkzeit",
+    searchPriority: "high",
+  },
+  llm_top_p: { searchAlias: "nucleus sampling, top p, topp" },
+  llm_top_k: { searchAlias: "top k, topk" },
+  llm_min_p: { searchAlias: "min p, minp" },
+  llm_frequency_penalty: { searchAlias: "frequency penalty, repetition penalty, Wiederholungsstrafe" },
+  llm_presence_penalty: { searchAlias: "presence penalty, Präsenzstrafe" },
+  llm_max_output_tokens: {
+    searchAlias: "tokens, max tokens, token limit, answer length, response length, Tokenlimit, Antwortlänge",
+    searchPriority: "high",
+  },
+  llm_stop_strings: { searchAlias: "stop sequences, stop tokens, Stoppwörter" },
+  system_prompt: {
+    searchAlias:
+      "system prompt, server system prompt, systemprompt, instructions, server instructions, Grundanweisung, Serveranweisungen",
+    searchPriority: "high",
+  },
+  context_note: { searchAlias: "context note, author note, author's note, Kontextnotiz, Autorennotiz" },
+  context_note_depth: { searchAlias: "note depth, injection depth, Einfügetiefe" },
+  response_prefill: { searchAlias: "prefill, reply prefix, Antwortanfang" },
+  message_fetch_limit: {
+    searchAlias: "message history, chat history, context window, Nachrichtenverlauf, Kontextfenster",
+  },
+  send_message_limit: { searchAlias: "message limit, split limit, Nachrichtenlimit" },
+  timezone_offset: { searchAlias: "time zone, timezone, utc, gmt, Zeitzone, Zeitverschiebung" },
+  humanizer_streaming_enabled: { searchAlias: "streaming, stream replies, Liveausgabe" },
+  humanizer_pacing_enabled: { searchAlias: "typing delay, message delay, Tippverzögerung" },
+  humanizer_sentence_split_enabled: { searchAlias: "sentence splitting, split sentences, Satztrennung" },
+  always_reply_enabled: { searchAlias: "always reply, respond to everything, immer antworten" },
+  fast_regeneration_retry_enabled: { searchAlias: "regenerate, retry, reroll, neu generieren, erneut antworten" },
+  fast_regeneration_continue_enabled: { searchAlias: "continue, weiter schreiben, fortsetzen" },
+  cooldown_type: { searchAlias: "cooldown, rate limit, Abklingzeit, Antwortpause" },
+  cooldown_length: { searchAlias: "cooldown duration, cooldown seconds, Wartezeit, Pausendauer" },
+  emoji_usage_enabled: { searchAlias: "emoji, emojis, emotes, smileys" },
+  sticker_usage_enabled: { searchAlias: "stickers, Sticker senden" },
+  web_search_enabled: {
+    searchAlias: "web search, browse, browsing, internet, online search, Websuche, Internetsuche",
+    searchPriority: "high",
+  },
+  imagegen_enabled: { searchAlias: "image generation, generate images, draw, Bildgenerierung, Bilder erstellen" },
+  videogen_enabled: { searchAlias: "video generation, generate video, Videogenerierung" },
+  motion_viewer_enabled: { searchAlias: "watch videos, view gifs, videos ansehen, Videos erkennen" },
+  motion_viewer_max_input_mb: {
+    searchAlias:
+      "upload limit, attachment size, file size, max mb, video size, gif limit, Dateigröße, Uploadlimit, Größenlimit",
+    searchPriority: "high",
+  },
+  motion_viewer_gif_mode: { searchAlias: "gif mode, single frames, Einzelbilder, Budgetmodus" },
+  motion_viewer_grid_resolution: { searchAlias: "resolution, grid size, Auflösung" },
+  motion_viewer_frames_per_grid: { searchAlias: "frames per sheet, thumbnails, Bilder pro Raster" },
+  motion_viewer_max_grids: { searchAlias: "grid limit, max sheets, Kontaktbögen" },
+  voice_message_enabled: { searchAlias: "voice messages, voice notes, Sprachnachrichten" },
+  task_management_enabled: { searchAlias: "task manager, tasks, todos, Aufgaben" },
+  cross_channel_messaging_enabled: { searchAlias: "cross channel, send to other channels, kanalübergreifend" },
+  dice_rolling_enabled: { searchAlias: "roll dice, dice rolls, würfeln, Würfel" },
+  short_term_memory_enabled: { searchAlias: "stm, short term memory, Kurzzeitgedächtnis", searchPriority: "high" },
+  personal_memories_enabled: { searchAlias: "personal memories, private Erinnerungen" },
+  memory_tagging_enabled: { searchAlias: "memory tags, Erinnerungen taggen" },
+  persona_export_enabled: { searchAlias: "export persona, character export, Persona exportieren" },
+  refresh_cadence: { searchAlias: "memory refresh, summary interval, Aktualisierungsintervall" },
+  summarizer_instructions_override: { searchAlias: "summary prompt, summarizer prompt, Zusammenfassung" },
+  private_channel_ids: { searchAlias: "private channels, private Kanäle" },
+  crosschannel_blocklist_ids: { searchAlias: "channel blacklist, cross channel blocklist, Kanalsperrliste" },
+  rp_channel_ids: { searchAlias: "roleplay, rp channels, Rollenspiel" },
+  autoch_disc_ids: { searchAlias: "auto chat, autochat channels, automatische Antworten" },
+  user_byok_mode: { searchAlias: "byok, bring your own key, eigene Schlüssel" },
+  welcome_persona_id: { searchAlias: "welcome persona, greeting, Begrüßung" },
+};
+
 export function getSettingsCatalog(): SettingsSectionDefinition[] {
   const hints = getSettingsFieldHints();
   return getSettingsCatalogSource().map((section) => ({
     ...section,
-    fields: section.fields.map((field) => ({ ...field, hint: field.hint ?? hints[field.key] })),
+    fields: section.fields.map((field) => ({
+      ...fieldSearch[field.key],
+      ...field,
+      hint: field.hint ?? hints[field.key],
+    })),
   }));
 }
 

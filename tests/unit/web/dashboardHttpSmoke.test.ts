@@ -564,7 +564,10 @@ describe("dashboard HTTP shell", () => {
     const ast = ts.createSourceFile("app.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
     const declarations: string[] = [];
     const walk = (node: ts.Node) => {
-      if (ts.isFunctionDeclaration(node) && ["renderModelUsage", "statsModelUsage"].includes(node.name?.text ?? ""))
+      if (
+        ts.isFunctionDeclaration(node) &&
+        ["renderModelUsage", "statsModelUsage", "personaCardHead", "navigationIcon"].includes(node.name?.text ?? "")
+      )
         declarations.push(node.getText(ast));
       if (ts.isVariableDeclaration(node) && ["escapeHtml", "formatUsd"].includes(node.name.getText(ast))) {
         declarations.push(`const ${node.getText(ast)};`);

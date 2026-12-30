@@ -247,8 +247,9 @@ export default {
       interface_nudge_model_unavailable: "Modelo guardado no disponible",
       interface_nudge_no_model: "No hay ningún modelo compatible disponible.",
       interface_nudge_heat: "Heat",
-      interface_nudge_heat_hint:
-        "Las conversaciones recientes determinan el Heat medido. Cuanto mayor sea el Heat efectivo, más frecuentes serán las intervenciones.",
+      interface_nudge_heat_hint: "Cuanto mayor sea el Heat efectivo, más frecuentes serán las intervenciones.",
+      interface_nudge_heat_help:
+        "Las conversaciones recientes determinan el Heat medido. Tomori suma tu ajuste al Heat medido para obtener el Heat efectivo.",
       interface_nudge_measured: "Heat medido",
       interface_nudge_effective: "Heat efectivo · Máx. {max}",
       interface_nudge_adjust: "Ajuste",
@@ -610,7 +611,9 @@ export default {
       interface_settings_search: "Buscar",
       interface_settings_search_placeholder: "Buscar por nombre o descripción...",
       interface_settings_search_count: "{count} resultados",
-      interface_settings_search_limited_count: "{shown} de {count} resultados",
+      interface_settings_search_one: "1 resultado",
+      interface_settings_search_personal: "Personal",
+      interface_settings_search_examples: "Prueba una búsqueda",
       interface_settings_search_empty: "No hay ajustes que coincidan. Prueba con otra palabra.",
       interface_settings_search_partial:
         "No se pudieron cargar algunos ajustes del proveedor. Cierra y vuelve a abrir la búsqueda para reintentar.",
@@ -695,8 +698,9 @@ export default {
       interface_model_routing: "Enrutamiento de modelos",
       interface_connection_fallbacks: "Alternativas",
       interface_personal_models: "Mis modelos principales",
-      interface_personal_models_hint:
-        "Al guardar un modelo, se activa la capacidad de su proveedor personal. Si está desactivada o no tiene un modelo asignado, podrían aplicarse los ajustes del servidor según tus ajustes de alternativas.",
+      interface_personal_models_hint: "Al guardar un modelo, se activa la capacidad de su proveedor personal.",
+      interface_personal_models_routing:
+        "Si una función está desactivada o no tiene un modelo personal asignado, Tomori puede usar la configuración del servidor según tus ajustes de alternativas.",
       interface_personal_model_unassigned: "Sin modelo personal asignado",
       interface_personal_model_enabled: "Modelo personal activado",
       interface_personal_model_disabled: "Modelo personal asignado pero desactivado",
@@ -734,7 +738,9 @@ export default {
       server_model_workspace_unavailable: "Los ajustes de modelos del servidor no están disponibles.",
       interface_logit_bias: "Sesgo de logit",
       interface_logit_bias_hint:
-        "Aumenta o reduce la probabilidad de que aparezcan ciertos tokens en las respuestas generadas. Solo se aplica a los modelos que admiten el sesgo de logit y también puede afectar a las palabras que comparten esos tokens.",
+        "Solo se aplica a los modelos que admiten el sesgo de logit y también puede afectar a las palabras que comparten esos tokens.",
+      interface_logit_bias_effect:
+        "Aumenta o reduce la probabilidad de que aparezcan ciertos tokens en las respuestas generadas.",
       interface_logit_add: "Agregar sesgo",
       interface_logit_import: "Importar JSON",
       interface_logit_import_file: "Archivo JSON",
@@ -787,8 +793,19 @@ export default {
       interface_persona_habits_title: "Formas de dirigirse a los miembros",
       interface_persona_habits_hint:
         "Los miembros eligen una forma de trato en Mis ajustes. Sus propios prefijos y sufijos tienen prioridad.",
+      interface_help_address: "Ejemplo de trato",
+      interface_help_usage: "¿Cómo se calcula el uso?",
+      interface_help_voice: "¿Qué voz se usa?",
+      interface_help_sampling: "¿En qué se diferencian Top P y Top K?",
+      interface_help_bias: "¿Qué efecto tiene el valor del sesgo?",
+      interface_help_summaries: "¿Cómo se usan los resúmenes?",
+      interface_help_duration: "¿Cómo se estima la duración del video?",
+      interface_help_routing: "¿Qué modelo tiene prioridad?",
+      interface_help_fallback: "¿Cuándo se usan los modelos alternativos?",
+      interface_help_heat: "¿Cómo se calcula el Heat?",
+      interface_help_matches: "¿Cómo se comprueban las coincidencias?",
       interface_persona_habits_example:
-        "Por ejemplo, escribe «colega» en Neutro y «princesa» en Femenino. Así, «¡Hola, {user_term}!» se convierte en «¡Hola, princesa!» para quien eligió Femenino y en «¡Hola, colega!» para quien usa Neutro.",
+        "En «¡Hola, {user_term}!», la forma de dirigirse al miembro determina qué palabra se usa.\nNeutro con «colega» → ¡Hola, colega!\nFemenino con «princesa» → ¡Hola, princesa!",
       interface_persona_habits_prefix: "Prefijo",
       interface_persona_habits_suffix: "Sufijo",
       interface_persona_habits_term: "Término de trato",
@@ -1006,6 +1023,7 @@ export default {
       interface_parameter_temperature: "Temperatura",
       interface_parameter_top_p: "Top P",
       interface_parameter_top_k: "Top K",
+      interface_top_k_zero_hint: "En algunos modelos, 0 desactiva este límite.",
       interface_parameter_frequency_penalty: "Penalización por frecuencia",
       interface_parameter_presence_penalty: "Penalización por presencia",
       interface_parameter_min_p: "Min P",
@@ -1106,8 +1124,9 @@ export default {
       endpoint_model_exists: "Ya hay un modelo registrado con este identificador en la conexión.",
       endpoint_model_failed: "No se pudo guardar el modelo del endpoint. Revisa su identificador y sus ajustes.",
       interface_personal_fallbacks: "Mi cadena de modelos alternativos",
-      interface_personal_fallbacks_hint:
-        "De forma predeterminada, si tu modelo personal falla, Tomori prueba estos modelos alternativos en orden. La cadena usa tus propios proveedores y se aplica en todos los servidores.",
+      interface_personal_fallbacks_hint: "La cadena usa tus propios proveedores y se aplica en todos los servidores.",
+      interface_personal_fallbacks_order:
+        "De forma predeterminada, si tu modelo personal falla, Tomori prueba estos modelos alternativos en orden.",
       interface_server_fallbacks: "Cadena de modelos alternativos del servidor",
       interface_server_fallbacks_hint:
         "Modelos de texto de respaldo para el modelo principal del servidor. Los miembros con proveedores personales tienen su propia cadena.",
@@ -1722,7 +1741,7 @@ export default {
       interface_media_motion: "Visor de movimiento",
       interface_motion_video_estimates: "Vista previa de video",
       interface_motion_estimates_hint:
-        "Ejemplos con el tamaño máximo de archivo. La duración depende de la tasa de bits total de la grabación.",
+        "La vista previa divide el tamaño máximo del archivo en bits entre la tasa de bits de ejemplo de cada resolución. Cuanto mayor sea la tasa, más corto será el video para el mismo tamaño.",
       interface_motion_frame_budget: "Máx. de fotogramas de video",
       interface_motion_sheets: "Máx. de cuadrículas",
       interface_motion_long_edge: "Lado más largo",

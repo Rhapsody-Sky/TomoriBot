@@ -482,7 +482,98 @@
   keepNavigation();
 
   // ---- wiring ------------------------------------------------------------------------------
-  const behaviours = { indicator, tilt, split, spark, stagger, track, count: (el) => counter.observe(el) };
+  let helpCount = 0;
+  let tabbing = false;
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    tabbing = true;
+    setTimeout(() => {
+      tabbing = false;
+    }, 0);
+  });
+
+  function help(heading) {
+    const button = heading.querySelector("button");
+    const popup = heading.querySelector("[popover]");
+    popup.id ||= `fx-help-${++helpCount}`;
+    button.setAttribute("aria-describedby", popup.id);
+    button.setAttribute("popovertarget", popup.id);
+    let pinned = false;
+    let timer;
+
+    function position() {
+      const box = button.getBoundingClientRect();
+      if (!box.height || box.bottom < 0 || box.top > innerHeight) {
+        popup.hidePopover();
+        return;
+      }
+      const gap = parseFloat(getComputedStyle(heading).columnGap);
+      const edge = (parseFloat(getComputedStyle(button, "::after").height) - box.height) / 2;
+      const below = innerHeight - box.bottom - edge - 2 * gap;
+      const above = box.top - edge - 2 * gap;
+      const down = popup.scrollHeight <= below || below >= above;
+      popup.style.maxHeight = `${down ? below : above}px`;
+      const left = Math.max(heading.getBoundingClientRect().left, box.left + (box.width - popup.offsetWidth) / 2);
+      popup.style.left = `${Math.max(gap, Math.min(innerWidth - popup.offsetWidth - gap, left))}px`;
+      popup.style.top = `${down ? box.bottom + edge + gap : box.top - edge - gap - popup.offsetHeight}px`;
+    }
+
+    function show() {
+      if (!button.isConnected || !button.getClientRects().length || popup.matches(":popover-open")) return;
+      popup.showPopover();
+      position();
+    }
+
+    function leave(event) {
+      if (event.pointerType !== "mouse") return;
+      clearTimeout(timer);
+      if (!pinned && !button.matches(":focus-visible")) timer = setTimeout(() => popup.hidePopover(), 220);
+    }
+
+    popup.addEventListener("beforetoggle", (event) => {
+      const open = event.newState === "open";
+      button.setAttribute("aria-expanded", String(open));
+      if (!open) {
+        pinned = false;
+        clearTimeout(timer);
+      }
+    });
+    popup.addEventListener("toggle", () => {
+      if (popup.matches(":popover-open")) {
+        window.addEventListener("resize", position);
+        document.addEventListener("scroll", position, true);
+      } else {
+        window.removeEventListener("resize", position);
+        document.removeEventListener("scroll", position, true);
+      }
+    });
+    button.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "mouse" || popup.matches(":popover-open")) return;
+      clearTimeout(timer);
+      timer = setTimeout(show, 250);
+    });
+    button.addEventListener("pointerenter", () => clearTimeout(timer));
+    button.addEventListener("pointerleave", leave);
+    popup.addEventListener("pointerenter", () => clearTimeout(timer));
+    popup.addEventListener("pointerleave", leave);
+    button.addEventListener("focus", () => {
+      if (tabbing) show();
+    });
+    button.addEventListener("blur", () => {
+      if (!popup.matches(":hover")) popup.hidePopover();
+    });
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      clearTimeout(timer);
+      if (pinned) popup.hidePopover();
+      else {
+        show();
+        pinned = true;
+      }
+    });
+  }
+
+  const behaviours = { help, indicator, tilt, split, spark, stagger, track, count: (el) => counter.observe(el) };
 
   function enhance(root = document) {
     const scope = root instanceof Element && root.matches("[data-fx], [data-overflow]") ? [root] : [];

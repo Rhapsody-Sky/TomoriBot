@@ -806,6 +806,11 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
   text-align: end;
 }
 
+#fallback-form .chain > li > strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 #fallback-form .chain > li:nth-last-child(1 of :not([hidden])) {
   padding-block-end: 0;
   border-color: transparent;
@@ -981,45 +986,6 @@ body[data-theme="dark"] [data-dashboard-entry="login"] [data-entry-logo] {
     max-height: 320px;
   }
 }
-.settings-search-results {
-  display: grid;
-  gap: var(--space-2);
-  max-height: 55dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.settings-search-result {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.settings-search-copy {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.settings-search-copy small,
-.settings-search-copy > span {
-  color: var(--muted);
-}
-
-.settings-search-result:hover,
-.settings-search-result:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
-}
-
 .settings-search-spotlight {
   position: fixed;
   inset: auto;

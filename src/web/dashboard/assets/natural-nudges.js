@@ -101,8 +101,9 @@
       titleText,
       hint,
       body,
+      help,
     ) => `<form class="card" data-fx="track" data-nudge-form="${name}" data-settings-key="nudge-${name}">
-      ${head(titleText, hint)}<div class="stack">${body}</div>${actions(ui("save"))}</form>`;
+      ${head(titleText, hint, "", help)}<div class="stack">${body}</div>${actions(ui("save"))}</form>`;
     const toggle = (label, enabled) =>
       `<label class="toggle">${fieldLabel(label)}<input type="checkbox" name="enabled"${enabled ? " checked" : ""}></label>`;
     const inputField = (label, content, hint) => `<label class="field">${fieldLabel(label, hint)}${content}</label>`;
@@ -199,7 +200,7 @@
             </div>${actions(ui("save"))}
           </form><div class="col">${modeMarkup("idle")}${modeMarkup("active")}</div></div>
         </section>
-        <section class="stage" id="nudge-panel-models" role="tabpanel" aria-labelledby="nudge-models">
+        <section class="stage" id="nudge-panel-models" role="tabpanel" data-search-priority="low" data-search-alias="nudge model, nudges model, natural nudge model, Nudge Modell, Nudge Modelle" aria-labelledby="nudge-models">
           <div class="card-columns">${modelsMarkup("planner")}${modelsMarkup("checker")}</div>
         </section>
         <section class="stage" id="nudge-panel-advanced" role="tabpanel" aria-labelledby="nudge-advanced">
@@ -214,6 +215,7 @@
               <div class="row"><p>${c("adjust")} <strong data-nudge-offset></strong></p>
                 ${displayStep(-5, "heat_down")}${displayStep(5, "heat_up")}
               </div><input type="hidden" name="offset" value="${settings.heat.offset}">`,
+              { label: ui("help_heat"), paragraphs: [ui("nudge_heat_help")] },
             )}
             ${form(
               "weights",

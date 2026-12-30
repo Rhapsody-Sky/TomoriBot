@@ -241,8 +241,9 @@ export default {
       interface_nudge_model_unavailable: "Saved model unavailable",
       interface_nudge_no_model: "A compatible model is unavailable.",
       interface_nudge_heat: "Heat",
-      interface_nudge_heat_hint:
-        "Recent conversations set measured heat. Higher effective heat makes nudges more frequent.",
+      interface_nudge_heat_hint: "Higher effective heat makes nudges more frequent.",
+      interface_nudge_heat_help:
+        "Recent conversations set measured heat. Tomori adds your adjustment to the measured heat to get the effective heat.",
       interface_nudge_measured: "Measured heat",
       interface_nudge_effective: "Effective heat · max {max}",
       interface_nudge_adjust: "Adjustment",
@@ -596,7 +597,9 @@ export default {
       interface_settings_search: "Search",
       interface_settings_search_placeholder: "Search by name or description...",
       interface_settings_search_count: "{count} results",
-      interface_settings_search_limited_count: "{shown} of {count} results",
+      interface_settings_search_one: "1 result",
+      interface_settings_search_personal: "Personal",
+      interface_settings_search_examples: "Try a search",
       interface_settings_search_empty: "No matching settings. Try a different word.",
       interface_settings_search_partial:
         "Some provider settings could not be loaded. Close and reopen search to retry.",
@@ -674,8 +677,9 @@ export default {
       interface_model_routing: "Model routing",
       interface_connection_fallbacks: "Fallbacks",
       interface_personal_models: "My primary models",
-      interface_personal_models_hint:
-        "Saving a model enables its personal provider capability. When it is disabled or unassigned, server settings may apply depending on your fallback settings.",
+      interface_personal_models_hint: "Saving a model enables its personal provider capability.",
+      interface_personal_models_routing:
+        "If a capability is off or has no personal model, Tomori may use server settings depending on your fallback preferences.",
       interface_personal_model_unassigned: "No personal model assigned",
       interface_personal_model_enabled: "Personal model enabled",
       interface_personal_model_disabled: "Personal model assigned but disabled",
@@ -713,7 +717,8 @@ export default {
       server_model_workspace_unavailable: "The server's model settings are unavailable.",
       interface_logit_bias: "Logit bias",
       interface_logit_bias_hint:
-        "Make selected tokens more or less likely in generated replies. This only affects models that support logit bias and can also affect words that share those tokens.",
+        "Logit bias requires a compatible model. It can affect other words that use the same tokens.",
+      interface_logit_bias_effect: "Make selected tokens more or less likely in generated replies.",
       interface_logit_add: "Add bias",
       interface_logit_import: "Import JSON",
       interface_logit_import_file: "JSON file",
@@ -763,8 +768,19 @@ export default {
       interface_persona_habits_title: "Naming habits",
       interface_persona_habits_hint:
         "Members choose an addressing style in My settings. Their own prefix and suffix take priority.",
+      interface_help_address: "Address term example",
+      interface_help_usage: "How is usage calculated?",
+      interface_help_voice: "Which voice is used?",
+      interface_help_sampling: "How do Top P and Top K differ?",
+      interface_help_bias: "What does the bias value do?",
+      interface_help_summaries: "How are summaries used?",
+      interface_help_duration: "How is video length estimated?",
+      interface_help_routing: "Which model takes priority?",
+      interface_help_fallback: "When are backup models used?",
+      interface_help_heat: "How is heat calculated?",
+      interface_help_matches: "How are matches checked?",
       interface_persona_habits_example:
-        "For example, enter “friend” under Neutral and “princess” under Feminine. Then “Hello, {user_term}!” becomes “Hello, princess!” for a member who chose Feminine and “Hello, friend!” for a member using Neutral.",
+        "In “Hello, {user_term}!” the address term depends on the style the member chose.\nNeutral with “friend” → Hello, friend!\nFeminine with “princess” → Hello, princess!",
       interface_persona_habits_prefix: "Prefix",
       interface_persona_habits_suffix: "Suffix",
       interface_persona_habits_term: "Address term",
@@ -977,6 +993,7 @@ export default {
       interface_parameter_temperature: "Temperature",
       interface_parameter_top_p: "Top P",
       interface_parameter_top_k: "Top K",
+      interface_top_k_zero_hint: "Zero may disable this limit.",
       interface_parameter_frequency_penalty: "Frequency penalty",
       interface_parameter_presence_penalty: "Presence penalty",
       interface_parameter_min_p: "Min P",
@@ -1069,8 +1086,9 @@ export default {
       endpoint_model_exists: "A model with this identifier is already registered on this connection.",
       endpoint_model_failed: "The endpoint model could not be saved. Check its identifier and settings.",
       interface_personal_fallbacks: "My model fallback chain",
-      interface_personal_fallbacks_hint:
-        "By default, Tomori tries these backup models in order when your personal model fails. This chain uses your own providers and applies across servers.",
+      interface_personal_fallbacks_hint: "This chain uses your own providers and applies across servers.",
+      interface_personal_fallbacks_order:
+        "By default, Tomori tries these backup models in order when your personal model fails.",
       interface_server_fallbacks: "Server model fallback chain",
       interface_server_fallbacks_hint:
         "Backup text models for the server's primary model. Members with personal providers have their own chain.",
@@ -1638,7 +1656,7 @@ export default {
       interface_media_motion: "Motion Viewer",
       interface_motion_video_estimates: "Video preview",
       interface_motion_estimates_hint:
-        "Examples at the file size limit. Duration depends on the total bitrate of the recording.",
+        "The preview divides the file size limit in bits by the example bitrate for each resolution. A higher bitrate means a shorter video for the same file size.",
       interface_motion_frame_budget: "Max. video frames",
       interface_motion_sheets: "Max. sheets",
       interface_motion_long_edge: "Longest edge",

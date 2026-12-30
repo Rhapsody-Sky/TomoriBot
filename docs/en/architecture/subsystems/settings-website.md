@@ -28,7 +28,9 @@ Skill edits and deletes use the repository's revision guard. The short-term memo
 
 Keep authentication and HTTP translation in `routes/`. Reuse Discord operations or repository transactions for validation, persistence and cache invalidation. Add a guild action to the appropriate route group so local and remote execution share the same checks. Keep session, cookie and OAuth operations on the primary. Do not send secrets to the browser or store request bodies in the cache bus or logs.
 
-`settingsCatalog.ts` describes editable settings and validates section patches. The browser builds search destinations from the catalog and actual form placement. Keep hidden settings attached to their controlling field. The dashboard text uses the web locale independently of bot preferences. User-authored pages and prompts retain their original language.
+`settingsCatalog.ts` describes editable settings and validates section patches. The dashboard text uses the web locale independently of bot preferences. User-authored pages and prompts retain their original language.
+
+The dashboard builds the search index from the current user's navigation, the settings catalog and the forms available in that workspace. Keep hidden settings attached to their controlling field. Add comma-separated synonyms to `data-search-alias` on the field or panel. Set `data-search-priority` to `high` for a common destination or `low` for a specialized one. The closest priority wins and the default is `normal`. For catalog fields, set `searchAlias` and `searchPriority` in `settingsCatalog.ts` so search can read them before the form opens. Each page forms one collapsible group, ranked by its strongest match. Search keeps all matching destinations.
 
 `DashboardSiteRepository` owns the installation-wide pages and links. Fresh databases use the final schema. Upgrades add only missing columns and fill unset visibility flags. An existing placement choice survives subsequent starts. The downgrade refuses to flatten different login and sidebar choices or drop populated pages.
 

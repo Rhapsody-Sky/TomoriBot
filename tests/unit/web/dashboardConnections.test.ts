@@ -111,6 +111,7 @@ describe("dashboard connections", () => {
         "resolveSettingsPanel",
         "searchPanelLocator",
         "buildSettingsSearchIndex",
+        "providerPanels",
         "filterSettingsSearch",
         "renderPersonaVoiceFields",
         "renderLiveVoiceField",
@@ -161,6 +162,7 @@ describe("dashboard connections", () => {
       {
         state,
         ui: String,
+        channelAllowlistSearch: {},
         profileTabs: { profile: "user-round", privacy: "brain", conversation: "message-circle" },
         moderationTabs: { quotas: ["moderation_quotas"] },
         moderationQuotaTypes: ["text", "image", "video"],
@@ -640,16 +642,18 @@ describe("dashboard connections", () => {
     expect(available(fromHash("#channel-settings"))).toBe("overview");
   });
 
-  it("reports the number of visible results when dashboard search exceeds its limit", async () => {
+  it("groups all matches without truncating large result sets", async () => {
     await initializeLocalizer();
     const source = await Promise.all(["filterSettingsSearch", "updateSettingsSearch"].map(dashboardFunction));
     const entries = Array.from({ length: 61 }, (_, i) => ({
       title: `Setting ${i + 1}`,
       path: "Personas",
+      group: i < 60 ? "A" : "B",
+      view: i < 60 ? "a" : "b",
       hint: i < 60 ? "Channel" : "",
     }));
     const input = { value: "" };
-    const list = { innerHTML: "" };
+    const list = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
     const count = { textContent: "" };
     const elements: Record<string, object> = { input, "[data-search-results]": list, "[data-search-count]": count };
     const dialog = { querySelector: (selector: string) => elements[selector] };
@@ -658,18 +662,22 @@ describe("dashboard connections", () => {
     const update = runInNewContext(`${source.join("\n")}\nupdateSettingsSearch`, {
       state: {},
       settingsSearchEntries: entries,
+      navigationIcons: {},
+      navigationIcon: String,
       ui: copy,
       escapeHtml: String,
     }) as (dialog: object) => void;
     for (const [query, shown, key, variables] of [
-      ["Personas", 60, "settings_search_limited_count", { shown: 60, count: 61 }],
+      ["Setting", 61, "settings_search_count", { count: 61 }],
       ["Channel", 60, "settings_search_count", { count: 60 }],
-      ["Missing title", 0, "settings_search_empty", undefined],
+      ["Setting 61", 1, "settings_search_one", undefined],
+      ["Missing title", 0, "settings_search_count", { count: 0 }],
     ] as const) {
       input.value = query;
       update(dialog);
       expect(list.innerHTML.match(/data-settings-search-result=/g) ?? []).toHaveLength(shown);
       expect(count.textContent).toBe(copy(key, variables));
+      expect(list.innerHTML.match(/data-search-group /g) ?? []).toHaveLength(shown === 61 ? 2 : Number(shown > 0));
     }
   });
 
@@ -684,7 +692,12 @@ describe("dashboard connections", () => {
     const input = { value: "models", focus: () => focusCalls.push("input") };
     const list = {
       innerHTML: "",
-      children: entries.map(({ title }) => ({ focus: () => focusCalls.push(title) })),
+      querySelectorAll: () => [],
+      querySelector: (selector: string) => {
+        const match = selector.match(/data-settings-search-result="(\d+)"/);
+        if (!match) return null;
+        return { focus: () => focusCalls.push(entries[Number(match[1])].title) };
+      },
     };
     const elements: Record<string, object> = {
       input,
@@ -695,6 +708,8 @@ describe("dashboard connections", () => {
     const update = runInNewContext(`${source.join("\n")}\nupdateSettingsSearch`, {
       state: {},
       settingsSearchEntries: entries,
+      navigationIcons: {},
+      navigationIcon: String,
       ui: String,
       escapeHtml: String,
     }) as (dialog: object, entry: object) => void;
@@ -1004,6 +1019,11 @@ describe("dashboard connections", () => {
     const serverSettings = { title: "Server Settings", path: "Server Settings", hint: "" };
     const crossServerMemory = { title: "Cross-server short-term memory", path: "My settings", hint: "" };
     expect(filter([crossServerMemory, serverSettings], "server settings")[0]).toBe(serverSettings);
+    const special = { title: "Model", path: "Automation", priority: "low" };
+    const general = { title: "Primary models", path: "Server", priority: "high", alias: "model, Hauptmodell" };
+    expect(filter([special, general], "model")).toEqual([general, special]);
+    expect(filter([special, general], "Hauptmodell")).toEqual([general]);
+    expect(filter([special, general], "automation model")).toEqual([special]);
   });
 
   it("puts sprite editing and deletion in the dialog and keeps the tile a single action", async () => {
@@ -1148,7 +1168,8 @@ describe("dashboard connections", () => {
   it("renders a widened PostgreSQL REAL value without floating-point noise", async () => {
     const format = await dashboardFunction("formatStoredParameterValue");
     const field = await dashboardFunction("renderSettingField");
-    const render = runInNewContext(`${format}; ${field}; renderSettingField`, {
+    const attributes = await dashboardFunction("searchAttributes");
+    const render = runInNewContext(`${format}; ${attributes}; ${field}; renderSettingField`, {
       escapeHtml: String,
       fieldLabel: String,
     }) as (field: object, value: number | null) => string;

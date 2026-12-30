@@ -223,6 +223,8 @@
     {
       id: "models",
       labelKey: "settings_models_group",
+      searchAlias: "sampling, model settings, Modellparameter, Samplingparameter",
+      searchPriority: "high",
       icon: "sliders-horizontal",
       panels: [
         {
@@ -232,7 +234,7 @@
             { section: "chat", fields: ["model_randomizer_enabled"] },
           ],
         },
-        { section: "sampling" },
+        { section: "sampling", helpTitle: "help_sampling", helpFields: ["llm_top_p", "llm_top_k"] },
       ],
     },
     {
@@ -278,6 +280,8 @@
         },
         {
           section: "stm",
+          helpTitle: "help_summaries",
+          helpFields: ["refresh_cadence", "render_mode"],
           sources: [{ section: "capabilities", fields: ["short_term_memory_enabled"] }, { section: "stm" }],
         },
       ],
@@ -311,11 +315,25 @@
         {
           section: "speech",
           mediaTab: "media_voice",
+          searchAlias:
+            "voice, voice processing, audio, tts, speech to text, stt, transcribe, Sprachverarbeitung, Spracherkennung",
+          searchPriority: "high",
           sources: [{ section: "capabilities", fields: ["voice_message_enabled"] }, { section: "speech" }],
         },
-        { section: "novelai", mediaTab: "media_novelai" },
-        { section: "motionViewer", mediaTab: "media_motion" },
-        { section: "skills", mediaTab: "media_skills", serverOnly: true, sources: [] },
+        { section: "novelai", mediaTab: "media_novelai", searchAlias: "nai, novel ai, nai sampler" },
+        {
+          section: "motionViewer",
+          mediaTab: "media_motion",
+          searchAlias:
+            "motion viewer, gif viewer, video viewer, contact sheet, video, gif, Kontaktbogen, Videovorschau",
+        },
+        {
+          section: "skills",
+          mediaTab: "media_skills",
+          searchAlias: "skills, saved prompts, prompt library, gespeicherte Prompts, Promptvorlagen",
+          serverOnly: true,
+          sources: [],
+        },
       ],
     },
     {
@@ -425,18 +443,6 @@
     persona?.avatarUrl
       ? `${persona.avatarUrl}${persona.avatarUrl.includes("?") ? "&" : "?"}v=${state.avatarRevision}`
       : "";
-
-  const personaAvatar = (persona, extraClass = "") => {
-    const initial =
-      String(persona?.nickname || "?")
-        .trim()
-        .slice(0, 1) || "?";
-    const classes = `persona-avatar${extraClass ? ` ${extraClass}` : ""}`;
-    const avatarUrl = personaAvatarUrl(persona);
-    return avatarUrl
-      ? `<img src="${escapeHtml(avatarUrl)}" alt="" class="${classes}" data-avatar-fallback="${escapeHtml(initial)}">`
-      : `<span class="${classes} persona-avatar-fallback">${escapeHtml(initial)}</span>`;
-  };
 
   const toast = (message, kind = "success") => {
     const element = document.createElement("div");
@@ -925,28 +931,53 @@
         {
           title: ui("nav_server"),
           links: [
-            { view: "overview", title: ui("overview_title"), hint: ui("overview_hint") },
-            { view: "personas", title: ui("personas_title") },
-            { view: "lorebooks", title: ui("server_lorebooks") },
+            {
+              view: "overview",
+              title: ui("overview_title"),
+              hint: ui("overview_hint"),
+              alias: "overview, home, start, Übersicht, Startseite",
+            },
+            {
+              view: "personas",
+              title: ui("personas_title"),
+              alias: "characters, persona, characters list, Charaktere, Figuren",
+            },
+            {
+              view: "lorebooks",
+              title: ui("server_lorebooks"),
+              alias: "world info, lorebook, lore book, Weltwissen, Wissensbuch",
+            },
             ...(isDirectMessage
               ? []
-              : [{ view: "personal-spotlights", title: ui("spotlights"), hint: ui("spotlights_hint") }]),
+              : [
+                  {
+                    view: "personal-spotlights",
+                    title: ui("spotlights"),
+                    hint: ui("spotlights_hint"),
+                    alias: "personal spotlights, spotlight, persönliche Spotlights",
+                  },
+                ]),
           ],
         },
         {
           account: true,
           title: ui("account"),
           links: [
-            { view: "profile", title: ui("my_settings") },
+            {
+              view: "profile",
+              title: ui("my_settings"),
+              alias: "my settings, my profile, account, profile settings, mein Profil, mein Konto, meine Einstellungen",
+            },
             {
               view: "personal-memory",
               title: ui("my_memories"),
-              alias: ui("global_memory"),
+              alias: `${ui("global_memory")}, my memories, global memory, personal memory, meine Erinnerungen, globales Gedächtnis`,
               hint: ui("global_memory_hint"),
             },
             {
               view: "personal-providers",
               title: ui("nav_personal_providers"),
+              alias: "my providers, personal providers, my keys, meine Anbieter, persönliche Anbieter",
               scope: "personal",
               providerPanel: "connections",
             },
@@ -957,19 +988,40 @@
         groups.push({
           title: ui("nav_server_administration"),
           links: [
-            { view: "settings", title: ui("nav_server_settings"), settingsGroup: "conversation" },
+            {
+              view: "settings",
+              title: ui("nav_server_settings"),
+              alias: "server settings, server config, Servereinstellungen, Serverkonfiguration",
+              settingsGroup: "conversation",
+            },
             ...(isDirectMessage
               ? []
-              : [{ view: "channel-settings", title: ui("channel_settings"), channelTab: "settings" }]),
+              : [
+                  {
+                    view: "channel-settings",
+                    title: ui("channel_settings"),
+                    alias: "channel settings, channel overrides, Kanaleinstellungen",
+                    channelTab: "settings",
+                  },
+                ]),
             {
               view: "server-providers",
               title: ui("nav_server_providers"),
-              alias: ui("server_providers_alias"),
+              alias: `${ui("server_providers_alias")}, server providers, providers & models, Serveranbieter, Anbieter und Modelle`,
               scope: "server",
               providerPanel: "connections",
             },
             ...(isDirectMessage ? [] : [{ view: "moderation", title: ui("moderation"), moderationTab: "roles" }]),
-            ...(isDirectMessage ? [] : [{ view: "natural-nudges", title: ui("nudge_title"), hint: ui("nudge_hint") }]),
+            ...(isDirectMessage
+              ? []
+              : [
+                  {
+                    view: "natural-nudges",
+                    title: ui("nudge_title"),
+                    hint: ui("nudge_hint"),
+                    alias: "natural nudges, nudges, spontaneous messages, spontane Nachrichten",
+                  },
+                ]),
           ],
         });
       }
@@ -1578,17 +1630,30 @@
 
   function buildSettingsSearchIndex() {
     const entries = dashboardNavigation().flatMap(({ title, links }) =>
-      links.map((link) => ({ path: title, targets: [{ selector: "h1" }], ...link })),
+      links.map((link) => ({ path: title, page: true, targets: [{ selector: "h1" }], ...link })),
     );
+    const navigation = new Map(entries.map((entry) => [entry.view, entry]));
+    const indexed = new Set();
+    function finish() {
+      for (const entry of entries) {
+        const link = navigation.get(entry.view);
+        entry.group = link.title;
+        entry.context = [link.alias, entry.scope, entry.context].filter(Boolean).join(" ");
+      }
+      return entries;
+    }
     const addMarkup = (html, { panelTargets = [], ...route }, path) => {
       const template = document.createElement("template");
       template.innerHTML = html;
       for (const element of template.content.querySelectorAll(
         "label.field, label.toggle, .field[id], h2, h3, legend, [data-openrouter-model-add], [data-endpoint-model-add]",
       )) {
-        if (element.closest(".entry-list, [data-persona-entries], .chat, .chat-dock")) continue;
+        if (element.closest(".entry-list, [data-persona-entries], .chat, .chat-dock, [data-persona-chip-editor]"))
+          continue;
         const title = settingSearchText(element);
         if (!title) continue;
+        const heading = /^(H2|H3|LEGEND)$/i.test(element.tagName);
+        if (heading && route.providerPanel === "models" && title === ui("primary_models")) continue;
         const hint = element.querySelector("small")?.textContent || "";
         const name = element.querySelector('[name]:not([type="hidden"])')?.getAttribute("name");
         if (route.lorebookEntryField && !name) continue;
@@ -1636,22 +1701,28 @@
           dialog,
           title,
           hint,
-          alias: element.dataset.searchAlias,
+          alias: element.dataset.searchAlias || (heading ? panel?.dataset?.searchAlias : undefined),
+          icon: element.dataset.searchIcon || (heading && panel?.dataset?.searchIcon) || route.icon,
+          priority: element.closest("[data-search-priority]")?.dataset.searchPriority || route.priority,
+          context: [route.context, !heading && panel?.dataset?.searchAlias].filter(Boolean).join(" "),
+          qualifier: habitForm || resetGroup || (route.nudgeTab === "models" && name) ? groupTitle : route.qualifier,
           targets,
           path:
             groupTitle && !path.endsWith(` / ${groupTitle}`) && groupTitle !== title ? `${path} / ${groupTitle}` : path,
           providerRegistration,
         };
-        if (
-          !entries.some(
-            (existing) =>
-              existing.personaId === entry.personaId &&
-              existing.path === entry.path &&
-              existing.title === title &&
-              existing.dialog === dialog,
-          )
-        )
-          entries.push(entry);
+        const key = JSON.stringify([
+          entry.view,
+          entry.personaId,
+          entry.connection,
+          entry.path,
+          title,
+          dialog,
+          providerRegistration,
+        ]);
+        if (indexed.has(key)) continue;
+        indexed.add(key);
+        entries.push(entry);
       }
     };
     const page = (view, title, extra = {}) =>
@@ -1689,7 +1760,7 @@
         );
       }
     }
-    if (!state.overview) return entries;
+    if (!state.overview) return finish();
     if (state.nudgeSettings && state.overview.canManage && !state.overview.guild.isDirectMessage) {
       const template = document.createElement("template");
       template.innerHTML = window.TomoriNaturalNudges.settingsMarkup(
@@ -1701,12 +1772,20 @@
         const title = settingSearchText(button);
         const path = ui("nudge_title");
         const panel = template.content.getElementById(button.getAttribute("aria-controls"));
-        page("natural-nudges", title, { path, nudgeTab, targets: [{ selector: `#${CSS.escape(button.id)}` }] });
+        const priority = panel.dataset.searchPriority;
+        page("natural-nudges", title, {
+          path,
+          nudgeTab,
+          priority,
+          alias: panel.dataset.searchAlias,
+          targets: [{ selector: `#${CSS.escape(button.id)}` }],
+        });
         addMarkup(
           panel.innerHTML,
           {
             view: "natural-nudges",
             nudgeTab,
+            priority,
             searchRoot: `#${CSS.escape(panel.id)}`,
             panelTargets: [`#${CSS.escape(panel.id)}`],
           },
@@ -1716,12 +1795,14 @@
     }
     const statsPath = `${ui("overview_title")} / ${ui("stats_title")}`;
     page("overview", ui("stats_title"), {
+      alias: "statistics, usage, analytics, charts, Statistiken, Verbrauch, Diagramme",
       path: ui("overview_title"),
       targets: [{ selector: '[data-history-timeframe][aria-selected="true"]' }],
     });
     page("overview", ui("stats_custom"), {
       path: statsPath,
       statsRangeEditing: true,
+      alias: "custom range, date range, Zeitraum, Datumsbereich",
       targets: [{ name: "from" }, { selector: '[data-history-timeframe][aria-selected="true"]' }],
     });
     for (const profileTab of Object.keys(profileTabs))
@@ -1729,6 +1810,7 @@
     page("personal-memory", ui("personal_stm"), {
       path: ui("my_memories"),
       hint: ui("personal_stm_hint"),
+      alias: "personal stm, personal short term memory, persönliches Kurzzeitgedächtnis",
       targets: [{ selector: "#personal-stm" }],
     });
     if (!state.overview.guild.isDirectMessage) {
@@ -1744,10 +1826,12 @@
     }
     if (state.overview.canManage) {
       if (!state.overview.guild.isDirectMessage) {
-        for (const [moderationTab, [key]] of Object.entries(moderationTabs)) {
+        for (const [moderationTab, [key, icon, alias]] of Object.entries(moderationTabs)) {
           page("moderation", ui(key), {
             moderationTab,
             path: ui("moderation"),
+            icon,
+            alias,
             targets: [{ selector: `#moderation-tab-${moderationTab}` }],
           });
         }
@@ -1763,8 +1847,15 @@
     if (state.overview.canManage && state.overview.settings) {
       const { catalog } = state.overview.settings;
       for (const group of settingsGroups) {
-        const route = { view: "settings", settingsGroup: group.id };
+        const route = { view: "settings", settingsGroup: group.id, icon: group.icon };
         const path = `${ui("nav_server_settings")} / ${ui(group.labelKey)}`;
+        page("settings", ui(group.labelKey), {
+          ...route,
+          path: ui("nav_server_settings"),
+          alias: group.searchAlias,
+          priority: group.searchPriority,
+          targets: [{ selector: `#server-settings-${group.id}` }],
+        });
         for (const panel of group.panels) {
           if (panel.serverOnly && state.overview.guild.isDirectMessage) continue;
           const resolved = resolveSettingsPanel(panel, catalog);
@@ -1775,7 +1866,13 @@
             const title = ui(panel.mediaTab);
             destination = { ...route, mediaSection: panel.section };
             sectionPath = `${path} / ${title}`;
-            page("settings", title, { ...destination, path, targets: [{ selector: `#media-tab-${panel.section}` }] });
+            page("settings", title, {
+              ...destination,
+              path,
+              alias: panel.searchAlias,
+              priority: panel.searchPriority,
+              targets: [{ selector: `#media-tab-${panel.section}` }],
+            });
           }
           if (panel.section === "skills") {
             page("settings", ui("skills_title"), {
@@ -1789,12 +1886,13 @@
           const { key, title, description, sources } = resolved;
           const card = `[data-server-settings-content] [data-settings-key="${CSS.escape(key)}"]`;
           const panelPath = sectionPath.endsWith(` / ${title}`) ? sectionPath : `${sectionPath} / ${title}`;
-          page("settings", title, {
-            ...destination,
-            path: sectionPath,
-            hint: description,
-            targets: [{ selector: card }],
-          });
+          if (!panel.mediaTab || title !== ui(panel.mediaTab))
+            page("settings", title, {
+              ...destination,
+              path: sectionPath,
+              hint: description,
+              targets: [{ selector: card }],
+            });
           for (const { fields } of sources) {
             for (const field of fields) {
               const selector = `${card} [data-setting-field="${CSS.escape(field.key)}"]`;
@@ -1802,6 +1900,8 @@
                 ...destination,
                 path: panelPath,
                 hint: field.hint || "",
+                alias: field.searchAlias,
+                priority: field.searchPriority,
                 targets: [{ selector }, { selector: card }],
               });
               if (field.type === "multiselect") {
@@ -1828,6 +1928,8 @@
           page("settings", ui("tool_phrases"), {
             ...route,
             mediaSection: "capabilities",
+            alias:
+              "regex, regexp, regular expression, tool triggers, phrase triggers, reguläre Ausdrücke, Werkzeugauslöser",
             path: `${path} / ${ui("media_general")}`,
             targets: [{ selector: "#tool-phrase-panel" }],
           });
@@ -1856,17 +1958,22 @@
               title: field.label,
               hint: field.hint,
               path,
+              alias: field.searchAlias,
+              priority: field.searchPriority,
               targets: [{ name: key }, { selector: "[data-channel-panel]", hasName: key }],
             });
         }
         addMarkup(renderChannelOverrides(), route, path);
         page("channel-settings", ui("channel_allowlisted"), {
           channelTab: "allowlist",
+          alias: channelAllowlistSearch.searchAlias,
+          priority: channelAllowlistSearch.searchPriority,
           path,
           targets: [{ selector: "[data-channel-allowlist]" }],
         });
         page("channel-settings", ui("channel_personas"), {
           ...route,
+          alias: "allowed personas, persona permissions, Persona Rechte, erlaubte Charaktere",
           path,
           targets: [{ selector: "[data-channel-personas]" }],
         });
@@ -1899,6 +2006,9 @@
           const path = section.views ? `${sectionPath} / ${panel.title}` : sectionPath;
           page("personas", panel.title, {
             ...destination,
+            alias: panel.alias,
+            priority: panel.priority,
+            icon: section.icon,
             path: section.views ? sectionPath : personaPath,
             searchRoot: undefined,
             targets: [{ selector: `#persona-tab-${panel.id}` }],
@@ -1921,6 +2031,7 @@
               addMarkup(renderPersonaBehaviour(persona), destination, path);
               page("personas", ui("persona_model_title"), {
                 ...destination,
+                alias: "persona model, character model, text model, LLM, KI Modell, Textmodell, Charaktermodell",
                 path,
                 targets: [{ name: "modelId" }, { selector: "[data-persona-text-model]" }],
                 hint: ui("persona_model_hint"),
@@ -1930,11 +2041,13 @@
               page("personas", ui("persona_nudge_talkativeness"), {
                 ...destination,
                 path,
+                alias: "talkativeness, talkativity, chattiness, Redseligkeit, Gesprächigkeit",
                 targets: [{ name: "level" }, { selector: '[data-nudge-form="persona-level"]' }],
               });
               page("personas", ui("persona_nudge_interests"), {
                 ...destination,
                 path,
+                alias: "interests, hobbies, Themen, Interessen",
                 targets: [{ selector: "[data-persona-nudge-interests]" }],
               });
               page("personas", ui("nudge_idle"), {
@@ -1966,16 +2079,15 @@
       const view = `${scope === "personal" ? "personal" : "server"}-providers`;
       const path = ui(`nav_${scope}_providers`);
       const data = state.providerData[scope];
-      const hasModels = scope !== "personal" || !data || providerConnections(data).length > 0;
-      for (const [panel, key] of [
-        ["connections", "connections"],
-        ["models", "primary_models"],
-        ["fallbacks", "connection_fallbacks"],
-      ])
+      const hasModels = scope === "server" || (data && providerConnections(data).length > 0);
+      for (const { id: panel, label, icon, searchAlias, searchPriority } of providerPanels(scope))
         if (panel === "connections" || hasModels)
-          page(view, ui(key), {
+          page(view, ui(label), {
             scope,
             providerPanel: panel,
+            icon,
+            priority: searchPriority,
+            alias: searchAlias,
             path,
             targets: [{ selector: `#${scope}-providers-${panel}` }],
           });
@@ -1983,7 +2095,7 @@
       for (const connection of providerConnections(data))
         addMarkup(
           renderConnectionDetail(data, scope, connection),
-          { view, scope, providerPanel: "connections", connection: connection.key },
+          { view, scope, providerPanel: "connections", connection: connection.key, qualifier: connection.name },
           `${path} / ${connection.name}`,
         );
       const template = document.createElement("template");
@@ -2021,62 +2133,140 @@
           `${path} / ${ui("primary_models")}`,
         );
     }
-    return entries;
+    return finish();
   }
 
   function filterSettingsSearch(entries, query) {
-    const normalize = (value) => value.toLocaleLowerCase().replace(/(\p{L})-(?=\p{L})/gu, "$1");
-    const needle = normalize(query.trim());
-    const words = needle.split(/\s+/).filter(Boolean);
-    return entries
-      .map((entry) => {
-        const title = normalize(entry.title);
-        const aliases = entry.alias ? normalize(entry.alias).split("\n") : [];
-        const location = normalize(`${title} ${entry.path}`);
-        const text = normalize(`${location} ${aliases.join(" ")} ${entry.hint || ""}`);
-        return {
-          entry,
-          score: words.every((word) => text.includes(word))
-            ? title === needle
-              ? 3
-              : aliases.includes(needle) ||
-                  (words.some((word) => title.includes(word)) && words.every((word) => location.includes(word)))
-                ? 2
-                : 1
-            : 0,
-        };
-      })
-      .filter(({ score }) => score > 0)
-      .sort((a, b) => b.score - a.score)
-      .map(({ entry }) => entry);
+    const normalize = (text) =>
+      text
+        .toLowerCase()
+        .normalize("NFKC")
+        .replace(/ä/g, "ae")
+        .replace(/ö/g, "oe")
+        .replace(/ü/g, "ue")
+        .replace(/ß/g, "ss")
+        .replace(/\b(models|modell|modelle)\b/g, "model")
+        .replace(/[-_\s]+/g, " ")
+        .trim();
+    const needle = normalize(query);
+    if (!needle) return entries;
+    const words = needle.split(" ");
+    const matches = [];
+    for (const entry of entries) {
+      const title = normalize(entry.title);
+      const aliases = entry.alias ? entry.alias.split(/[,|\n]/).map(normalize) : [];
+      const names = [title, ...aliases].join(" ");
+      const context = normalize(`${entry.path} ${entry.context || ""}`);
+      const inName = (word) => names.includes(word);
+      const inLocation = (word) => inName(word) || context.includes(word);
+      let score;
+      if (title === needle || aliases.includes(needle)) score = 24;
+      else if (words.every(inName)) score = words.every((word) => title.includes(word)) ? 18 : 16;
+      else if (words.every(inLocation) && words.some(inName)) score = 13;
+      else if (
+        words.every(inLocation) &&
+        entry.qualifier &&
+        words.some((word) => normalize(entry.qualifier).includes(word))
+      )
+        score = 7;
+      else {
+        const hint = normalize(entry.hint || "");
+        if (
+          !words.some((word) => hint.includes(word)) ||
+          !words.every((word) => inLocation(word) || hint.includes(word))
+        )
+          continue;
+        score = 1;
+      }
+      if (score >= 13) {
+        if (entry.priority === "high") score += 4;
+        if (entry.priority === "low" && score >= 16) score -= 7;
+        if (entry.scope === "server") score++;
+        if (entry.page) score++;
+      }
+      matches.push({ entry, score });
+    }
+    return matches.sort((a, b) => b.score - a.score).map((match) => match.entry);
   }
 
   function updateSettingsSearch(dialog, focusedEntry) {
-    const matches = filterSettingsSearch(settingsSearchEntries, dialog.querySelector("input").value);
-    const visibleMatches = matches.slice(0, 60);
+    const input = dialog.querySelector("input");
+    const query = input.value.trim();
+    const matches = query ? filterSettingsSearch(settingsSearchEntries, query) : [];
     const list = dialog.querySelector("[data-search-results]");
-    list.innerHTML = visibleMatches
-      .map((entry) => {
-        const persona = state.overview?.personas.find((persona) => persona.personaId === entry.personaId);
-        return `<button type="button" class="settings-search-result" data-settings-search-result="${settingsSearchEntries.indexOf(entry)}">${persona ? personaAvatar(persona, "avatar") : ""}<span class="settings-search-copy"><strong>${escapeHtml(entry.title)}</strong><small>${escapeHtml(entry.path)}</small>${entry.hint ? `<span>${escapeHtml(entry.hint)}</span>` : ""}</span></button>`;
-      })
-      .join("");
+    const count = dialog.querySelector("[data-search-count]");
+    count.textContent = !query
+      ? ""
+      : matches.length === 1
+        ? ui("settings_search_one")
+        : ui("settings_search_count").replace("{count}", String(matches.length));
+    const previousScroll = list.scrollTop;
+    const current = list.querySelector("[data-search-group]:focus")?.id;
+    const collapsed = new Set(
+      Array.from(list.querySelectorAll('[data-search-group][aria-expanded="false"]'), (el) => el.id),
+    );
+    if (!matches.length) {
+      const examples = [
+        "primary_models",
+        "persona_voice_title",
+        "persona_appearance_tags",
+        "channel_allowlisted",
+        "nudge_title",
+        "personal_stm",
+        "persona_lorebooks",
+        "my_settings",
+      ]
+        .map(ui)
+        .filter((title) => settingsSearchEntries.some((entry) => entry.title === title));
+      list.innerHTML = `<div class="empty-note">
+        <span class="mark" aria-hidden="true">✦</span>
+        <strong>${escapeHtml(ui(query ? "settings_search_empty" : "settings_search_examples"))}</strong>
+        <div class="row">${examples.map((title) => `<button type="button" class="button small" data-search-example>${escapeHtml(title)}</button>`).join("")}</div>
+      </div>`;
+      if (focusedEntry || current) input.focus();
+      return;
+    }
+    const indices = new Map(settingsSearchEntries.map((entry, index) => [entry, index]));
+    const personas = new Map(state.overview?.personas.map((persona) => [persona.personaId, persona]));
+    const groups = new Map();
+    for (const entry of matches) {
+      if (!groups.has(entry.view)) groups.set(entry.view, []);
+      groups.get(entry.view).push(entry);
+    }
+    const row = (entry, icon) => {
+      const persona = personas.get(entry.personaId);
+      const title = [persona?.nickname, entry.qualifier, entry.title].filter(Boolean);
+      const label = [...new Set(title)].join(" · ");
+      const hint = entry.path
+        .split(" / ")
+        .filter((part) => part !== entry.group && !title.includes(part))
+        .join(" / ");
+      const visual = persona ? personaSticker(persona, "flat") : navigationIcon(entry.icon || icon);
+      return `<button type="button" class="item pick lead" data-settings-search-result="${indices.get(entry)}">
+        ${visual}<span><strong>${escapeHtml(label)}</strong>
+        ${hint ? `<small class="excerpt">${escapeHtml(hint)}</small>` : ""}</span>
+        ${navigationIcon("chevron-down")}</button>`;
+    };
+    list.innerHTML = `<div class="stack">${Array.from(groups, ([view, items]) => {
+      const id = `search-group-${view}`;
+      const expanded = !collapsed.has(id);
+      const scope = items[0].scope;
+      const icon = navigationIcons[view];
+      return `<section class="card" aria-labelledby="${id}">
+        <button type="button" class="channel-group" id="${id}" data-search-group aria-expanded="${expanded}" aria-controls="${id}-rows">
+          ${navigationIcon(icon)}${escapeHtml(items[0].group)}${scope ? `<span class="chip">${escapeHtml(ui(scope === "server" ? "server" : "settings_search_personal"))}</span>` : ""}
+          <span class="n">${items.length}</span>${navigationIcon("chevron-down")}
+        </button>
+        <div class="rows" id="${id}-rows"${expanded ? "" : " hidden"}>${items.map((entry) => row(entry, icon)).join("")}</div>
+      </section>`;
+    }).join("")}</div>`;
+    list.scrollTop = previousScroll;
     if (focusedEntry) {
       const identity = ({ hint, ...entry }) => JSON.stringify(entry);
       const key = identity(focusedEntry);
-      const index = visibleMatches.findIndex((entry) => identity(entry) === key);
-      (list.children[index] ?? dialog.querySelector("input")).focus();
-    }
-    const count = dialog.querySelector("[data-search-count]");
-    if (visibleMatches.length < matches.length) {
-      count.textContent = ui("settings_search_limited_count")
-        .replace("{shown}", String(visibleMatches.length))
-        .replace("{count}", String(matches.length));
-    } else {
-      count.textContent = matches.length
-        ? ui("settings_search_count").replace("{count}", String(matches.length))
-        : ui("settings_search_empty");
-    }
+      const entry = matches.find((item) => identity(item) === key);
+      (list.querySelector(`[data-settings-search-result="${indices.get(entry)}"]`) || input).focus();
+    } else if (current) (list.querySelector(`#${current}`) || input).focus();
   }
 
   async function openSettingsSearch() {
@@ -2087,25 +2277,81 @@
     pendingSearchDestination = null;
     const guildId = state.guildId;
     const dialog = document.createElement("dialog");
-    dialog.className = "dialog wide settings-search";
+    dialog.className = "collection grouped";
     dialog.setAttribute("aria-labelledby", "settings-search-title");
-    dialog.innerHTML = `<header class="panel-header"><div class="heading"><h2 id="settings-search-title">${escapeHtml(ui("settings_search"))}</h2></div><button class="button icon" type="button" data-search-close aria-label="${escapeHtml(ui("navigation_close"))}">${navigationIcon("x")}</button></header><label class="field"><span class="sr-only">${escapeHtml(ui("settings_search"))}</span><input type="search" placeholder="${escapeHtml(ui("settings_search_placeholder"))}" autocomplete="off"></label><p class="hint" role="status"><span data-search-count></span> <span data-search-partial hidden>${escapeHtml(ui("settings_search_partial"))}</span></p><div class="settings-search-results" data-search-results></div>`;
+    dialog.innerHTML = `<header class="collection-head">
+      <div class="collection-title">
+        <h2 id="settings-search-title">${escapeHtml(ui("settings_search"))} <small data-search-count role="status" aria-atomic="true"></small></h2>
+        <button class="button icon" type="button" data-search-close aria-label="${escapeHtml(ui("navigation_close"))}">${navigationIcon("x")}</button>
+      </div>
+      <label class="field"><span class="field-label sr-only">${escapeHtml(ui("settings_search"))}</span>
+        <input type="search" placeholder="${escapeHtml(ui("settings_search_placeholder"))}" autocomplete="off" spellcheck="false" autofocus>
+      </label>
+      <p class="hint" role="status" data-search-partial hidden>${escapeHtml(ui("settings_search_partial"))}</p>
+    </header><div class="collection-body" data-search-results></div>`;
     document.body.append(dialog);
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    const input = dialog.querySelector("input");
+    const list = dialog.querySelector("[data-search-results]");
     dialog.querySelector("[data-search-close]").onclick = () => dialog.close();
-    dialog.querySelector("input").addEventListener("input", () => updateSettingsSearch(dialog));
-    dialog.addEventListener("keydown", (event) => {
-      const buttons = [...dialog.querySelectorAll("[data-settings-search-result]")];
-      const index = buttons.indexOf(document.activeElement);
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        const next = index + (event.key === "ArrowDown" ? 1 : -1);
-        if (next < 0) dialog.querySelector("input").focus();
-        else buttons[Math.min(next, buttons.length - 1)]?.focus();
-      } else if (event.key === "Enter" && event.target.matches("input")) {
-        event.preventDefault();
-        buttons[0]?.click();
+    const filter = () => {
+      list.replaceChildren();
+      updateSettingsSearch(dialog);
+    };
+    input.addEventListener("input", filter);
+    list.addEventListener("click", (event) => {
+      const group = event.target.closest("[data-search-group]");
+      const example = event.target.closest("[data-search-example]");
+      if (group) {
+        const rows = document.getElementById(group.getAttribute("aria-controls"));
+        rows.hidden = !rows.hidden;
+        group.setAttribute("aria-expanded", String(!rows.hidden));
+      } else if (example) {
+        input.value = example.textContent;
+        filter();
+        input.focus();
+        input.select();
       }
+    });
+    const highlight = (button) => {
+      const current = list.querySelector('[aria-current="true"]');
+      if (current === button) return;
+      current?.removeAttribute("aria-current");
+      button?.setAttribute("aria-current", "true");
+    };
+    list.addEventListener("pointermove", (event) => {
+      if (event.pointerType === "mouse") highlight(event.target.closest("[data-settings-search-result]"));
+    });
+    list.addEventListener("pointerleave", () =>
+      highlight(document.activeElement.closest("[data-settings-search-result]")),
+    );
+    dialog.addEventListener("focusin", (event) => highlight(event.target.closest("[data-settings-search-result]")));
+    dialog.addEventListener("keydown", (event) => {
+      if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.key === "Escape" && event.target === input) {
+        event.preventDefault();
+        dialog.close();
+        return;
+      }
+      if (event.key === "/" && event.target !== input) {
+        event.preventDefault();
+        input.focus();
+        input.select();
+        return;
+      }
+      if (event.target !== input && !event.target.matches("[data-settings-search-result]")) return;
+      if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
+      const buttons = list.querySelectorAll(".rows:not([hidden]) > [data-settings-search-result]");
+      if (event.key === "Enter") {
+        if (event.target === input) {
+          event.preventDefault();
+          buttons[0]?.click();
+        }
+        return;
+      }
+      event.preventDefault();
+      const next = Array.from(buttons).indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1);
+      (next < 0 ? input : buttons[next])?.focus();
     });
     dialog.showModal();
     const updateIndex = () => {
@@ -2409,7 +2655,10 @@
       </tr>`;
     };
     return `<section class="card">
-      <div class="card-head"><div><h3>${escapeHtml(ui("stats_models"))}</h3><p class="hint">${escapeHtml(ui("stats_models_hint"))}</p></div></div>
+      ${personaCardHead(ui("stats_models"), ui("stats_models_hint"), "", {
+        label: ui("help_usage"),
+        paragraphs: [ui("stats_tokens_hint"), ui("stats_cost_hint")],
+      })}
       <div class="stack">
       ${
         models.length
@@ -2420,7 +2669,6 @@
       </table></div>`
           : `<p class="hint">${escapeHtml(ui("stats_empty"))}</p>`
       }
-      <p class="hint">${escapeHtml(ui("stats_tokens_hint"))} ${escapeHtml(ui("stats_cost_hint"))}</p>
       </div>
     </section>`;
   }
@@ -2812,14 +3060,14 @@
         ui("persona_identity_title"),
         ui("profile_hint"),
         `
-        <label class="field">${fieldLabel(ui("persona_nickname"), ui("profile_nickname_hint"))}<input name="user_nickname" value="${escapeHtml(profile.nickname ?? "")}" maxlength="${profile.limits.nickname}"></label>
+        <label class="field" data-search-alias="nickname, my nickname, display name, Spitzname, Anzeigename">${fieldLabel(ui("persona_nickname"), ui("profile_nickname_hint"))}<input name="user_nickname" value="${escapeHtml(profile.nickname ?? "")}" maxlength="${profile.limits.nickname}"></label>
         <div class="grid">
           <label class="field">${fieldLabel(profile.copy.prefix, profile.copy.prefixHint)}<input name="prefix_override" value="${escapeHtml(profile.prefix ?? "")}" maxlength="${profile.limits.affix}"></label>
           <label class="field">${fieldLabel(profile.copy.suffix, profile.copy.suffixHint)}<input name="suffix_override" value="${escapeHtml(profile.suffix ?? "")}" maxlength="${profile.limits.affix}"></label>
-          <label class="field">${fieldLabel(profile.copy.gender, profile.copy.genderHint)}<input name="gender_identity" value="${escapeHtml(profile.genderIdentity ?? "")}" maxlength="${profile.limits.identity}"></label>
-          <label class="field">${fieldLabel(profile.copy.pronouns, profile.copy.pronounsHint)}<input name="pronouns" value="${escapeHtml(profile.pronouns ?? "")}" maxlength="${profile.limits.identity}"></label>
+          <label class="field" data-search-alias="gender identity, Geschlecht">${fieldLabel(profile.copy.gender, profile.copy.genderHint)}<input name="gender_identity" value="${escapeHtml(profile.genderIdentity ?? "")}" maxlength="${profile.limits.identity}"></label>
+          <label class="field" data-search-alias="pronouns, Pronomen">${fieldLabel(profile.copy.pronouns, profile.copy.pronounsHint)}<input name="pronouns" value="${escapeHtml(profile.pronouns ?? "")}" maxlength="${profile.limits.identity}"></label>
         </div>
-        <label class="field">${fieldLabel(profile.copy.addressingStyle, profile.copy.addressingStyleHint)}<select name="addressing_style">
+        <label class="field" data-search-alias="addressing style, preferred address, Anredeform, Anredestil">${fieldLabel(profile.copy.addressingStyle, profile.copy.addressingStyleHint)}<select name="addressing_style">
           ${[
             ["", profile.copy.styleDefault],
             ["neutral", profile.copy.styleNeutral],
@@ -2837,7 +3085,7 @@
         "language",
         ui("discord_language"),
         ui("discord_language_hint"),
-        `<label class="field"><span class="field-label sr-only">${escapeHtml(ui("discord_language"))}</span><select name="language_pref">
+        `<label class="field" data-search-alias="Discord language, bot language, locale, Sprache, Übersetzung"><span class="field-label sr-only">${escapeHtml(ui("discord_language"))}</span><select name="language_pref">
           ${profile.languages.map(({ value, label }) => `<option value="${escapeHtml(value)}"${value === profile.language ? " selected" : ""}>${escapeHtml(label)}</option>`).join("")}
         </select></label>`,
       );
@@ -2846,7 +3094,7 @@
         ui("persona_appearance_tab"),
         "",
         `
-        <label class="field">${fieldLabel(ui("profile_appearance_tags"), ui("profile_appearance_tags_hint"))}<input name="physical_appearance_tags" value="${escapeHtml((profile.physicalAppearanceTags || []).join(", "))}"></label>`,
+        <label class="field" data-search-alias="my appearance, my tags, mein Aussehen, meine Tags">${fieldLabel(ui("profile_appearance_tags"), ui("profile_appearance_tags_hint"))}<input name="physical_appearance_tags" value="${escapeHtml((profile.physicalAppearanceTags || []).join(", "))}"></label>`,
       );
       return `<div class="split">${identity}<div class="col">${language}${appearance}<section class="card" id="character-reference-controls">${renderCharacterReference()}</section></div></div>`;
     }
@@ -2856,7 +3104,7 @@
         ui(section),
         ui("privacy_hint"),
         `
-        <label class="field">${fieldLabel(ui("profile_privacy_level"), ui("profile_privacy_level_hint"))}
+        <label class="field" data-search-alias="privacy, opt out, data protection, Datenschutz, Privatsphäre">${fieldLabel(ui("profile_privacy_level"), ui("profile_privacy_level_hint"))}
           <select name="privacy_level">
             ${["minimal", "partial", "full_opt_out"].map((mode, index) => `<option value="${index}"${profile.privacyLevel === index ? " selected" : ""}>${escapeHtml(ui(`profile_privacy_${mode}`))}</option>`).join("")}
           </select>
@@ -3293,16 +3541,53 @@
   }
 
   const moderationTabs = {
-    roles: ["moderation_roles", "users-round"],
-    blacklist: ["moderation_server_blocks", "x"],
-    restrictions: ["moderation_persona_blocks", "user-round"],
-    quotas: ["moderation_quotas", "sliders-horizontal"],
+    roles: [
+      "moderation_roles",
+      "users-round",
+      "whitelist, allowlist, role whitelist, role allowlist, permitted roles, Rollenfreigabe, Rollenliste, erlaubte Rollen",
+    ],
+    blacklist: [
+      "moderation_server_blocks",
+      "x",
+      "blacklist, blocklist, denylist, blocked users, banned users, Sperrliste, blockierte Nutzer",
+    ],
+    restrictions: [
+      "moderation_persona_blocks",
+      "user-round",
+      "persona blocks, persona restrictions, gesperrte Personas",
+    ],
+    quotas: [
+      "moderation_quotas",
+      "sliders-horizontal",
+      "quotas, rate limit, usage limits, Tageslimit, Kontingent, Nutzungslimits",
+    ],
   };
   const moderationQuotaTypes = ["text", "image", "video"];
   const moderationQuotaFields = [
-    ["dailyUserQuota", "daily_user_quota", "moderation_daily_quota", 0, 100],
-    ["serverwideQuota", "serverwide_quota", "moderation_server_quota", 0, 99999],
-    ["serverwideQuotaResetsIn", "serverwide_quota_resets_in", "moderation_reset_days", 1, 365],
+    [
+      "dailyUserQuota",
+      "daily_user_quota",
+      "moderation_daily_quota",
+      0,
+      100,
+      "daily user quota, user limit, daily limit, Tageslimit, Nutzerlimit",
+    ],
+    [
+      "serverwideQuota",
+      "serverwide_quota",
+      "moderation_server_quota",
+      0,
+      99999,
+      "server quota, server limit, Serverkontingent, Serverlimit",
+    ],
+    [
+      "serverwideQuotaResetsIn",
+      "serverwide_quota_resets_in",
+      "moderation_reset_days",
+      1,
+      365,
+      "quota reset, reset interval, Kontingent zurücksetzen",
+    ],
   ];
   let moderationTab = "roles";
 
@@ -3326,8 +3611,8 @@
       <nav class="dock" data-fx="indicator" data-overflow role="tablist" aria-label="${title}">
         ${Object.entries(moderationTabs)
           .map(
-            ([id, [key, icon]]) =>
-              `<button type="button" id="moderation-tab-${id}" role="tab" aria-controls="moderation-stage" data-moderation-tab="${id}">${navigationIcon(icon)}${escapeHtml(ui(key))}</button>`,
+            ([id, [key, icon, alias]]) =>
+              `<button type="button" data-search-alias="${escapeHtml(alias)}" id="moderation-tab-${id}" role="tab" aria-controls="moderation-stage" data-moderation-tab="${id}">${navigationIcon(icon)}${escapeHtml(ui(key))}</button>`,
           )
           .join("")}
       </nav>
@@ -3391,7 +3676,7 @@
   function renderModerationQuota(type, quota) {
     return `<form class="card" data-fx="track" data-moderation-quota="${type}" data-settings-key="moderation/${type}">
       ${personaCardHead(ui(`moderation_${type}`))}
-      <div class="stack">${moderationQuotaFields.map(([name, column, label, min, max]) => `<label class="field">${fieldLabel(ui(label), ui(`${label}_hint`))}<input type="number" name="${name}" min="${min}" max="${max}" step="1" value="${escapeHtml(quota?.[column] ?? "")}" required></label>`).join("")}</div>
+      <div class="stack">${moderationQuotaFields.map(([name, column, label, min, max, alias]) => `<label class="field" data-search-alias="${alias}">${fieldLabel(ui(label), ui(`${label}_hint`))}<input type="number" name="${name}" min="${min}" max="${max}" step="1" value="${escapeHtml(quota?.[column] ?? "")}" required></label>`).join("")}</div>
       ${cardSaveActions(ui("save"))}
     </form>`;
   }
@@ -4257,10 +4542,10 @@
     const rules = `<p class="hint">${escapeHtml(ui("lorebook_rules_hint"))}</p>${entry.constant ? `<p class="notice info">${escapeHtml(ui("lorebook_rules_always"))}</p>` : ""}`;
     const activation = `
         <label class="field">${fieldLabel(ui("lorebook_secondary"), ui("lorebook_secondary_hint"))}<textarea name="secondaryKeys" rows="3">${escapeHtml(entry.secondary_keys?.join("\n") ?? "")}</textarea></label>
-        <label class="field">${fieldLabel(ui("lorebook_logic"), ui("lorebook_logic_hint"))}<select name="selectiveLogic">${["lorebook_logic_any", "lorebook_logic_not_all", "lorebook_logic_not_any", "lorebook_logic_all"].map((key, index) => `<option value="${index}"${entry.selective_logic === index ? " selected" : ""}>${escapeHtml(ui(key))}</option>`).join("")}</select></label>
-        <div class="grid"><label class="field">${fieldLabel(ui("lorebook_scan"), ui("lorebook_scan_hint"))}<input type="number" name="scanDepth" min="1" max="100" value="${entry.scan_depth ?? ""}" data-scrub required></label><label class="field">${fieldLabel(ui("lorebook_chance"), ui("lorebook_chance_hint"))}<input type="number" name="triggerChance" min="0" max="100" value="${entry.trigger_chance ?? ""}" data-scrub required></label></div>
+        <label class="field" data-search-alias="${escapeHtml(ui("lorebook_logic_hint"))}">${fieldLabel(ui("lorebook_logic"))}<select name="selectiveLogic">${["lorebook_logic_any", "lorebook_logic_not_all", "lorebook_logic_not_any", "lorebook_logic_all"].map((key, index) => `<option value="${index}"${entry.selective_logic === index ? " selected" : ""}>${escapeHtml(ui(key))}</option>`).join("")}</select></label>
+        <div class="grid"><label class="field" data-search-alias="${escapeHtml(ui("lorebook_scan_hint"))}">${fieldLabel(ui("lorebook_scan"))}<input type="number" name="scanDepth" min="1" max="100" value="${entry.scan_depth ?? ""}" data-scrub required></label><label class="field">${fieldLabel(ui("lorebook_chance"), ui("lorebook_chance_hint"))}<input type="number" name="triggerChance" min="0" max="100" value="${entry.trigger_chance ?? ""}" data-scrub required></label></div>
         <label class="field">${fieldLabel(ui("lorebook_order"), ui("lorebook_order_hint"))}<input type="number" name="insertionOrder" min="-2147483648" max="2147483647" value="${entry.insertion_order ?? ""}" data-scrub required></label>
-        <p class="hint">${escapeHtml(ui("lorebook_placement"))}: ${escapeHtml(ui(entry.placement === 0 ? "lorebook_before" : "lorebook_after"))}. ${escapeHtml(ui("lorebook_placement_hint"))}</p>`;
+        <p class="hint">${escapeHtml(ui("lorebook_placement"))}: ${escapeHtml(ui(entry.placement === 0 ? "lorebook_before" : "lorebook_after"))}.</p>`;
     return [
       form(
         "content",
@@ -4274,7 +4559,14 @@
       ),
       form(
         "activation",
-        `${personaCardHead(ui("lorebook_advanced"))}<div class="stack">${rules}${activation}</div>`,
+        `${personaCardHead(ui("lorebook_advanced"), "", "", {
+          label: ui("help_matches"),
+          paragraphs: [
+            [ui("lorebook_logic"), ui("lorebook_logic_hint")],
+            [ui("lorebook_scan"), ui("lorebook_scan_hint")],
+            [ui("lorebook_placement"), ui("lorebook_placement_hint")],
+          ],
+        })}<div class="stack">${rules}${activation}</div>`,
         ` data-original-keys="${escapeHtml(JSON.stringify(entry.secondary_keys ?? []))}"`,
       ),
     ].join("");
@@ -4698,8 +4990,21 @@
     return `<div class="actions">${leading}<button class="button small" type="button" data-edit-action data-discard-draft hidden>${escapeHtml(ui("discard"))}</button><button class="button small primary" type="submit"${validate ? "" : " formnovalidate"} data-edit-action data-fx="spark" hidden>${escapeHtml(label)}</button></div>`;
   }
 
-  function personaCardHead(title, hint = "", actions = "") {
-    return `<header class="card-head"><div><h3>${escapeHtml(title)}</h3>${hint ? `<p class="hint">${escapeHtml(hint)}</p>` : ""}</div>${actions}</header>`;
+  function personaCardHead(title, hint = "", actions = "", help) {
+    let heading = `<h3>${escapeHtml(title)}</h3>`;
+    if (help) {
+      const label = escapeHtml(help.label);
+      const paragraphs = help.paragraphs.map((item) =>
+        Array.isArray(item)
+          ? `<p><b>${escapeHtml(item[0])}</b><br>${escapeHtml(item[1])}</p>`
+          : `<p>${escapeHtml(item)}</p>`,
+      );
+      heading = `<div class="info-heading" data-fx="help">${heading}
+        <button type="button" aria-label="${label}" aria-expanded="false">${navigationIcon("info")}</button>
+        <div popover="auto" role="tooltip"><strong aria-hidden="true">${label}</strong>${paragraphs.join("")}</div>
+      </div>`;
+    }
+    return `<header class="card-head"><div>${heading}${hint ? `<p class="hint">${escapeHtml(hint)}</p>` : ""}</div>${actions}</header>`;
   }
 
   function renderPersonaHumanizer(persona) {
@@ -4722,9 +5027,9 @@
   }
 
   const namingHabitFields = [
-    ["prefix", "prefixes", "persona_habits_prefix"],
-    ["suffix", "suffixes", "persona_habits_suffix"],
-    ["addressTerm", "addressTerms", "persona_habits_term"],
+    ["prefix", "prefixes", "persona_habits_prefix", "prefix, Präfix, Namenspräfix, Vorsilbe"],
+    ["suffix", "suffixes", "persona_habits_suffix", "suffix, Namenssuffix, Nachsilbe"],
+    ["addressTerm", "addressTerms", "persona_habits_term", "address term, user term, Anrede, Anredebegriff"],
   ];
 
   function renderPersonaNamingHabits(persona) {
@@ -4732,10 +5037,13 @@
     if (!habits) return "";
     const values = habits.values[persona.personaId];
     return `<section class="stack" data-persona-habits="${persona.personaId}" aria-label="${escapeHtml(ui("persona_habits_title"))}">
-      <div class="card">
-        ${personaCardHead(ui("persona_habits_title"), ui("persona_habits_hint"))}
+      <div class="card" data-search-alias="naming habits, forms of address, Anredeformen">
+        ${personaCardHead(ui("persona_habits_title"), "", "", {
+          label: ui("help_address"),
+          paragraphs: ui("persona_habits_example").split("\n"),
+        })}
         <div class="stack">
-          <p>${escapeHtml(ui("persona_habits_example"))}</p>
+          <p class="hint">${escapeHtml(ui("persona_habits_hint"))}</p>
           <p class="hint">${escapeHtml(ui("persona_habits_neutral_hint"))}</p>
         </div>
       </div>
@@ -4744,12 +5052,12 @@
           ({
             value: style,
             label,
-          }) => `<form class="card" data-fx="track" data-persona-habit-form="${escapeHtml(style)}" data-settings-key="persona-habits/${persona.personaId}/${escapeHtml(style)}">
+          }) => `<form class="card" data-fx="track" data-persona-habit-form="${escapeHtml(style)}" data-search-alias="${escapeHtml(style)}" data-settings-key="persona-habits/${persona.personaId}/${escapeHtml(style)}">
             ${personaCardHead(label)}
             <div class="grid">${namingHabitFields
               .map(
-                ([name, group, labelKey]) =>
-                  `<label class="field${name === "addressTerm" ? " span-all" : ""}">${fieldLabel(ui(labelKey))}<input name="${name}" maxlength="${habits.maxLength}" value="${escapeHtml(values?.[group]?.[style] ?? "")}"></label>`,
+                ([name, group, labelKey, alias]) =>
+                  `<label class="field${name === "addressTerm" ? " span-all" : ""}" data-search-alias="${alias}">${fieldLabel(ui(labelKey))}<input name="${name}" maxlength="${habits.maxLength}" value="${escapeHtml(values?.[group]?.[style] ?? "")}"></label>`,
               )
               .join("")}</div>
             ${cardSaveActions(ui("save"))}
@@ -4855,18 +5163,37 @@
         title: ui("persona_knowledge"),
         icon: "brain",
         views: [
-          { id: "personal", title: ui("persona_personal_memory") },
-          { id: "server", title: ui("persona_server_memory") },
-          { id: "lorebook", title: ui("persona_lorebooks") },
-          ...(canManage ? [{ id: "stm", title: ui("persona_stm") }] : []),
+          {
+            id: "personal",
+            title: ui("persona_personal_memory"),
+            alias: "personal memories, private memories, persönliche Erinnerungen",
+          },
+          {
+            id: "server",
+            title: ui("persona_server_memory"),
+            alias: "server memories, server memory, Servergedächtnis",
+          },
+          {
+            id: "lorebook",
+            title: ui("persona_lorebooks"),
+            alias: "world info, lorebook, lore book, Weltwissen, Wissensbuch",
+          },
+          ...(canManage
+            ? [{ id: "stm", title: ui("persona_stm"), alias: "stm, short term memory, Kurzzeitgedächtnis" }]
+            : []),
         ],
       },
-      { id: "preferences", title: personaNaming.copy.tab, icon: "sliders-horizontal" },
+      {
+        id: "preferences",
+        title: personaNaming.copy.tab,
+        icon: "sliders-horizontal",
+        alias: "my preferences, personal naming, meine Präferenzen",
+      },
     ];
     if (canManage) {
       const character = [
-        { id: "identity", title: ui("persona_identity_tab") },
-        { id: "behaviour", title: ui("persona_behaviour_tab") },
+        { id: "identity", title: ui("persona_identity_tab"), alias: "identity, profile, Identität, Profil" },
+        { id: "behaviour", title: ui("persona_behaviour_tab"), alias: "behaviour, behavior, Verhalten" },
       ];
       if (personaNamingHabits && !guild.isDirectMessage)
         character.push({ id: "conditioning", title: ui("persona_conditioning_tab") });
@@ -4885,12 +5212,23 @@
           icon: "image",
           views: [
             { id: "images", title: ui("persona_images_tab") },
-            { id: "sprites", title: ui("sprites") },
+            { id: "sprites", title: ui("sprites"), alias: "sprites, expressions, poses, Emotionen, Posen" },
           ],
         },
-        { id: "voice", title: ui("persona_voice_title"), icon: "mic" },
+        {
+          id: "voice",
+          title: ui("persona_voice_title"),
+          icon: "mic",
+          alias: "voice, speaker, text to speech, tts, Stimme, Sprachausgabe",
+        },
       );
-      if (!guild.isDirectMessage) sections.push({ id: "channels", title: ui("persona_channels"), icon: "radio" });
+      if (!guild.isDirectMessage)
+        sections.push({
+          id: "channels",
+          title: ui("persona_channels"),
+          icon: "radio",
+          alias: "allowed channels, channel permissions, Kanalfreigaben, erlaubte Kanäle",
+        });
     }
     return sections;
   }
@@ -4953,7 +5291,7 @@
     const searchAlias = voice.mode
       ? ""
       : ` data-search-alias="${escapeHtml(Object.values(assignmentLabels).join("\n"))}"`;
-    return `<div class="stack"><label class="field">${fieldLabel(ui("persona_voice_priority"), ui("persona_voice_priority_hint"))}
+    return `<div class="stack"><label class="field" data-search-alias="${escapeHtml(ui("persona_voice_priority_hint"))}">${fieldLabel(ui("persona_voice_priority"))}
           <select name="priority">${["design", "clone"].map((kind) => `<option value="${kind}"${kind === voice.priority ? " selected" : ""}>${escapeHtml(personaVoiceSourceLabel(kind))}</option>`).join("")}</select></label>
         <label class="field"${searchAlias}>${fieldLabel(assignmentLabel, voice.mode === "named" ? ui("voice_name_help") : "")}
           ${
@@ -5000,7 +5338,10 @@
         (id) => id && !voice.options.some((option) => option.id === id),
       );
       body.innerHTML = `<div class="split"><form class="card" data-fx="track" data-persona-voice="${personaId}" data-voice-mode="${escapeHtml(voice.mode)}" data-settings-key="${escapeHtml(settingsKey)}">
-        ${personaCardHead(ui("persona_voice_title"), ui("persona_voice_hint"))}
+        ${personaCardHead(ui("persona_voice_title"), ui("persona_voice_hint"), "", {
+          label: ui("help_voice"),
+          paragraphs: [[ui("persona_voice_priority"), ui("persona_voice_priority_hint")]],
+        })}
         ${renderPersonaVoiceFields(voice, unavailable)}
         ${cardSaveActions(ui("persona_save"))}
       </form><div class="col">
@@ -5142,7 +5483,7 @@
     return `<div class="split"><div class="col">
         <form class="card" data-fx="track" data-persona-id="${persona.personaId}" data-persona-section="identity">
           ${personaCardHead(ui("persona_identity_title"), ui("persona_identity_hint"))}
-          <label class="field">${fieldLabel(ui("persona_nickname"), ui("persona_nickname_hint"))}<input name="nickname" value="${escapeHtml(persona.nickname)}" minlength="1" maxlength="100" required></label>
+          <label class="field" data-search-alias="nickname, persona name, rename, Spitzname, umbenennen">${fieldLabel(ui("persona_nickname"), ui("persona_nickname_hint"))}<input name="nickname" value="${escapeHtml(persona.nickname)}" minlength="1" maxlength="100" required></label>
           ${cardSaveActions(ui("persona_save"))}
         </form>
 
@@ -5152,7 +5493,7 @@
         </section>
 
       </div><div class="col">
-        <form class="card" data-fx="track" data-persona-id="${persona.personaId}" data-persona-section="prompt">
+        <form class="card" data-fx="track" data-persona-id="${persona.personaId}" data-persona-section="prompt" data-search-alias="character prompt, persona prompt, character description, bio, Charakterbeschreibung, Beschreibung">
           ${personaCardHead(ui("persona_character_prompt"), ui("persona_character_prompt_hint"))}
           <label class="field"><span class="field-label sr-only">${escapeHtml(ui("persona_character_prompt"))}</span><textarea name="personaPrompt" rows="5">${escapeHtml(persona.personaPrompt || "")}</textarea></label>
           ${cardSaveActions(ui("persona_save"))}
@@ -5173,7 +5514,7 @@
     const saveActions = cardSaveActions(ui("persona_save"));
     const dialogues = persona.sampleDialogues || [];
     return `<div class="split"><div class="col">
-        <form class="card" data-fx="track" data-persona-id="${persona.personaId}" data-persona-section="prompt">
+        <form class="card" data-fx="track" data-persona-id="${persona.personaId}" data-persona-section="prompt" data-search-priority="high" data-search-alias="triggers, trigger words, add trigger, wake word, activation words, Auslöser, Triggerwörter, Rufname">
           ${personaCardHead(ui("persona_triggers_title"), ui("persona_triggers_hint"))}
           ${renderPersonaChipEditor("triggerWords", persona.triggerWords || [], "persona_triggers_add")}
           ${saveActions}
@@ -5339,7 +5680,7 @@
     return `<div class="split">
       <section class="card" data-persona-id="${persona.personaId}" data-persona-reference="${persona.personaId}">${renderPersonaReference(persona)}</section>
       <div class="col">
-        <form class="card" data-fx="track" data-persona-id="${persona.personaId}" data-persona-section="appearance">
+        <form class="card" data-fx="track" data-persona-id="${persona.personaId}" data-persona-section="appearance" data-search-priority="high" data-search-alias="appearance tags, add tag, physical tags, looks, visual tags, Aussehen, Erscheinungsbild, Aussehensmerkmale">
           ${personaCardHead(ui("persona_appearance_tags"), ui("persona_appearance_tags_hint"))}
           ${renderPersonaChipEditor("physicalAppearanceTags", tags, "persona_appearance_add")}
           ${saveActions}
@@ -6554,8 +6895,15 @@
     );
   }
 
+  function searchAttributes({ searchAlias, searchPriority }) {
+    return (
+      (searchAlias ? ` data-search-alias="${escapeHtml(searchAlias)}"` : "") +
+      (searchPriority ? ` data-search-priority="${escapeHtml(searchPriority)}"` : "")
+    );
+  }
+
   function renderSettingField(field, value) {
-    const anchor = `data-setting-field="${escapeHtml(field.key)}"`;
+    const anchor = `data-setting-field="${escapeHtml(field.key)}"${searchAttributes(field)}`;
     if (field.type === "toggle") {
       return `<label class="toggle span-all" ${anchor}><span class="field-label"><strong>${escapeHtml(field.label)}</strong>${field.hint ? `<small>${escapeHtml(field.hint)}</small>` : ""}</span>
         <input name="${escapeHtml(field.key)}" type="checkbox" role="switch"${value ? " checked" : ""}></label>`;
@@ -6625,18 +6973,30 @@
     if (!resolved) return "";
     const { sources, title, description, key } = resolved;
     const attributes = `data-settings-key="${escapeHtml(key)}" data-settings-sections="${sources.map((source) => source.section.id).join(",")}" data-settings-panel-title="${escapeHtml(title)}"`;
+    const paragraphs = [];
     const fields = sources
       .flatMap(({ section, fields }) =>
-        fields.map((field) => renderSettingField(field, settings.values[section.id]?.[field.key])),
+        fields.map((field) => {
+          const value = settings.values[section.id]?.[field.key];
+          if (!field.hint || !panel.helpFields?.includes(field.key)) return renderSettingField(field, value);
+          paragraphs.push([field.label, field.hint]);
+          const hint = field.key === "llm_top_k" ? ui("top_k_zero_hint") : "";
+          return renderSettingField({ ...field, hint }, value);
+        }),
       )
       .join("");
     return `<form class="card" data-fx="track" ${attributes}>
-        ${personaCardHead(title, description)}
+        ${personaCardHead(title, description, "", paragraphs.length ? { label: ui(panel.helpTitle), paragraphs } : null)}
         <div class="stack">${fields}</div>
         ${cardSaveActions(ui("save"))}
       </form>`;
   }
 
+  const channelAllowlistSearch = {
+    searchAlias:
+      "whitelist, allowlist, channel whitelist, channel allowlist, allowed channels, permitted channels, Kanalfreigabe, Kanalliste, erlaubte Kanäle",
+    searchPriority: "high",
+  };
   const channelSettingsFields = [
     ["autochat", "autoch_disc_ids"],
     ["channelScope", "private_channel_ids"],
@@ -6695,6 +7055,13 @@
       entries
         .map(([value, label]) => `<option value="${value}">${escapeHtml(ui(`channel_${label}`))}</option>`)
         .join("");
+    const aliases = {
+      textModel: "channel model, channel text model, Kanalmodell, Textmodell pro Kanal",
+      prompt: "channel system prompt, channel prompt, Kanalprompt, Kanalanweisungen",
+      contextNote: "channel note, context note, Kanalnotiz, Kontextnotiz",
+      cooldown: "channel cooldown, rate limit, Kanalpause",
+      autochatPersona: "auto chat persona, auto trigger, automatischer Auslöser",
+    };
     const controls = {
       textModel: field("textModel", '<select name="channel_model" data-searchable></select>'),
       prompt:
@@ -6723,9 +7090,9 @@
     return `${fields
       .map(
         (key) => `<div class="stack" data-channel-override="${key}">
-      <label class="field">${fieldLabel(ui(`channel_${key}`), ui(`channel_${key}_hint`))}<select name="channel_${key}" data-channel-mode="${key}">
+      <label class="field" data-search-alias="${aliases[key] || ""}">${fieldLabel(ui(`channel_${key}`), ui(`channel_${key}_hint`))}<select name="channel_${key}" data-channel-mode="${key}">
       <option value="keep">${escapeHtml(ui("channel_keep"))}</option><option value="set">${escapeHtml(ui("channel_set"))}</option><option value="clear">${escapeHtml(ui("channel_reset"))}</option></select></label>
-      <label class="toggle" data-channel-single-reset="${key}" hidden><span class="field-label">${escapeHtml(ui("channel_reset"))}</span><input name="channel_reset_${key}" type="checkbox" role="switch"></label>
+      <label class="toggle" data-search-alias="use default, inherit, reset to default, Standard verwenden, erben, zurücksetzen" data-channel-single-reset="${key}" hidden><span class="field-label">${escapeHtml(ui("channel_reset"))}</span><input name="channel_reset_${key}" type="checkbox" role="switch"></label>
       ${key === "cooldown" ? `<div class="notice" data-channel-cooldown-note hidden><div class="stack"><p>${escapeHtml(ui("channel_cooldown_requires_allowlist"))}</p><div class="row"><button class="button small" type="button" data-channel-tab="allowlist">${escapeHtml(ui("channel_allowlisted"))}</button></div></div></div>` : ""}
       <p class="hint" data-channel-current="${key}"></p><div class="stack" data-channel-inputs="${key}" data-search-parent="channel_${key}" hidden>${controls[key]}</div>${key === "autochatPersona" ? '<div class="row" data-channel-persona-preview hidden></div>' : ""}</div>`,
       )
@@ -6905,7 +7272,7 @@
         <div class="toolbar">
           <nav class="dock" data-fx="indicator" data-overflow role="tablist" aria-label="${title}">
             <button type="button" id="channel-tab-settings" role="tab" aria-controls="channel-settings-stage" data-channel-tab="settings">${navigationIcon("sliders-horizontal")}${title}</button>
-            <button type="button" id="channel-tab-allowlist" role="tab" aria-controls="channel-settings-stage" data-channel-tab="allowlist">${navigationIcon("check")}${escapeHtml(ui("channel_allowlisted"))}</button>
+            <button type="button" id="channel-tab-allowlist"${searchAttributes(channelAllowlistSearch)} role="tab" aria-controls="channel-settings-stage" data-channel-tab="allowlist">${navigationIcon("check")}${escapeHtml(ui("channel_allowlisted"))}</button>
           </nav>
           <div class="actions">${refreshButton("channel", ui("channel_refresh"))}</div>
         </div>
@@ -7321,7 +7688,7 @@
           <div class="banner-art" aria-hidden="true"><span class="sticker emblem">${navigationIcon("sliders-horizontal")}</span></div>
         </section>
         <nav class="dock" data-fx="indicator" data-overflow role="tablist" aria-label="${title}">
-          ${settingsGroups.map((group) => `<button type="button" id="server-settings-${group.id}" role="tab" aria-controls="server-settings-stage" data-settings-group="${group.id}">${navigationIcon(group.icon)}${escapeHtml(ui(group.labelKey))}</button>`).join("")}
+          ${settingsGroups.map((group) => `<button type="button" id="server-settings-${group.id}" role="tab" aria-controls="server-settings-stage" data-settings-group="${group.id}"${searchAttributes(group)}>${navigationIcon(group.icon)}${escapeHtml(ui(group.labelKey))}</button>`).join("")}
         </nav>
         <section id="server-settings-stage" class="stage" role="tabpanel">
           <div class="toolbar">
@@ -7329,7 +7696,7 @@
               ${mediaPanels
                 .map(
                   (panel) =>
-                    `<button type="button" id="media-tab-${panel.section}" role="tab" data-media-section="${panel.section}" aria-controls="server-settings-content">${escapeHtml(ui(panel.mediaTab))}</button>`,
+                    `<button type="button" id="media-tab-${panel.section}" role="tab" data-media-section="${panel.section}" aria-controls="server-settings-content"${searchAttributes(panel)}>${escapeHtml(ui(panel.mediaTab))}</button>`,
                 )
                 .join("")}
             </nav><div class="actions">
@@ -7382,7 +7749,7 @@
         .filter((panel) => !media || panel.section === state.mediaSection)
         .map(renderSettingsPanel)
         .join("")}
-      ${motion ? `<aside class="card">${personaCardHead(ui("motion_video_estimates"), ui("motion_estimates_hint"))}<div class="stack" data-motion-preview aria-live="polite"></div></aside>` : ""}
+      ${motion ? `<aside class="card">${personaCardHead(ui("motion_video_estimates"), "", "", { label: ui("help_duration"), paragraphs: [ui("motion_estimates_hint")] })}<div class="stack" data-motion-preview aria-live="polite"></div></aside>` : ""}
       ${activeGroup.id === "conversation" ? '<div id="response-drafting-workspace" class="card"></div>' : ""}
       ${activeGroup.id === "models" ? renderLogitBiasPanel() : ""}
       ${activeGroup.id === "memory" ? renderStmCategories() : ""}
@@ -7926,7 +8293,7 @@
     const bias = state.overview.settings.logitBias;
     if (!bias) return "";
     return `<section class="card" id="logit-bias-panel">
-      ${personaCardHead(ui("logit_bias"), ui("logit_bias_hint"), `<div class="actions"><button class="button small" type="button" data-logit-open="import" aria-haspopup="dialog">${escapeHtml(ui("logit_import"))}</button><button class="button small primary" type="button" data-logit-open="add" aria-haspopup="dialog">${navigationIcon("plus")}${escapeHtml(ui("logit_add"))}</button></div>`)}
+      ${personaCardHead(ui("logit_bias"), ui("logit_bias_hint"), `<div class="actions"><button class="button small" type="button" data-logit-open="import" aria-haspopup="dialog">${escapeHtml(ui("logit_import"))}</button><button class="button small primary" type="button" data-logit-open="add" aria-haspopup="dialog">${navigationIcon("plus")}${escapeHtml(ui("logit_add"))}</button></div>`, { label: ui("help_bias"), paragraphs: [ui("logit_bias_effect"), ui("logit_value_hint")] })}
       <div data-logit-list>${renderLogitBiasList(bias.entries)}</div>
     </section>`;
   }
@@ -8235,6 +8602,21 @@
     await refreshProviders(scope, ui("image_saved"));
   }
 
+  function modelSearchAttributes(kind) {
+    const attributes = {
+      text: 'data-search-icon="message-circle" data-search-priority="high" data-search-alias="text model, chat model, language model, LLM, Textmodell, Sprachmodell, Chatmodell"',
+      vision:
+        'data-search-icon="eye" data-search-alias="vision model, image recognition, Bildanalyse, Bilderkennung, Bildverständnis"',
+      embedding: 'data-search-icon="brain" data-search-alias="embeddings, vector model, Vektoren, Einbettungsmodell"',
+      image: 'data-search-icon="image" data-search-alias="image model, image generation model, Bildmodell"',
+      imageNai: 'data-search-icon="image" data-search-alias="nai model, NovelAI Bildmodell"',
+      video: 'data-search-icon="play" data-search-alias="video model, Videomodell"',
+      transcription:
+        'data-search-icon="mic" data-search-alias="transcription model, speech to text, stt, whisper, Transkription"',
+    };
+    return attributes[kind] ? ` ${attributes[kind]}` : "";
+  }
+
   function renderServerModels(data) {
     const workspace = data.models;
     if (!workspace) return "";
@@ -8283,15 +8665,15 @@
         ? JSON.stringify(transcription.selected)
         : "";
     return `<form class="card" id="server-models-form" data-provider-scope="server" data-settings-key="server-models" data-fx="track">
-      ${personaCardHead(ui("primary_models"), ui("server_primary_models_hint"))}
+      ${personaCardHead(ui("primary_models"), "", "", { label: ui("help_routing"), paragraphs: [ui("server_primary_models_hint")] })}
       <div class="stack">
         ${fields
           .map(
             ([kind, label, description, allowNone]) =>
-              `<label class="field">${fieldLabel(label, description)}<select name="${kind}"${kind === "text" ? " required" : ""}>${renderOptions(kind, allowNone)}</select></label>`,
+              `<label class="field"${modelSearchAttributes(kind)}>${fieldLabel(label, description)}<select name="${kind}"${kind === "text" ? " required" : ""}>${renderOptions(kind, allowNone)}</select></label>`,
           )
           .join("")}
-        ${transcription ? `<label class="field">${fieldLabel(ui("model_transcription"), ui("transcription_server_hint"))}<select name="transcription" data-original-model="${escapeHtml(originalTranscription)}"><option value="">${escapeHtml(ui("transcription_disabled"))}</option>${unavailable ? `<option value="unavailable" selected disabled>${escapeHtml(ui("personal_model_unavailable"))}</option>` : ""}${transcriptionOptions}</select></label>` : ""}
+        ${transcription ? `<label class="field"${modelSearchAttributes("transcription")}>${fieldLabel(ui("model_transcription"), ui("transcription_server_hint"))}<select name="transcription" data-original-model="${escapeHtml(originalTranscription)}"><option value="">${escapeHtml(ui("transcription_disabled"))}</option>${unavailable ? `<option value="unavailable" selected disabled>${escapeHtml(ui("personal_model_unavailable"))}</option>` : ""}${transcriptionOptions}</select></label>` : ""}
       </div>
       ${cardSaveActions(ui("save"))}
     </form>`;
@@ -8333,7 +8715,7 @@
       </label>`,
       ];
     });
-    return `<section class="card" data-quick-capabilities>
+    return `<section class="card" data-quick-capabilities data-search-icon="sliders-horizontal" data-search-alias="model capabilities, capability toggles, model features, Modellfähigkeiten, Modellfunktionen">
       ${personaCardHead(ui("quick_capabilities"), ui("quick_capabilities_hint"))}
       ${switches.length ? switches.join("") : `<p class="hint">${escapeHtml(ui("quick_capabilities_empty"))}</p>`}
     </section>`;
@@ -8363,7 +8745,7 @@
   function renderPersonalModels(data) {
     if (!data.models) return "";
     return `<form class="card" data-personal-model data-provider-scope="personal" data-settings-key="personal-models" data-fx="track">
-      ${personaCardHead(ui("personal_models"), ui("personal_models_hint"))}
+      ${personaCardHead(ui("personal_models"), ui("personal_models_hint"), "", { label: ui("help_routing"), paragraphs: [ui("personal_models_routing")] })}
       <div class="grid">
         ${Object.entries(data.models)
           .map(([capability, model]) => {
@@ -8380,7 +8762,7 @@
               .join("");
             const original = hasSelected ? JSON.stringify({ provider: selected.provider, modelId: selected.id }) : "";
             const hint = capability === "transcription" ? "transcription_personal_hint" : null;
-            return `<label class="field">${fieldLabel(ui(`model_${capability}`), hint ? ui(hint) : undefined)}<select name="${capability}" data-original-model="${escapeHtml(original)}"${model.options.length ? "" : " disabled"}><option value="" disabled${hasSelected ? "" : " selected"}>${escapeHtml(ui(placeholder))}</option>${options}</select></label>`;
+            return `<label class="field"${modelSearchAttributes(capability)}>${fieldLabel(ui(`model_${capability}`), hint ? ui(hint) : undefined)}<select name="${capability}" data-original-model="${escapeHtml(original)}"${model.options.length ? "" : " disabled"}><option value="" disabled${hasSelected ? "" : " selected"}>${escapeHtml(ui(placeholder))}</option>${options}</select></label>`;
           })
           .join("")}
       </div>
@@ -8485,7 +8867,10 @@
     const lastFilled = (data.fallbackRefs || []).reduce((last, ref, index) => (ref ? index : last), -1);
     const profile = state.overview.profile;
     return `<form class="card" id="fallback-form" data-settings-key="${scope}-fallbacks" data-fx="track" data-provider-scope="${scope}" data-original-fallbacks="${escapeHtml(JSON.stringify((data.fallbackRefs || []).filter(Boolean)))}">
-      ${personaCardHead(ui(`${scope}_fallbacks`), ui(`${scope}_fallbacks_hint`))}
+      ${personaCardHead(ui(`${scope}_fallbacks`), personal ? ui("personal_fallbacks_hint") : "", "", {
+        label: ui("help_fallback"),
+        paragraphs: [ui(personal ? "personal_fallbacks_order" : "server_fallbacks_hint")],
+      })}
       <ol class="chain">
         <li>${fieldLabel(ui("fallback_primary"))}<strong>${escapeHtml(primaryLabel)}</strong>${personal && selected && !data.models.text.enabled ? `<small>${escapeHtml(ui("personal_model_disabled"))}</small>` : ""}</li>
         ${[0, 1, 2, 3, 4]
@@ -8785,21 +9170,21 @@
       const addAction = openRouter
         ? "data-openrouter-model-add"
         : `data-endpoint-model-add data-endpoint-connection="${endpoint.connectionId}"`;
-      const add = `<div class="actions"><button class="button small primary" type="button" ${addAction} data-provider-scope="${scope}" aria-haspopup="dialog">${navigationIcon("plus")}${escapeHtml(ui("endpoint_model_add"))}</button></div>`;
-      return `<div class="stack">${connectionCard}<section class="card">
+      const add = `<div class="actions"><button class="button small primary" type="button" data-search-icon="plus" data-search-alias="add model, register model, neues Modell, Modell hinzufügen" ${addAction} data-provider-scope="${scope}" aria-haspopup="dialog">${navigationIcon("plus")}${escapeHtml(ui("endpoint_model_add"))}</button></div>`;
+      return `<div class="stack">${connectionCard}<section class="card" data-search-icon="layout-grid" data-search-alias="model capabilities, model features, registered models, Modellfähigkeiten, Modellfunktionen, registrierte Modelle">
         ${personaCardHead(ui("connection_registered_models"), "", add)}
         ${openRouter ? renderOpenRouterModels(data, scope) : renderEndpointModels(endpoint.models, scope)}
-      </section>${openRouter ? `<section class="card">${personaCardHead(ui("connection_available_models"))}${models}</section>` : ""}${parameterCards}</div>`;
+      </section>${openRouter ? `<section class="card" data-search-icon="eye" data-search-alias="available models, model catalog, Modellkatalog">${personaCardHead(ui("connection_available_models"))}${models}</section>` : ""}${parameterCards}</div>`;
     }
     return parameterCards ? `<div class="card-columns">${connectionCard}${parameterCards}</div>` : connectionCard;
   }
 
   function renderProviderEndpointFields(styles) {
     return `<div class="stack">
-      <label class="field">${fieldLabel(ui("internal_label"), ui("stable_letters_numbers_underscores_or_dashes_used"))}<input name="label" placeholder="my-custom-endpoint" pattern="[A-Za-z0-9_\\-]+" maxlength="40" required></label>
-      <label class="field">${fieldLabel(ui("endpoint_edit_url"), ui("base_url_tomori_connects_to_it_is"))}<input name="endpointUrl" type="url" maxlength="500" placeholder="https://api.openai.com/v1" required></label>
+      <label class="field" data-search-alias="internal label, endpoint name, endpoint label, interner Name, Endpunktname">${fieldLabel(ui("internal_label"), ui("stable_letters_numbers_underscores_or_dashes_used"))}<input name="label" placeholder="my-custom-endpoint" pattern="[A-Za-z0-9_\\-]+" maxlength="40" required></label>
+      <label class="field" data-search-alias="endpoint url, custom endpoint, base url, API URL, api base, server url, Endpunkt, Basisadresse" data-search-priority="high">${fieldLabel(ui("endpoint_edit_url"), ui("base_url_tomori_connects_to_it_is"))}<input name="endpointUrl" type="url" maxlength="500" placeholder="https://api.openai.com/v1" required></label>
       <label class="field">${fieldLabel(ui("connection_model_api_style"), ui("protocol_and_request_format_implemented_by_the"))}<select name="apiStyle">${providerChoiceOptions(styles)}</select></label>
-      <label class="field">${fieldLabel(ui("auth_token"), ui("optional_bearer_token_or_api_secret_stored"))}<input name="authToken" type="password" maxlength="500" autocomplete="new-password" placeholder="${escapeHtml(ui("endpoint_token_placeholder"))}"></label>
+      <label class="field" data-search-alias="auth token, bearer token, API secret, Zugriffstoken">${fieldLabel(ui("auth_token"), ui("optional_bearer_token_or_api_secret_stored"))}<input name="authToken" type="password" maxlength="500" autocomplete="new-password" placeholder="${escapeHtml(ui("endpoint_token_placeholder"))}"></label>
     </div>`;
   }
 
@@ -8960,7 +9345,7 @@
           <div class="panel-header"><div class="heading"><p class="eyebrow">${escapeHtml(ui("connections"))}</p><h2 id="provider-dialog-title">${escapeHtml(ui("add_provider"))}</h2></div></div>
           <label class="field">${fieldLabel(ui("connection_provider"), ui("service_this_credential_belongs_to_and_the"))}<select name="provider">${providerChoiceOptions(data.choices)}<option value="custom">${escapeHtml(ui("connection_endpoint"))}</option>${canCopy ? `<option value="copy">${escapeHtml(ui("provider_copy"))}</option>` : ""}</select></label>
           <fieldset data-provider-key-fields>
-            <label class="field">${fieldLabel(ui("api_key"), ui("provider_key_hint"))}<input name="apiKey" type="password" autocomplete="new-password" placeholder="${escapeHtml(ui("provider_secret_placeholder"))}" minlength="10" required></label>
+            <label class="field" data-search-alias="api key, apikey, key, API token, credentials, API Schlüssel, Zugangsdaten" data-search-priority="high">${fieldLabel(ui("api_key"), ui("provider_key_hint"))}<input name="apiKey" type="password" autocomplete="new-password" placeholder="${escapeHtml(ui("provider_secret_placeholder"))}" minlength="10" required></label>
           </fieldset>
           <fieldset class="stack" data-provider-endpoint-fields hidden disabled>
             <legend>${escapeHtml(ui("endpoint_register_new"))}</legend>
@@ -8995,11 +9380,29 @@
     window.TomoriControls?.enhance(form);
   }
 
-  const providerPanels = [
-    ["connections", "connections", "plug"],
-    ["models", "primary_models", "layout-grid"],
-    ["fallbacks", "connection_fallbacks", "arrow-up-down"],
-  ];
+  function providerPanels(scope) {
+    return [
+      {
+        id: "connections",
+        label: "connections",
+        icon: "plug",
+        searchAlias: "connections, providers, integrations, Verbindungen, Anbieter",
+      },
+      {
+        id: "models",
+        label: "primary_models",
+        icon: "layout-grid",
+        searchPriority: "high",
+        searchAlias: `model, primary models, KI Modell, AI model, default model, base model, main model, model selection, Modellwahl, Hauptmodell, Standardmodell, Modellauswahl, ${scope === "server" ? "server model, Servermodell" : "my model, personal model, mein Modell, persönliches Modell"}`,
+      },
+      {
+        id: "fallbacks",
+        label: "connection_fallbacks",
+        icon: "arrow-up-down",
+        searchAlias: "fallbacks, failover, backup models, fallback chain, Ersatzmodelle, Ausweichmodelle, Modellkette",
+      },
+    ];
+  }
 
   function renderProviderPicker(connections, selectedKey, scope) {
     if (connections.length < 2) return { markup: "", activeTab: "" };
@@ -9087,11 +9490,11 @@
           <div class="banner-art" aria-hidden="true"><span class="sticker emblem">${navigationIcon("plug")}</span></div>
         </section>
         <nav class="dock" data-fx="indicator" data-overflow role="tablist" aria-label="${title}">
-          ${providerPanels
-            .filter(([id]) => id === "connections" || hasRouting)
+          ${providerPanels(scope)
+            .filter(({ id }) => id === "connections" || hasRouting)
             .map(
-              ([id, label, icon]) =>
-                `<button type="button" id="${scope}-providers-${id}" role="tab" aria-controls="${scope}-providers-stage" data-provider-panel="${id}" data-provider-scope="${scope}">${navigationIcon(icon)}${escapeHtml(ui(label))}</button>`,
+              (panel) =>
+                `<button type="button" id="${scope}-providers-${panel.id}" role="tab" aria-controls="${scope}-providers-stage" data-provider-panel="${panel.id}" data-provider-scope="${scope}"${searchAttributes(panel)}>${navigationIcon(panel.icon)}${escapeHtml(ui(panel.label))}</button>`,
             )
             .join("")}
         </nav>

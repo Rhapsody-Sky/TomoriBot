@@ -244,8 +244,9 @@ export default {
       interface_nudge_model_unavailable: "Model đã lưu không khả dụng",
       interface_nudge_no_model: "Không có model tương thích.",
       interface_nudge_heat: "Độ sôi nổi",
-      interface_nudge_heat_hint:
-        "Các cuộc trò chuyện gần đây quyết định độ sôi nổi đo được. Mức áp dụng càng cao, gợi ý càng thường xuyên.",
+      interface_nudge_heat_hint: "Mức áp dụng càng cao, gợi ý càng thường xuyên.",
+      interface_nudge_heat_help:
+        "Các cuộc trò chuyện gần đây quyết định độ sôi nổi đo được. Tomori cộng mức điều chỉnh của bạn vào độ sôi nổi đo được để tính mức áp dụng.",
       interface_nudge_measured: "Độ sôi nổi đo được",
       interface_nudge_effective: "Mức áp dụng · Tối đa {max}",
       interface_nudge_adjust: "Điều chỉnh",
@@ -601,7 +602,9 @@ export default {
       interface_settings_search: "Tìm kiếm",
       interface_settings_search_placeholder: "Tìm theo tên hoặc mô tả...",
       interface_settings_search_count: "{count} kết quả",
-      interface_settings_search_limited_count: "{shown}/{count} kết quả",
+      interface_settings_search_one: "1 kết quả",
+      interface_settings_search_personal: "Cá nhân",
+      interface_settings_search_examples: "Thử tìm kiếm",
       interface_settings_search_empty: "Không tìm thấy cài đặt phù hợp. Hãy thử từ khác.",
       interface_settings_search_partial:
         "Không tải được một số cài đặt nhà cung cấp. Đóng rồi mở lại tìm kiếm để thử lại.",
@@ -679,8 +682,9 @@ export default {
       interface_model_routing: "Định tuyến model",
       interface_connection_fallbacks: "Phương án dự phòng",
       interface_personal_models: "Model chính của mình",
-      interface_personal_models_hint:
-        "Khi bạn lưu model, tính năng tương ứng của nhà cung cấp cá nhân sẽ được bật. Khi tính năng bị tắt hoặc chưa được gán model, Tomori có thể dùng cài đặt máy chủ tùy theo cài đặt dự phòng của bạn.",
+      interface_personal_models_hint: "Khi bạn lưu model, tính năng tương ứng của nhà cung cấp cá nhân sẽ được bật.",
+      interface_personal_models_routing:
+        "Khi tính năng bị tắt hoặc chưa được gán model, Tomori có thể dùng cài đặt máy chủ tùy theo cài đặt dự phòng của bạn.",
       interface_personal_model_unassigned: "Chưa gán model cá nhân",
       interface_personal_model_enabled: "Đã bật model cá nhân",
       interface_personal_model_disabled: "Đã gán model cá nhân nhưng đang tắt",
@@ -718,7 +722,8 @@ export default {
       server_model_workspace_unavailable: "Cài đặt model của máy chủ không khả dụng.",
       interface_logit_bias: "Logit bias",
       interface_logit_bias_hint:
-        "Tăng hoặc giảm khả năng xuất hiện của các token đã chọn trong câu trả lời. Chỉ áp dụng cho model hỗ trợ logit bias và có thể ảnh hưởng đến cả những từ chứa cùng token.",
+        "Chỉ áp dụng cho model hỗ trợ logit bias và có thể ảnh hưởng đến cả những từ chứa cùng token.",
+      interface_logit_bias_effect: "Tăng hoặc giảm khả năng xuất hiện của các token đã chọn trong câu trả lời.",
       interface_logit_add: "Thêm bias",
       interface_logit_import: "Nhập JSON",
       interface_logit_import_file: "Tệp JSON",
@@ -770,8 +775,19 @@ export default {
       interface_persona_habits_title: "Thói quen xưng hô",
       interface_persona_habits_hint:
         "Thành viên chọn cách xưng hô trong Cài đặt của mình. Tiền tố và hậu tố riêng của họ được ưu tiên.",
+      interface_help_address: "Ví dụ về cách xưng hô",
+      interface_help_usage: "Mức sử dụng được tính thế nào?",
+      interface_help_voice: "Tomori sẽ dùng giọng nào?",
+      interface_help_sampling: "Top P và Top K khác nhau thế nào?",
+      interface_help_bias: "Giá trị thiên lệch có tác dụng gì?",
+      interface_help_summaries: "Tomori dùng bản tóm tắt thế nào?",
+      interface_help_duration: "Thời lượng video được ước tính thế nào?",
+      interface_help_routing: "Model nào được ưu tiên?",
+      interface_help_fallback: "Khi nào Tomori dùng model dự phòng?",
+      interface_help_heat: "Độ sôi nổi được tính thế nào?",
+      interface_help_matches: "Tomori kiểm tra từ trùng khớp thế nào?",
       interface_persona_habits_example:
-        "Ví dụ, nhập “bạn” ở mục Trung tính và “công chúa” ở mục Nữ tính. Khi đó “Chào {user_term}!” sẽ thành “Chào công chúa!” với thành viên chọn Nữ tính và “Chào bạn!” với thành viên chọn Trung tính.",
+        "Trong câu “Chào {user_term}!”, từ xưng hô phụ thuộc vào cách xưng hô thành viên chọn.\nTrung tính với “bạn” → Chào bạn!\nNữ tính với “công chúa” → Chào công chúa!",
       interface_persona_habits_prefix: "Tiền tố",
       interface_persona_habits_suffix: "Hậu tố",
       interface_persona_habits_term: "Từ xưng hô",
@@ -984,6 +1000,7 @@ export default {
       interface_parameter_temperature: "Temperature",
       interface_parameter_top_p: "Top P",
       interface_parameter_top_k: "Top K",
+      interface_top_k_zero_hint: "Với một số model, đặt 0 sẽ tắt giới hạn này.",
       interface_parameter_frequency_penalty: "Mức phạt tần suất",
       interface_parameter_presence_penalty: "Mức phạt xuất hiện",
       interface_parameter_min_p: "Min P",
@@ -1078,8 +1095,9 @@ export default {
       endpoint_model_exists: "Một model có mã định danh này đã được đăng ký trên kết nối.",
       endpoint_model_failed: "Không lưu được model của endpoint. Kiểm tra mã định danh và cài đặt của model.",
       interface_personal_fallbacks: "Chuỗi model dự phòng của mình",
-      interface_personal_fallbacks_hint:
-        "Theo mặc định, khi model cá nhân gặp lỗi, Tomori sẽ thử lần lượt các model dự phòng này. Chuỗi này dùng nhà cung cấp riêng của bạn và áp dụng trên mọi máy chủ.",
+      interface_personal_fallbacks_hint: "Chuỗi này dùng nhà cung cấp riêng của bạn và áp dụng trên mọi máy chủ.",
+      interface_personal_fallbacks_order:
+        "Theo mặc định, khi model cá nhân gặp lỗi, Tomori sẽ thử lần lượt các model dự phòng này.",
       interface_server_fallbacks: "Chuỗi model dự phòng của máy chủ",
       interface_server_fallbacks_hint:
         "Các model văn bản dự phòng cho model chính của máy chủ. Thành viên dùng nhà cung cấp cá nhân có chuỗi riêng.",
@@ -1657,7 +1675,7 @@ export default {
       interface_media_motion: "Trình xem chuyển động",
       interface_motion_video_estimates: "Xem trước video",
       interface_motion_estimates_hint:
-        "Ví dụ với tệp có dung lượng tối đa. Thời lượng phụ thuộc vào tổng tốc độ bit của bản ghi.",
+        "Bản xem trước chia dung lượng tệp tối đa tính bằng bit cho tốc độ bit ví dụ của từng độ phân giải. Với cùng dung lượng, tốc độ bit càng cao thì video càng ngắn.",
       interface_motion_frame_budget: "Số khung hình video tối đa",
       interface_motion_sheets: "Số ảnh lưới tối đa",
       interface_motion_long_edge: "Cạnh dài nhất",

@@ -250,8 +250,9 @@ export default {
       interface_nudge_model_unavailable: "Gespeichertes Modell nicht verfügbar",
       interface_nudge_no_model: "Kein kompatibles Modell verfügbar.",
       interface_nudge_heat: "Aktivität",
-      interface_nudge_heat_hint:
-        "Aus den letzten Gesprächen ergibt sich die gemessene Aktivität. Je höher die effektive Aktivität, desto häufiger gibt Tomori Impulse.",
+      interface_nudge_heat_hint: "Je höher die effektive Aktivität, desto häufiger gibt Tomori Impulse.",
+      interface_nudge_heat_help:
+        "Aus den letzten Gesprächen ergibt sich die gemessene Aktivität. Tomori addiert deine Anpassung zur gemessenen Aktivität. Das ergibt die effektive Aktivität.",
       interface_nudge_measured: "Gemessene Aktivität",
       interface_nudge_effective: "Effektive Aktivität · max. {max}",
       interface_nudge_adjust: "Anpassung",
@@ -619,7 +620,9 @@ export default {
       interface_settings_search: "Suche",
       interface_settings_search_placeholder: "Nach Name oder Beschreibung suchen…",
       interface_settings_search_count: "{count} Ergebnisse",
-      interface_settings_search_limited_count: "{shown} von {count} Ergebnissen",
+      interface_settings_search_one: "1 Treffer",
+      interface_settings_search_personal: "Persönlich",
+      interface_settings_search_examples: "Beispielsuchen",
       interface_settings_search_empty: "Keine passenden Einstellungen. Versuche es mit einem anderen Wort.",
       interface_settings_search_partial:
         "Einige Anbietereinstellungen konnten nicht geladen werden. Schließe die Suche und öffne sie erneut.",
@@ -707,7 +710,9 @@ export default {
       interface_connection_fallbacks: "Ausweichmodelle",
       interface_personal_models: "Meine primären Modelle",
       interface_personal_models_hint:
-        "Wenn du ein Modell speicherst, aktivierst du diese Funktion bei deinem persönlichen Anbieter. Ist sie deaktiviert oder kein Modell zugewiesen, können je nach Ausweichoptionen die Servereinstellungen gelten.",
+        "Wenn du ein Modell speicherst, aktivierst du diese Funktion bei deinem persönlichen Anbieter.",
+      interface_personal_models_routing:
+        "Ist eine Funktion deaktiviert oder kein persönliches Modell zugewiesen, kann Tomori je nach Ausweichoptionen die Servereinstellungen verwenden.",
       interface_personal_model_unassigned: "Kein persönliches Modell zugewiesen",
       interface_personal_model_enabled: "Persönliches Modell aktiviert",
       interface_personal_model_disabled: "Persönliches Modell zugewiesen, aber deaktiviert",
@@ -747,7 +752,9 @@ export default {
       server_model_workspace_unavailable: "Die Modelleinstellungen des Servers sind nicht verfügbar.",
       interface_logit_bias: "Logit Bias",
       interface_logit_bias_hint:
-        "Erhöhe oder senke die Wahrscheinlichkeit bestimmter Token in generierten Antworten. Das funktioniert nur bei Modellen, die Logit Bias unterstützen, und kann auch andere Wörter mit denselben Token beeinflussen.",
+        "Logit Bias setzt ein kompatibles Modell voraus. Die Einstellung kann auch andere Wörter mit denselben Token beeinflussen.",
+      interface_logit_bias_effect:
+        "Erhöhe oder senke die Wahrscheinlichkeit bestimmter Token in generierten Antworten.",
       interface_logit_add: "Gewichtung hinzufügen",
       interface_logit_import: "JSON importieren",
       interface_logit_import_file: "JSON-Datei",
@@ -802,8 +809,19 @@ export default {
       interface_persona_habits_title: "Anrede",
       interface_persona_habits_hint:
         "Mitglieder wählen unter „Meine Einstellungen“ eine Anredeform. Ihre eigenen Präfixe und Suffixe haben Vorrang.",
+      interface_help_address: "Beispiel für die Anrede",
+      interface_help_usage: "Wie wird die Nutzung berechnet?",
+      interface_help_voice: "Welche Stimme wird verwendet?",
+      interface_help_sampling: "Wie unterscheiden sich Top P und Top K?",
+      interface_help_bias: "Was bewirkt der Bias-Wert?",
+      interface_help_summaries: "Wie werden Zusammenfassungen verwendet?",
+      interface_help_duration: "Wie wird die Videolänge geschätzt?",
+      interface_help_routing: "Welches Modell hat Vorrang?",
+      interface_help_fallback: "Wann kommen Ausweichmodelle zum Einsatz?",
+      interface_help_heat: "Wie wird die Aktivität berechnet?",
+      interface_help_matches: "Wie werden Treffer geprüft?",
       interface_persona_habits_example:
-        "Trägst du etwa unter „Neutral“ den Begriff „Schatz“ und unter „Weiblich“ den Begriff „Prinzessin“ ein, wird aus „Hallo, {user_term}!“ bei weiblicher Anrede „Hallo, Prinzessin!“ und bei neutraler Anrede „Hallo, Schatz!“.",
+        "Die Persona schreibt „Hallo, {user_term}!“ Die Anredeform des Mitglieds bestimmt, welches Wort sie einsetzt.\nNeutral mit „Schatz“ → Hallo, Schatz!\nWeiblich mit „Prinzessin“ → Hallo, Prinzessin!",
       interface_persona_habits_prefix: "Präfix",
       interface_persona_habits_suffix: "Suffix",
       interface_persona_habits_term: "Anredebegriff",
@@ -1027,6 +1045,7 @@ export default {
       interface_parameter_temperature: "Temperatur",
       interface_parameter_top_p: "Top P",
       interface_parameter_top_k: "Top K",
+      interface_top_k_zero_hint: "Bei manchen Modellen hebt 0 diese Grenze auf.",
       interface_parameter_frequency_penalty: "Abzug für Häufigkeit",
       interface_parameter_presence_penalty: "Abzug für Vorkommen",
       interface_parameter_min_p: "Min P",
@@ -1131,7 +1150,9 @@ export default {
         "Das Endpunktmodell konnte nicht gespeichert werden. Prüfe seine Kennung und Einstellungen.",
       interface_personal_fallbacks: "Meine Ausweichmodelle",
       interface_personal_fallbacks_hint:
-        "Fällt dein persönliches Modell aus, probiert Tomori standardmäßig diese Ersatzmodelle der Reihe nach aus. Dabei verwendet sie serverübergreifend deine eigenen Anbieter.",
+        "Diese Reihenfolge gilt auf allen Servern und verwendet deine eigenen Anbieter.",
+      interface_personal_fallbacks_order:
+        "Fällt dein persönliches Modell aus, probiert Tomori standardmäßig diese Ersatzmodelle der Reihe nach aus.",
       interface_server_fallbacks: "Ausweichmodelle des Servers",
       interface_server_fallbacks_hint:
         "Ersatzmodelle für das primäre Textmodell des Servers. Mitglieder mit persönlichen Anbietern haben eine eigene Reihenfolge.",
@@ -1747,7 +1768,7 @@ export default {
       interface_media_motion: "Motion Viewer",
       interface_motion_video_estimates: "Videovorschau",
       interface_motion_estimates_hint:
-        "Beispiele bei maximaler Dateigröße. Die Dauer hängt von der Gesamtbitrate der Aufnahme ab.",
+        "Für die geschätzte Dauer teilt die Vorschau das Dateilimit in Bit durch die Beispielbitrate der jeweiligen Auflösung. Je höher die Bitrate, desto kürzer ist das Video bei gleicher Dateigröße.",
       interface_motion_frame_budget: "Max. Einzelbilder pro Video",
       interface_motion_sheets: "Max. Kontaktbögen",
       interface_motion_long_edge: "Längste Kante",

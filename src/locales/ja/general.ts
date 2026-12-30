@@ -243,7 +243,9 @@ export default {
       interface_nudge_model_unavailable: "保存済みのモデルは利用できません",
       interface_nudge_no_model: "対応するモデルがありません。",
       interface_nudge_heat: "ヒート",
-      interface_nudge_heat_hint: "最近の会話からヒートを測定します。調整後のヒートが高いほどナッジの頻度が上がります。",
+      interface_nudge_heat_hint: "調整後のヒートが高いほどナッジの頻度が上がります。",
+      interface_nudge_heat_help:
+        "最近の会話からヒートを測定します。測定したヒートに調整値を加えると、調整後のヒートになります。",
       interface_nudge_measured: "ヒートの測定値",
       interface_nudge_effective: "調整後のヒート・最大{max}",
       interface_nudge_adjust: "調整値",
@@ -594,7 +596,9 @@ export default {
       interface_settings_search: "検索",
       interface_settings_search_placeholder: "名前や説明で検索…",
       interface_settings_search_count: "{count}件の結果",
-      interface_settings_search_limited_count: "{count}件中{shown}件を表示",
+      interface_settings_search_one: "1 件の結果",
+      interface_settings_search_personal: "個人",
+      interface_settings_search_examples: "検索例",
       interface_settings_search_empty: "一致する設定はありません。別の単語でお試しください。",
       interface_settings_search_partial:
         "一部のプロバイダー設定を読み込めませんでした。検索を閉じて開き直してください。",
@@ -672,8 +676,9 @@ export default {
       interface_model_routing: "モデルのルーティング",
       interface_connection_fallbacks: "フォールバック",
       interface_personal_models: "個人用のメインモデル",
-      interface_personal_models_hint:
-        "モデルを保存すると、対応する個人用プロバイダーの機能が有効になります。機能が無効かモデルが未割り当ての場合は、フォールバック設定によってサーバー設定が適用されることがあります。",
+      interface_personal_models_hint: "モデルを保存すると、対応する個人用プロバイダーの機能が有効になります。",
+      interface_personal_models_routing:
+        "機能が無効かモデルが未割り当ての場合は、フォールバック設定によってサーバー設定が適用されることがあります。",
       interface_personal_model_unassigned: "個人用モデル未割り当て",
       interface_personal_model_enabled: "個人用モデル有効",
       interface_personal_model_disabled: "個人用モデル割り当て済み・無効",
@@ -711,7 +716,8 @@ export default {
       server_model_workspace_unavailable: "サーバーのモデル設定を利用できません。",
       interface_logit_bias: "ロジットバイアス",
       interface_logit_bias_hint:
-        "生成する返信に特定のトークンが出る確率を調整します。ロジットバイアス対応モデルでのみ有効で、同じトークンを含むほかの単語にも影響することがあります。",
+        "ロジットバイアス対応モデルでのみ有効で、同じトークンを含むほかの単語にも影響することがあります。",
+      interface_logit_bias_effect: "生成する返信に特定のトークンが出る確率を調整します。",
       interface_logit_add: "バイアスを追加",
       interface_logit_import: "JSONをインポート",
       interface_logit_import_file: "JSONファイル",
@@ -761,8 +767,19 @@ export default {
       interface_persona_habits_title: "呼び方の癖",
       interface_persona_habits_hint:
         "メンバーは「マイ設定」で呼び方のスタイルを選べます。本人が設定した接頭辞と接尾辞が優先されます。",
+      interface_help_address: "呼び方の例",
+      interface_help_usage: "使用量の計算方法",
+      interface_help_voice: "どの音声が使われますか？",
+      interface_help_sampling: "Top P と Top K の違い",
+      interface_help_bias: "バイアス値の効果",
+      interface_help_summaries: "要約の使い方",
+      interface_help_duration: "動画の長さの見積もり方",
+      interface_help_routing: "どのモデルが優先されますか？",
+      interface_help_fallback: "予備モデルを使うタイミング",
+      interface_help_heat: "ヒートの計算方法",
+      interface_help_matches: "一致条件の判定方法",
       interface_persona_habits_example:
-        "例えば、「通常」に「友よ」、「女性向け」に「お姫様」と入力します。「こんにちは、{user_term}！」は、女性向けを選んだメンバーには「こんにちは、お姫様！」、通常を選んだメンバーには「こんにちは、友よ！」となります。",
+        "「こんにちは、{user_term}！」の呼び方は、メンバーが選んだ設定で変わります。\n「通常」に「友よ」を設定 → こんにちは、友よ！\n「女性向け」に「お姫様」を設定 → こんにちは、お姫様！",
       interface_persona_habits_prefix: "接頭辞",
       interface_persona_habits_suffix: "接尾辞",
       interface_persona_habits_term: "呼び名",
@@ -976,6 +993,7 @@ export default {
       interface_parameter_temperature: "温度",
       interface_parameter_top_p: "Top P",
       interface_parameter_top_k: "Top K",
+      interface_top_k_zero_hint: "モデルによっては0で制限が解除されます。",
       interface_parameter_frequency_penalty: "頻度ペナルティ",
       interface_parameter_presence_penalty: "存在ペナルティ",
       interface_parameter_min_p: "Min P",
@@ -1073,8 +1091,9 @@ export default {
       endpoint_model_exists: "このIDのモデルはこの接続に登録済みです。",
       endpoint_model_failed: "エンドポイントのモデルを保存できませんでした。IDと設定を確認してください。",
       interface_personal_fallbacks: "個人用モデルのフォールバック順",
-      interface_personal_fallbacks_hint:
-        "デフォルトでは、個人用モデルでエラーが発生したときにTomoriがこれらの予備モデルを順に試します。あなたのプロバイダーを使い、すべてのサーバーに適用されます。",
+      interface_personal_fallbacks_hint: "あなたのプロバイダーを使い、すべてのサーバーに適用されます。",
+      interface_personal_fallbacks_order:
+        "デフォルトでは、個人用モデルでエラーが発生したときにTomoriがこれらの予備モデルを順に試します。",
       interface_server_fallbacks: "サーバーモデルのフォールバック順",
       interface_server_fallbacks_hint:
         "サーバーのメインモデルの代わりに使う予備のテキストモデルです。個人用プロバイダーを使うメンバーには個別の順序があります。",
@@ -1651,7 +1670,7 @@ export default {
       interface_media_motion: "Motion Viewer",
       interface_motion_video_estimates: "動画プレビュー",
       interface_motion_estimates_hint:
-        "ファイルサイズ上限まで録画した場合の例です。再生時間は録画の合計ビットレートによって変わります。",
+        "プレビューではファイルサイズの上限をビットに換算し、各解像度の例に使うビットレートで割って再生時間を見積もります。同じファイルサイズでもビットレートが高いほど動画は短くなります。",
       interface_motion_frame_budget: "動画の最大フレーム数",
       interface_motion_sheets: "最大シート数",
       interface_motion_long_edge: "長辺",
