@@ -1659,7 +1659,9 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
     const originalPrompt = (await personaRepository.loadPersonaConfig(refs.personaId))?.persona_prompt ?? null;
 
     try {
-      expect(await personaRepository.addTrigger(refs.personaId, ["_rt_over_capacity"], original.length)).toBe(true);
+      await expect(
+        personaRepository.addTrigger(refs.personaId, ["_rt_over_capacity"], original.length),
+      ).rejects.toMatchObject({ current: original.length, max: original.length });
       expect(
         (await personaRepository.loadAllForServer(FIXTURE_IDS.serverDiscId)).find(
           (entry) => entry.persona_id === refs.personaId,

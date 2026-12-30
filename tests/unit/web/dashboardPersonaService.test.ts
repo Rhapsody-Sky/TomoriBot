@@ -1,6 +1,10 @@
 import { beforeAll, describe, expect, it, mock } from "bun:test";
 import { initializeLocalizer } from "@/utils/text/localizer";
-import { PersonaEditConflictError, PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
+import {
+  PersonaEditConflictError,
+  PersonaTriggerConflictError,
+  PersonaTriggerLimitError,
+} from "@/utils/db/repositories/PersonaRepository";
 import { localizedCopy } from "../../helpers/localeCases";
 import type { Client } from "discord.js";
 import type { TomoriDashboardCore } from "@/web/dashboard/core";
@@ -440,6 +444,21 @@ describe("dashboard persona identity rules", () => {
 
     expect(core.updatePersonaIdentity).toHaveBeenCalledWith(snapshot, 9, { nickname: "Mizuki" });
     expect(core.addPersonaNicknameTrigger).toHaveBeenCalledWith(snapshot, 9, "Mizuki", expect.any(Number));
+  });
+
+  it("distinguishes a saved name from a failed or full trigger list", async () => {
+    const core = {
+      hasPersonaNicknameConflict: mock(async () => false),
+      updatePersonaIdentity: mock(async () => true),
+      addPersonaNicknameTrigger: mock(async () => false),
+    };
+    const service = new DashboardSettingsService(core as unknown as DashboardSettingsCore);
+    const rename = () => service.updatePersona(createSnapshot(), 9, "identity", { nickname: "Mizuki" });
+    const partial = localizedCopy("en-US", "commands.config.panel.rename_partial_detail", { name: "Mizuki" });
+    expect(await rename()).toBe(partial);
+    core.addPersonaNicknameTrigger.mockRejectedValueOnce(new PersonaTriggerLimitError(10, 10));
+    const limit = localizedCopy("en-US", "commands.config.panel.trigger_add_limit_detail", { current: 10, max: 10 });
+    expect(await rename()).toBe(`${partial} ${limit}`);
   });
 
   it("reports the owner of a claimed trigger and distinguishes an already saved rename", async () => {

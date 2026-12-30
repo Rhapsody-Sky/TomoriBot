@@ -241,6 +241,15 @@ export class PersonaCapacityError extends Error {
   }
 }
 
+export class PersonaTriggerLimitError extends Error {
+  constructor(
+    readonly current: number,
+    readonly max: number,
+  ) {
+    super("Persona trigger limit reached");
+  }
+}
+
 export class PersonaEditConflictError extends Error {}
 
 async function guardAlterCapacity(tx: SQL, serverId: number): Promise<void> {
@@ -1667,7 +1676,7 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
   }
 
   async addTrigger(personaId: number, triggers: string[], maxWords?: number): Promise<boolean> {
-    return this.writeTriggerWords(personaId, triggers, "add", null, true, { maxWords });
+    return this.writeTriggerWords(personaId, triggers, "add", null, { maxWords });
   }
 
   async removeTrigger(personaId: number, triggers: string[]): Promise<boolean> {
@@ -1678,7 +1687,7 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     personaId: number,
     patch: { personaPrompt?: string | null; triggerWords?: string[]; expectedTriggerWords?: string[] },
   ): Promise<boolean> {
-    return this.writeTriggerWords(personaId, patch.triggerWords ?? [], "set", patch.personaPrompt ?? null, true, {
+    return this.writeTriggerWords(personaId, patch.triggerWords ?? [], "set", patch.personaPrompt ?? null, {
       expectedTriggerWords: patch.expectedTriggerWords,
       preservePrompt: patch.personaPrompt === undefined,
       preserveTriggers: patch.triggerWords === undefined,
@@ -1690,7 +1699,6 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
     triggers: string[],
     mode: "add" | "remove" | "set",
     prompt: string | null = null,
-    materialize = true,
     options: {
       expectedTriggerWords?: string[];
       preservePrompt?: boolean;
@@ -1719,12 +1727,6 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
         )
           throw new PersonaEditConflictError();
         const requested = dedupeTriggerWords(triggers, { lowercase: false });
-        if (
-          mode === "add" &&
-          options.maxWords !== undefined &&
-          dedupeTriggerWords([...target.trigger_words, ...requested], { lowercase: false }).length > options.maxWords
-        )
-          return true;
         for (const word of mode === "remove" ? [] : requested) {
           const owner = owners.get(normalizeTriggerWord(word));
           if (owner && owner.persona_id !== personaId)
@@ -1734,6 +1736,12 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
         let next: string[];
         if (mode === "add") {
           next = dedupeTriggerWords([...target.trigger_words, ...requested], { lowercase: false });
+          if (
+            options.maxWords !== undefined &&
+            next.length > options.maxWords &&
+            next.length > target.trigger_words.length
+          )
+            throw new PersonaTriggerLimitError(target.trigger_words.length, options.maxWords);
         } else if (mode === "remove") {
           const removed = new Set(requested.map((word) => normalizeTriggerWord(word)));
           next = target.trigger_words.filter((word) => !removed.has(normalizeTriggerWord(word)));
@@ -1747,7 +1755,7 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
           next.every((word, i) => word === target.trigger_words[i])
         )
           return true;
-        if (materialize && !(await this.materializeIfPointerWithClient(personaId, tx))) return false;
+        if (!(await this.materializeIfPointerWithClient(personaId, tx))) return false;
         await tx`
           INSERT INTO persona_configs (persona_id, trigger_words, persona_prompt)
           VALUES (
@@ -1764,7 +1772,11 @@ class PersonaRepository implements IRepository<PersonaExportShape> {
         return true;
       });
     } catch (e) {
-      if (e instanceof PersonaEditConflictError || (e instanceof PersonaTriggerConflictError && mode !== "remove"))
+      if (
+        e instanceof PersonaEditConflictError ||
+        e instanceof PersonaTriggerLimitError ||
+        (e instanceof PersonaTriggerConflictError && mode !== "remove")
+      )
         throw e;
       log.error(`Error saving triggers for persona ${personaId}:`, e);
       return false;

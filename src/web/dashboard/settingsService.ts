@@ -5,7 +5,11 @@ import { resolvePrefillBlocker } from "@/utils/chat/assistantPrefill";
 import { addressingStyleSchema, USER_IDENTITY_FIELD_MAX_LENGTH, USER_NICKNAME_MAX_LENGTH } from "@/types/personaNaming";
 import { z } from "zod";
 import { getMemoryLimits } from "@/utils/misc/memoryLimits";
-import { PersonaEditConflictError, PersonaTriggerConflictError } from "@/utils/db/repositories/PersonaRepository";
+import {
+  PersonaEditConflictError,
+  PersonaTriggerConflictError,
+  PersonaTriggerLimitError,
+} from "@/utils/db/repositories/PersonaRepository";
 import { slugifyLabel } from "@/utils/text/slugifyLabel";
 import { PERSONA_NAMING_VALUE_MAX_LENGTH } from "@/types/personaNaming";
 import { presetExportDataSchema } from "@/types/preset/presetExport";
@@ -415,13 +419,24 @@ export class DashboardSettingsService {
         updated = await this.core.updatePersonaIdentity(snapshot, personaId, parsed.data as PersonaIdentityPatch);
         if (updated) {
           try {
-            await this.core.addPersonaNicknameTrigger(
+            const added = await this.core.addPersonaNicknameTrigger(
               snapshot,
               personaId,
               parsed.data.nickname,
               personaLimits.maxTriggerWords,
             );
+            if (!added)
+              return localizer(locale, "commands.config.panel.rename_partial_detail", { name: parsed.data.nickname });
           } catch (error) {
+            if (error instanceof PersonaTriggerLimitError) {
+              return [
+                localizer(locale, "commands.config.panel.rename_partial_detail", { name: parsed.data.nickname }),
+                localizer(locale, "commands.config.panel.trigger_add_limit_detail", {
+                  current: error.current,
+                  max: error.max,
+                }),
+              ].join(" ");
+            }
             if (!(error instanceof PersonaTriggerConflictError)) throw error;
             return localizer(locale, "general.dashboard.persona_renamed_trigger_conflict", {
               word: error.word,
