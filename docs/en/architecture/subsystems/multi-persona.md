@@ -68,7 +68,7 @@ Direct replies and mentions can combine with trigger words in the same message, 
 
 When loading a server's personas, `PersonaRepository.applyTriggerWordOwnership()` gives each configured trigger word one owner. The main persona claims its own words first, followed by alters in ascending `persona_id` order. This resolves duplicates in stored data and live preset triggers.
 
-A default name such as `tomori` can belong to any persona. Trigger edits and imports lock the server row before resolving ownership and keep the lock until the write commits. An edit that conflicts with another persona fails before a preset is materialized. Imports and preset changes keep the available words and report which ones were skipped. An alter needs at least one free word to be created.
+A default name such as `tomori` can belong to any persona. Trigger edits and imports lock the server row before resolving ownership and keep the lock until the write commits. A conflicting edit fails before any write. Editing only trigger words keeps the persona linked to its [preset](/architecture/subsystems/persona-presets/). Imports and preset changes keep the available words and report which ones were skipped. An alter needs at least one free word to be created.
 
 ### Persona selection for generation and calls
 
