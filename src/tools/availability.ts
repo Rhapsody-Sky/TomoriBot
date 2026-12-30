@@ -1,3 +1,4 @@
+import { getMotionViewerFilePolicy } from "@/types/motionViewer";
 import { resolveAutomaticVoiceSource } from "@/utils/speech/voiceSourceResolution";
 import { motionViewerRoute } from "@/utils/provider/mediaCapabilities";
 import { type BaseGuildTextChannel, ChannelType, type Client } from "discord.js";
@@ -383,7 +384,10 @@ function checkFeatureFlag(
   state: Pick<ToolStateForContext, "config" | "llm" | "vision_llm">,
 ): boolean {
   if (!configToFeatureFlags(state.config)[featureFlag]) return false;
-  return featureFlag !== "motion_viewer" || motionViewerRoute(provider, state) !== null;
+  return (
+    featureFlag !== "motion_viewer" ||
+    (getMotionViewerFilePolicy().maxMb > 0 && motionViewerRoute(provider, state) !== null)
+  );
 }
 
 function checkPermissions(requiredPermissions: string[], context: ToolContext): boolean {

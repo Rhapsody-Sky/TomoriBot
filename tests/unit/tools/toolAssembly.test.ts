@@ -12,6 +12,7 @@ import { ManageLongTermMemoryTool } from "@/tools/functionCalls/manageLongTermMe
 import { applyStreamContextAvailability, getAvailableToolsForContext } from "@/tools/availability";
 import { ConditioningInteractionTool } from "@/tools/functionCalls/conditioningInteractionTool";
 import { CreateThreadTool } from "@/tools/functionCalls/createThreadTool";
+import { useEnvSandbox } from "../../helpers/env";
 import { createPersona } from "../../helpers/fixtures";
 import { createGuildTextChannel } from "../../helpers/discordChannels";
 import {
@@ -532,25 +533,31 @@ describe("tool schema assembly", () => {
   });
 });
 
-it("offers Motion Viewer only with permission and an image-capable chat or vision model", () => {
-  const state = createAssemblyState();
-  const viewer = new MotionViewerTool();
-  for (const [direct, vision, enabled, expected] of [
-    [true, undefined, true, true],
-    [true, true, false, false],
-    [false, true, true, true],
-    [false, true, false, false],
-    [false, false, true, false],
-    [false, undefined, true, false],
-  ] as const) {
-    const tools = getAvailableToolsForContext([viewer], "google", {
-      ...state,
-      llm: { ...state.llm, sees_images: direct },
-      vision_llm: vision === undefined ? undefined : { sees_images: vision },
-      config: { ...state.config, motion_viewer_enabled: enabled },
-    });
-    expect(tools.includes(viewer)).toBe(expected);
-  }
+describe("Motion Viewer availability", () => {
+  useEnvSandbox(["MAX_GIF_SIZE_MB"]);
+  it("honors the host limit, server permission and chat or vision capabilities", () => {
+    const state = createAssemblyState();
+    const viewer = new MotionViewerTool();
+    for (const [direct, vision, enabled, expected, limit = "50"] of [
+      [true, undefined, true, false, "0"],
+      [false, true, true, false, "0"],
+      [true, undefined, true, true],
+      [true, true, false, false],
+      [false, true, true, true],
+      [false, true, false, false],
+      [false, false, true, false],
+      [false, undefined, true, false],
+    ] as const) {
+      process.env.MAX_GIF_SIZE_MB = limit;
+      const tools = getAvailableToolsForContext([viewer], "google", {
+        ...state,
+        llm: { ...state.llm, sees_images: direct },
+        vision_llm: vision === undefined ? undefined : { sees_images: vision },
+        config: { ...state.config, motion_viewer_enabled: enabled },
+      });
+      expect(tools.includes(viewer)).toBe(expected);
+    }
+  });
 });
 
 describe("Danbooru Search toggle", () => {
