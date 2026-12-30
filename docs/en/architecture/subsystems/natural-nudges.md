@@ -461,7 +461,7 @@ Scope does not restrict Play Scene partners.
 The dashboard submits the enable switch and the complete persona selection together.
 Turning the switch off keeps the selection for the next time a manager enables the nudge.
 
-For servers with more than 50 personas, Discord uses `resolvePersonaFormPage` to split the
+For servers with more than 50 personas, Nudge Studio in Discord uses `resolvePersonaFormPage` to split the
 availability checklist by name. The route checks the range label against the current roster when
 the manager opens a page and again on submission. A single-use snapshot identifies the personas
 shown. An open nudge has no scope row to lock, so `saveIdleNudgeAvailability` locks the custom nudge

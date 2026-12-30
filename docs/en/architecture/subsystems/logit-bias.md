@@ -7,11 +7,13 @@ Logit bias modifies token sampling probabilities by injecting numeric bias adjus
 
 ## Configuration surface
 
-In Discord, use `/config` > Models > Text Samplers & Parameters > Logit Bias.
-In the dashboard, use **Server settings** > **Models & sampling**. Both interfaces save
-entries through `configModelOperations`. Each entry pairs a term or numeric token ID
-with a bias value. For bulk import in the dashboard, upload a JSON list of `text`
-and `value` pairs.
+In Discord, open `/config` > Models > Text Samplers & Parameters > Logit Bias.
+In the dashboard, open **Server settings** > **Models & sampling** > **Logit bias**.
+Both interfaces use `configModelOperations` to add, remove and import entries.
+
+- Entering `sorry, hello` with a bias of `-100` creates two entries with the same bias. You can remove either entry independently.
+- A numeric term such as `1234` targets token ID `1234` directly.
+- To assign different values in one upload, use a JSON array such as `[{"text":"sorry","value":-100},{"text":"hello","value":5}]`. If a term already exists, the import updates its bias.
 
 ## Source of truth and tokenization caching
 
