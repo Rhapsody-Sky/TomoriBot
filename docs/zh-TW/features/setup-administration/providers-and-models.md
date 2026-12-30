@@ -60,7 +60,7 @@ Brave Search與你的AI供應商是分開的。在`/providers`新增它的金鑰
 
 新的 OpenRouter 設定使用 DeepSeek Flash Latest 進行聊天，並以 Gemini 3.1 Flash Lite 作為視覺備用模型。兩者皆消耗 OpenRouter 額度。更換金鑰時會保留你的視覺模型選用，包含 `- No Model`。
 
-面板的標題為`伺服器供應商`和`個人供應商`，因此開啟時所有權很明確。
+面板的標題為`供應商與模型`和`個人供應商`，因此開啟時所有權很明確。
 
 大多數功能一次只使用一個模型。至於[圖片生成](#choosing-image-models)，你可以讓Tomori從多個模型中挑選。
 

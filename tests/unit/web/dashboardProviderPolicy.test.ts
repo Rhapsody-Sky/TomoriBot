@@ -16,7 +16,6 @@ import {
 import * as savedProviders from "@/utils/provider/savedProviderConfig";
 import * as providerActivation from "@/utils/provider/providerActivation";
 import * as speechRepository from "@/utils/db/repositories/SpeechRepository";
-import * as customEndpointService from "@/utils/provider/customEndpointService";
 import * as openRouterModels from "@/utils/provider/openrouterModelRegistry";
 import * as openRouterCapabilities from "@/utils/cache/openrouterCapabilityCache";
 import * as openRouterVideoModels from "@/utils/cache/openrouterVideoModelCache";
@@ -537,6 +536,25 @@ describe("dashboard provider policy", () => {
 
   it("keeps NovelAI image capability separate in the workspace and activation API", async () => {
     const setCapability = mock(async () => true);
+    const endpoint = customEndpointSchema.parse({
+      connection_id: 6,
+      custom_endpoint_id: 9,
+      user_id: 7,
+      label: "local",
+      capability: "text",
+      api_style: "openai-compatible",
+      endpoint_url: "https://example.com/v1",
+      model_ref_id: 11,
+    });
+    spyOn(llmProviderRepo, "loadCustomEndpointConnectionsForUserResult").mockResolvedValue({
+      status: "fresh",
+      connections: [
+        { ...endpoint, connection_id: 7, capability: "image" },
+        endpoint,
+        { ...endpoint, connection_id: 8, label: "empty" },
+      ],
+      endpoints: [endpoint],
+    });
     const core = {
       getProviderChoices: () => [],
       getProviderDisplayName: () => "NovelAI",
@@ -553,18 +571,6 @@ describe("dashboard provider policy", () => {
           video_model_id: null,
         },
       ],
-      loadPersonalCustomEndpoints: async () => [
-        customEndpointSchema.parse({
-          connection_id: 6,
-          custom_endpoint_id: 9,
-          user_id: 7,
-          label: "local",
-          capability: "text",
-          api_style: "openai-compatible",
-          endpoint_url: "https://example.com/v1",
-          model_ref_id: 11,
-        }),
-      ],
       loadPersonalOpenRouterModels: async () => [],
       loadPersonalFallbackWorkspace: async () => ({ fallbackOptions: [], fallbackRefs: [], randomizerEnabled: false }),
       loadPersonalModelWorkspace: async () => ({}),
@@ -574,7 +580,12 @@ describe("dashboard provider policy", () => {
     const service = new DashboardProviderService(core as unknown as DashboardProviderCore);
     const workspace = await service.loadPersonalWorkspace(createActor(), createSnapshot());
     expect(workspace.providers[0]?.configuredCapabilities).toMatchObject({ image: false, image_nai: true });
-    expect(workspace.endpoints[0]?.provider).toBe("custom:6");
+    expect(
+      workspace.connections.map(({ label, providers, models }) => [label, providers, models.map((model) => model.id)]),
+    ).toEqual([
+      ["local", ["custom:6", "custom:7"], [9]],
+      ["empty", ["custom:8"], []],
+    ]);
     expect(workspace.providers[0]?.enabledCapabilities).toContain("image_nai");
     await service.setPersonalCapability(createActor(), "novelai", { capability: "image_nai", enabled: true });
     expect(setCapability).toHaveBeenCalledWith(7, createActor().discordId, "novelai", "image_nai", true);
@@ -708,17 +719,20 @@ describe("dashboard provider policy", () => {
   it("does not report an active endpoint connection as removed", async () => {
     const core = new TomoriDashboardCore();
     const persona = createPersona({ server_id: 42 });
-    const entry = { kind: "endpoint" as const, id: "endpoint:6", connectionIds: [6], displayName: "Local" };
-    const panel = { state: persona, data: { entries: [entry] } } as unknown as NonNullable<
+    const entry = {
+      kind: "endpoint" as const,
+      id: "endpoint:6",
+      connectionIds: [6, 7],
+      connectionDetails: [],
+      displayName: "Local",
+    };
+    const panel = { state: persona, data: { readStatus: "fresh", entries: [entry] } } as unknown as NonNullable<
       Awaited<ReturnType<typeof providerPanelOperations.loadServerProviderPanelScope>>
     >;
     spyOn(providerPanelOperations, "loadServerProviderPanelScope").mockResolvedValue(panel);
     const remove = spyOn(providerPanelOperations, "removeServerProviderEntry").mockResolvedValue({ status: "active" });
     await expect(
-      core.removeDashboardCustomEndpoint(
-        { kind: "server", snapshot: createSnapshot() },
-        { custom_endpoint_id: 9, connection_id: 6 },
-      ),
+      new DashboardProviderService(core).removeEndpoint("server", createActor(), createSnapshot(), 6),
     ).rejects.toMatchObject({ code: "provider_active", status: 409 });
     expect(remove).toHaveBeenCalledWith({ ...panel, serverDiscId: createSnapshot().serverDiscordId, entry });
   });
@@ -739,7 +753,6 @@ describe("dashboard provider policy", () => {
           video_model_id: null,
         },
       ]),
-      loadPersonalCustomEndpoints: mock(async () => []),
       loadPersonalOpenRouterModels: mock(async () => []),
       loadPersonalFallbackWorkspace: mock(async () => ({
         fallbackOptions: [],
@@ -751,105 +764,47 @@ describe("dashboard provider policy", () => {
     };
     const service = new DashboardProviderService(core as unknown as DashboardProviderCore);
 
+    spyOn(llmProviderRepo, "loadCustomEndpointConnectionsForUserResult").mockResolvedValue({
+      status: "fresh",
+      connections: [],
+      endpoints: [],
+    });
     const workspace = await service.loadPersonalWorkspace(createActor(), createSnapshot());
 
     expect(workspace.providers[0]?.hasApiKey).toBe(true);
-    expect(workspace.endpointCapabilities.some(({ value }) => value === "decision")).toBe(false);
+    expect(workspace.endpointStyles.some(({ value }) => value === "openai-decisions" || value === "system-one")).toBe(
+      false,
+    );
     expect(JSON.stringify(workspace)).not.toContain("encrypted-secret");
     expect(core.loadPersonalProviderConfigs).toHaveBeenCalledWith(7);
   });
 
-  it("passes the authenticated actor to server endpoint credential storage", async () => {
-    const snapshot = createSnapshot();
+  it("registers connections through Discord without a model and refuses mixed or personal decision requests", async () => {
+    const service = new DashboardProviderService(new TomoriDashboardCore());
     const actor = createActor();
-    const input = {
-      label: "local",
-      capability: "text" as const,
-      apiStyle: "openai-compatible" as const,
-      endpointUrl: "https://example.com/v1",
-      modelName: "sample-model",
-      authToken: "sample-secret",
-      numCtx: 4096,
-      hasTools: false,
-      seesImages: false,
-      seesVideos: false,
-      supportsStructOutput: false,
-      strictRoleAlternation: false,
-      supportsPrefixCompletion: false,
-    };
-    const register = spyOn(customEndpointService, "registerCustomEndpoint").mockResolvedValue(null);
-
-    await new TomoriDashboardCore().registerDashboardCustomEndpoint(
-      { kind: "server", snapshot },
-      input,
-      actor.discordId,
-    );
-
-    expect(register).toHaveBeenCalledWith({
-      scope: {
-        kind: "server",
-        ownerId: snapshot.serverId,
-        baseConfig: snapshot.config,
-        serverDiscId: snapshot.serverDiscordId,
-      },
-      ...input,
-      actorDiscId: actor.discordId,
-    });
-  });
-
-  it("rejects personal decisions, incomplete decision models and unsupported API styles before the network check", async () => {
-    const core = { validateCustomEndpoint: mock(() => Promise.resolve({ ok: true as const })) };
-    const service = new DashboardProviderService(core as unknown as DashboardProviderCore);
-    const input = {
-      label: "local",
-      endpointUrl: "https://example.com/v1",
-      capability: "decision",
-      apiStyle: "openai-decisions",
-      numCtx: 4096,
-      modelName: "decider",
-    };
-    for (const [scope, patch] of [
-      ["personal", {}],
-      ["server", { numCtx: null }],
-      ["server", { modelName: "  " }],
-      ["server", { capability: "video", apiStyle: "openai-compatible" }],
-      ["server", { capability: "speech", apiStyle: "elevenlabs" }],
-    ] as const) {
-      await expect(
-        service.registerEndpoint(scope, createActor(), createSnapshot(), { ...input, ...patch }),
-      ).rejects.toMatchObject({ status: 422 });
-    }
-    expect(core.validateCustomEndpoint).not.toHaveBeenCalled();
-  });
-
-  it("does not register a custom endpoint that fails the shared reachability check", async () => {
-    const core = {
-      validateCustomEndpoint: mock(async () => ({ ok: false as const, reason: "REMOTE_HTTP_FORBIDDEN" })),
-      registerDashboardCustomEndpoint: mock(async () => null),
-    };
-    const service = new DashboardProviderService(core as unknown as DashboardProviderCore);
-
+    const snapshot = createSnapshot();
+    const input = { label: "local", apiStyle: "openai-compatible", endpointUrl: "https://example.com/v1" };
+    const register = spyOn(providerPanelOperations, "addCustomEndpointConnection");
     await expect(
-      service.registerEndpoint("personal", createActor(), createSnapshot(), {
-        label: "comfy",
-        capability: "image",
-        apiStyle: "comfyui",
-        endpointUrl: "http://127.0.0.1:8188",
-        modelName: null,
-        authToken: null,
-        numCtx: null,
-        hasTools: false,
-        seesImages: false,
-        seesVideos: false,
-        supportsStructOutput: false,
-        strictRoleAlternation: false,
-        supportsPrefixCompletion: false,
-      }),
-    ).rejects.toMatchObject({
+      service.registerEndpoint("personal", actor, snapshot, { ...input, apiStyle: "openai-decisions" }),
+    ).rejects.toMatchObject({ status: 422 });
+    await expect(
+      service.registerEndpoint("server", actor, snapshot, { ...input, modelName: "chat", capability: "text" }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(register).not.toHaveBeenCalled();
+    spyOn(providerPanelOperations, "loadServerProviderPanelScope").mockResolvedValue({
+      state: createPersona({ server_id: 42 }),
+      data: { readStatus: "fresh", entries: [] },
+    } as unknown as NonNullable<Awaited<ReturnType<typeof providerPanelOperations.loadServerProviderPanelScope>>>);
+    register
+      .mockResolvedValueOnce({ status: "unreachable", reason: "private", credentialsWithheld: false })
+      .mockResolvedValueOnce({ status: "success", entryId: "endpoint:6", label: "local" });
+    await expect(service.registerEndpoint("server", actor, snapshot, input)).rejects.toMatchObject({
       code: "endpoint_unreachable",
       status: 422,
     });
-    expect(core.registerDashboardCustomEndpoint).not.toHaveBeenCalled();
+    expect(await service.registerEndpoint("server", actor, snapshot, input)).toEqual({ entryId: "endpoint:6" });
+    expect(register).toHaveBeenCalledWith(expect.objectContaining({ ...input, actorDiscId: actor.discordId }));
   });
 
   it("accepts only unique scoped fallback models and rejects the primary model", async () => {

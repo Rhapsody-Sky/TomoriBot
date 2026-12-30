@@ -4,8 +4,6 @@ import { replaceStoredCharReference } from "@/utils/storage/charRefOperations";
 import { loadCharRefAsBase64 } from "@/utils/storage/charrefStorage";
 import type {
   AssembledServerConfig,
-  CustomEndpointApiStyle,
-  CustomEndpointCapability,
   CustomEndpointRow,
   FallbackModelRef,
   PersonalProviderCapability,
@@ -47,7 +45,6 @@ import { invalidateTomoriStateCache } from "@/utils/cache/tomoriStateCache";
 import { invalidateUserCache } from "@/utils/cache/userCache";
 import { ELEVENLABS_SERVICE_NAME } from "@/utils/audio/elevenLabsShared";
 import { loadStoredPersonaAvatarBuffer } from "@/utils/storage/avatarStorage";
-import { registerCustomEndpoint, validateCustomEndpointReachability } from "@/utils/provider/customEndpointService";
 import { buildCustomProviderName, isCustomProvider, parseCustomProvider } from "@/utils/provider/customProviderUtils";
 import { getFallbackModelRefKey, getPrimaryFallbackRefKeys } from "@/utils/provider/fallbackModelIdentity";
 import { providerPanelOperations, removeScopedRegistration } from "@/utils/provider/providerPanelOperations";
@@ -115,22 +112,6 @@ export interface PersonaContextPatch {
 export interface PersonaAppearancePatch {
   physicalAppearanceTags: string[];
   expectedPhysicalAppearanceTags: string[];
-}
-
-export interface DashboardCustomEndpointInput {
-  label: string;
-  capability: CustomEndpointCapability;
-  apiStyle: CustomEndpointApiStyle;
-  endpointUrl: string;
-  modelName: string | null;
-  authToken: string | null;
-  numCtx: number | null;
-  hasTools: boolean;
-  seesImages: boolean;
-  seesVideos: boolean;
-  supportsStructOutput: boolean;
-  strictRoleAlternation: boolean;
-  supportsPrefixCompletion: boolean;
 }
 
 export type DashboardProviderScope =
@@ -309,7 +290,7 @@ export class TomoriDashboardCore {
 
   getProviderChoices(): Array<{ name: string; value: string }> {
     return [
-      ...getAllProviderChoices().filter((choice) => !isCustomProvider(choice.value)),
+      ...getAllProviderChoices().filter((choice) => choice.value !== "custom" && !isCustomProvider(choice.value)),
       { name: getProviderDisplayName(ELEVENLABS_SERVICE_NAME), value: ELEVENLABS_SERVICE_NAME },
     ];
   }
@@ -332,10 +313,6 @@ export class TomoriDashboardCore {
 
   async loadServerCustomEndpoints(serverId: number): Promise<CustomEndpointRow[]> {
     return llmProviderRepo.loadCustomEndpointsForServer(serverId);
-  }
-
-  async loadPersonalCustomEndpoints(userId: number): Promise<CustomEndpointRow[]> {
-    return llmProviderRepo.loadCustomEndpointsForUser(userId);
   }
 
   async loadServerOpenRouterModels(serverId: number): Promise<RegisteredOpenRouterModelEntry[]> {
@@ -474,75 +451,6 @@ export class TomoriDashboardCore {
     if (isCustomProvider(provider)) return false;
     const removed = await llmProviderRepo.deleteUserSavedProviderConfig(userId, provider);
     if (removed) invalidateUserCache(userDiscordId);
-    return removed;
-  }
-
-  async validateCustomEndpoint(
-    input: DashboardCustomEndpointInput,
-  ): Promise<{ ok: true } | { ok: false; reason: string }> {
-    return validateCustomEndpointReachability({
-      apiStyle: input.apiStyle,
-      endpointUrl: input.endpointUrl,
-      apiKey: input.authToken,
-    });
-  }
-
-  async registerDashboardCustomEndpoint(
-    scope: DashboardProviderScope,
-    input: DashboardCustomEndpointInput,
-    actorDiscordId: string,
-  ) {
-    const result = await registerCustomEndpoint({
-      scope:
-        scope.kind === "server"
-          ? {
-              kind: "server",
-              ownerId: scope.snapshot.serverId,
-              baseConfig: scope.snapshot.config,
-              serverDiscId: scope.snapshot.serverDiscordId,
-            }
-          : {
-              kind: "personal",
-              ownerId: scope.userId,
-              baseConfig: scope.snapshot.config,
-            },
-      ...input,
-      actorDiscId: actorDiscordId,
-    });
-    if (result && scope.kind === "personal") invalidateUserCache(scope.userDiscordId);
-    return result;
-  }
-
-  async removeDashboardCustomEndpoint(
-    scope: DashboardProviderScope,
-    endpoint: Pick<CustomEndpointRow, "custom_endpoint_id" | "connection_id">,
-  ): Promise<boolean> {
-    if (!endpoint.custom_endpoint_id) return false;
-    const panel =
-      scope.kind === "server"
-        ? await providerPanelOperations.loadServerProviderPanelScope(scope.snapshot.serverDiscordId)
-        : await providerPanelOperations.loadPersonalProviderPanelScope(
-            scope.userDiscordId,
-            scope.snapshot.serverDiscordId,
-          );
-    const entry = panel?.data.entries.find(
-      (entry) => entry.kind === "endpoint" && entry.connectionIds.includes(endpoint.connection_id),
-    );
-    if (!panel || !entry) return false;
-    const result = await providerPanelOperations.removeServerProviderEntry({
-      ...panel,
-      serverDiscId: scope.snapshot.serverDiscordId,
-      entry,
-    });
-    if (result.status === "active") {
-      throw new DashboardServiceError(
-        "provider_active",
-        409,
-        localizer(dashboardLocale(), "general.dashboard.message_select_a_different_text_provider_before_removing"),
-      );
-    }
-    const removed = result.status === "success";
-    if (removed && scope.kind === "personal") invalidateUserCache(scope.userDiscordId);
     return removed;
   }
 

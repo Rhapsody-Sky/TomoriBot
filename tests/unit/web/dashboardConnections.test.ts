@@ -18,6 +18,31 @@ async function dashboardFunction(name: string): Promise<string> {
 }
 
 describe("dashboard connections", () => {
+  it("renders nested dialogue formatting while treating HTML and code as text", async () => {
+    const source = await Bun.file("src/web/dashboard/assets/dialogue-markdown.js").text();
+    const render: (text: string) => string = runInNewContext(
+      `${source}\nwindow.TomoriDialogue(escapeHtml, "spoiler")`,
+      {
+        window: {},
+        escapeHtml: Bun.escapeHTML,
+        URL,
+      },
+    );
+    expect(render("**Hello *Mirri***")).toBe("<strong>Hello <em>Mirri</em></strong>");
+    expect(render("`**plain**` <img>")).toBe("<code>**plain**</code> &lt;img&gt;");
+    expect(render("```js\n<x>```")).toBe("<pre><code>&lt;x&gt;</code></pre>");
+    expect(render("___Mirri___")).toBe("<u><em>Mirri</em></u>");
+    expect(render("# **Title**\n-# Note\n> - One\n>   1. Two")).toBe(
+      "<h1><strong>Title</strong></h1><small>Note</small><blockquote><ul><li>One<ol><li>Two</li></ol></li></ul></blockquote>",
+    );
+    expect(render(">>> A\nB")).toBe("<blockquote>A\nB</blockquote>");
+    expect(render("```\n# raw\n```")).toBe("<pre><code># raw</code></pre>");
+    expect(render("[example](https://example.com)")).toContain('href="https://example.com/"');
+    expect(render("[example](javascript:alert(1))")).not.toContain("<a");
+    expect(render("||<img>||")).toContain("<span inert>&lt;img&gt;</span>");
+    expect(render("one_two_three *unfinished")).toBe("one_two_three *unfinished");
+  });
+
   it("restores the save label without turning an expired spark into button text", async () => {
     const source = await dashboardFunction("withBusyForm");
     const label = { textContent: "save" };
@@ -1132,32 +1157,29 @@ describe("dashboard connections", () => {
     expect(render(topP, null)).toContain('value=""');
   });
 
-  it("groups endpoint models by provider and preserves or repairs selected connections", async () => {
+  it("keeps a connection without models selectable and repairs selection after deletion", async () => {
     const connectionsSource = await dashboardFunction("providerConnections");
     const selectSource = await dashboardFunction("selectProviderConnection");
-    const state = { providerConnection: { personal: "endpoint:custom:5", server: null } };
+    const state = { providerConnection: { personal: "endpoint:5", server: null } };
     const select = runInNewContext(`${connectionsSource}; ${selectSource}; selectProviderConnection`, { state }) as (
       data: unknown,
       scope: string,
-    ) => { connections: { key: string; endpoints?: unknown[] }[]; connection: { key: string } | null };
+    ) => { connections: { key: string; endpoint?: { models: unknown[] } }[]; connection: { key: string } | null };
     const data = {
       providers: [
         { provider: "openrouter", displayName: "OpenRouter" },
         { provider: "custom:5", displayName: "Local" },
       ],
-      endpoints: [
-        { id: 1, provider: "custom:5", displayName: "Local" },
-        { id: 2, provider: "custom:5", displayName: "Local" },
-      ],
+      connections: [{ connectionId: 5, label: "Local", providers: ["custom:5"], models: [] }],
     };
     const initial = select(data, "personal");
     expect(initial.connections).toHaveLength(2);
-    expect(initial.connection?.key).toBe("endpoint:custom:5");
-    expect(initial.connections[1].endpoints).toHaveLength(2);
-    expect(select({ providers: data.providers.slice(0, 1), endpoints: [] }, "personal").connection?.key).toBe(
+    expect(initial.connection?.key).toBe("endpoint:5");
+    expect(initial.connections[1].endpoint?.models).toHaveLength(0);
+    expect(select({ providers: data.providers.slice(0, 1), connections: [] }, "personal").connection?.key).toBe(
       "provider:openrouter",
     );
-    expect(select({ providers: [], endpoints: [] }, "personal").connection).toBeNull();
+    expect(select({ providers: [], connections: [] }, "personal").connection).toBeNull();
     expect(state.providerConnection.personal).toBeNull();
   });
 
@@ -1196,7 +1218,7 @@ describe("dashboard connections", () => {
     const source = await dashboardFunction("renderProviderPicker");
     const render = runInNewContext(`(${source})`, { ui: String, escapeHtml: String });
     const connections = Array.from({ length: 8 }, (_, index) => ({
-      key: `endpoint:custom:${index + 1}`,
+      key: `endpoint:${index + 1}`,
       name: `Local ${index + 1}`,
     }));
     const active = connections[2].key;

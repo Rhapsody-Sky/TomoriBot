@@ -64,7 +64,7 @@ Select the connections, review the private summary, then confirm. The copy inclu
 registered models and saved sampler settings. Built-in models are already available and don't
 count toward the registered model total.
 
-In the dashboard, open the destination server and choose **Server providers** > **Add provider** >
+In the dashboard, open the destination server and choose **Providers & models** > **Add provider** >
 **Copy from another server**. Select the source, tick the connections you want and review the
 selection. The preview explains which connections you can copy. If the list changed while you
 were reviewing it, select the source again.
@@ -77,7 +77,7 @@ select the provider in the source server's `/providers` panel, choose `Verify Ow
 enter the existing key or token. For an older endpoint without a token, ask the
 [bot host to assign ownership](/self-hosting/maintenance/#assign-provider-ownership).
 
-In the dashboard, open **Server providers** on the source server and look for **Verify ownership**
+In the dashboard, open **Providers & models** on the source server and look for **Verify ownership**
 in the connection's actions. Enter the key already in use. This keeps the current models and key.
 
 Verify each backup separately. You can copy backups only with a primary key you also own.
@@ -138,7 +138,7 @@ In `/config` or `/personal config`, open `Models` > `Switch Models` > `Change Us
 Check the models Tomori can choose for [images in chat](/features/capabilities/media-generation/image-generation/)
 and automatic generation. If the list spans several pages, saving one page leaves the others alone.
 
-In the dashboard, open **Primary models** under **Server providers** or **My providers**.
+In the dashboard, open **Primary models** under **Providers & models** or **My providers**.
 In **Usable Image Models**, enable the models Tomori can use and choose the default for illustrated
 gestures. Your personal selection has one default across all enabled models, including NovelAI.
 
@@ -174,10 +174,20 @@ Custom endpoints connect self-hosted or proxy-backed services such as Ollama, LM
 ComfyUI, and local speech servers. Register a server endpoint in `/providers` or a personal endpoint
 in `/personal providers`.
 
-Give the endpoint a label you will recognize in menus and voice reports. For example, label a
-WhisperX server `whisperx`, choose OpenAI-compatible transcription, and enter the model it serves,
-such as `large-v3-turbo`. A connection can group models that share one endpoint URL. Custom speech and
-transcription endpoints are server-only.
+In the dashboard, open **Providers & models** for the server or **My providers** for your own
+account. Choose **Add provider** > **Custom Endpoint**. Enter a label, the endpoint URL, the API
+style and a token if the service requires one. **Test and register** checks the connection and
+saves it without a model. The setup wizard asks for the first model during setup.
+
+Select the saved connection and choose **Add model**. Pick a capability the service supports and
+enter the model identifier. For example, a WhisperX endpoint named `whisperx` can use OpenAI-compatible
+transcription with `large-v3-turbo`. An OpenAI-compatible gateway can have text, embedding and image
+models under one label. Add each model separately, even if the connection originally had only a
+text model. New text, embedding and video models become active when you save them. Enable a new
+image model under **Primary models** when you are ready to use it.
+
+**Remove connection** removes all models registered on that connection. If it supplies the active
+text model, choose a text model from a different provider first.
 
 For an OpenAI-compatible text model, choose **Text Request Format** when adding or editing the
 model. **Chat Completions** (the default) sends requests to `/chat/completions`. **Responses API**

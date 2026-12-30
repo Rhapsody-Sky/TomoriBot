@@ -934,7 +934,8 @@
           ],
         },
         {
-          title: ui("nav_account"),
+          account: true,
+          title: ui("account"),
           links: [
             { view: "profile", title: ui("my_settings") },
             {
@@ -963,6 +964,7 @@
             {
               view: "server-providers",
               title: ui("nav_server_providers"),
+              alias: ui("server_providers_alias"),
               scope: "server",
               providerPanel: "connections",
             },
@@ -1061,6 +1063,8 @@
     const navigationButton = `<button class="button icon menu-toggle" type="button" data-navigation-menu="dashboard-navigation" aria-label="${escapeHtml(ui("navigation_menu"))}">${navigationIcon("menu")}</button>`;
     const home = selected ? "overview" : "site-admin";
     const brand = `<a class="frame-brand" href="#${home}" data-nav="${home}" aria-label="${escapeHtml(selected ? ui("overview_title") : state.publicSite.copy.title)}"><img src="/settings/assets/tomori_companion_logo.svg" alt=""><span><strong>TomoriBot</strong><small>${escapeHtml(ui("companion_control"))}</small></span></a>`;
+    const navigation = dashboardNavigation();
+    const account = navigation.find((group) => group.account);
     const languageLabel = escapeHtml(ui("dashboard_language"));
     const chosen =
       document.cookie
@@ -1087,7 +1091,8 @@
         <div class="shell"><div class="sidebar-rail"><aside class="sidebar" data-variant="detailed">
           ${state.overview || (state.session?.user.isGlobalAdmin && state.publicSite) ? `<button class="button sidebar-search" type="button" data-settings-search-open aria-haspopup="dialog">${navigationIcon("search")}${escapeHtml(ui("settings_search"))}</button>` : ""}
           <nav class="nav-stack sidebar-sections" id="dashboard-navigation" aria-label="Dashboard">
-            ${dashboardNavigation()
+            ${navigation
+              .filter((group) => !group.account)
               .map(
                 ({ title, links }) =>
                   `<section class="sidebar-group"><h2 class="group-label">${escapeHtml(title)}</h2><div class="sidebar-group-links">${links.map(({ view, title }) => navButton(view, title)).join("")}</div></section>`,
@@ -1102,6 +1107,7 @@
                 : `<span class="user-avatar user-avatar-fallback">${escapeHtml((user?.displayName || "?").slice(0, 1))}</span>`
             }
             <div><small>${escapeHtml(ui("account"))}</small><strong>${escapeHtml(user?.displayName || "")}</strong></div></div>
+            ${account ? `<nav class="nav-stack sidebar-group-links" aria-label="${escapeHtml(account.title)}">${account.links.map(({ view, title }) => navButton(view, title)).join("")}</nav>` : ""}
             <a class="button" href="/settings/logout">${navigationIcon("log-out")}${escapeHtml(ui("log_out"))}</a>
           </section>
         </aside></div>
@@ -2156,9 +2162,9 @@
     if (entry.dialog === "provider-dialog") {
       const form = root.querySelector("form");
       const provider = form.elements.provider;
-      if (entry.providerRegistration === "endpoint") provider.value = "other";
+      if (entry.providerRegistration === "endpoint") provider.value = "custom";
       if (entry.providerRegistration === "copy") provider.value = "copy";
-      if (entry.providerRegistration === "key" && ["other", "copy"].includes(provider.value))
+      if (entry.providerRegistration === "key" && ["custom", "copy"].includes(provider.value))
         provider.selectedIndex = 0;
       updateProviderRegistration(form);
     }
@@ -2929,7 +2935,7 @@
     if (!workspace.querySelector("#profile-stage")) {
       workspace.innerHTML = `<section class="banner compact" aria-labelledby="profile-title">
         <div class="banner-info"><div class="stack">
-          <p class="crumb">${escapeHtml(ui("nav_account"))}</p>
+          <p class="crumb">${escapeHtml(ui("account"))}</p>
           <h1 id="profile-title" data-fx="split">${title}</h1>
           <p class="banner-text">${escapeHtml(ui("profile_banner_hint"))}</p>
         </div></div>
@@ -3793,7 +3799,7 @@
     workspace.innerHTML = `
       <section class="banner compact" aria-labelledby="global-memory-title">
         <div class="banner-info"><div class="stack">
-          <p class="crumb">${escapeHtml(ui("nav_account"))}</p>
+          <p class="crumb">${escapeHtml(ui("account"))}</p>
           <h1 id="global-memory-title" data-fx="split">${escapeHtml(ui("my_memories"))}</h1>
           <p class="banner-text">${escapeHtml(ui("global_memory_hint"))}</p>
         </div></div>
@@ -5195,6 +5201,8 @@
     return `<article class="${index === "new" ? "compose" : "item"}" data-entry-kind="${kind}" data-entry-index="${index}" data-persona-id="${persona.personaId}">${renderPersonaEntryContent(persona, kind, index, saved)}</article>`;
   }
 
+  const renderDialogueMarkdown = window.TomoriDialogue(escapeHtml, ui("dialogue_reveal_spoiler"));
+
   function renderPersonaEntryContent(persona, kind, index, saved) {
     const key = personaEntryKey(persona.personaId, kind, index);
     const draft = personaEntryDrafts.get(key);
@@ -5205,7 +5213,7 @@
       : `<label class="field"><span class="field-label">${escapeHtml(ui("persona_dialogue_user"))}</span><textarea name="input" rows="3" required>${escapeHtml(value.input)}</textarea></label><label class="field"><span class="field-label">${escapeHtml(persona.nickname)}</span><textarea name="output" rows="3" required>${escapeHtml(value.output)}</textarea></label>`;
     const read = attributes
       ? `<div><p>${escapeHtml(saved.text)}</p>${saved.isPublic ? `<div class="item-meta"><span class="chip">${navigationIcon("users-round")}<span>${escapeHtml(ui("persona_attribute_public"))}</span></span></div>` : ""}</div>`
-      : `<div class="talk"><div class="bubble-row me"><p class="speech" dir="auto">${escapeHtml(saved.input)}</p></div><div class="bubble-row">${personaSticker(persona, "flat")}<p class="speech" dir="auto">${escapeHtml(saved.output)}</p></div></div>`;
+      : `<div class="talk"><div class="bubble-row me"><div class="speech" dir="auto">${renderDialogueMarkdown(saved.input)}</div></div><div class="bubble-row">${personaSticker(persona, "flat")}<div class="speech" dir="auto">${renderDialogueMarkdown(saved.output)}</div></div></div>`;
     return `${draft ? `<form class="stack" data-fx="track" data-persona-entry-form data-edit-baseline="${escapeHtml(JSON.stringify(saved))}"><div class="${attributes ? "stack" : "edit-pair"}">${fields}</div><div class="actions"><button class="button small" type="button" data-entry-cancel>${escapeHtml(ui("persona_cancel"))}</button><button class="button small primary" type="submit" data-edit-action data-fx="spark" hidden>${escapeHtml(ui("persona_save"))}</button></div></form>` : `${read}<div class="item-actions"><button class="button small icon" type="button" data-entry-edit aria-label="${escapeHtml(ui("persona_edit"))}">${navigationIcon("pencil")}</button><button class="button small icon danger" type="button" data-entry-delete aria-label="${escapeHtml(ui("persona_delete_entry"))}">${navigationIcon("trash-2")}</button></div>`}`;
   }
 
@@ -5252,7 +5260,7 @@
             ? chat
                 .map((message) => {
                   if (message.role === "user")
-                    return `<div class="bubble-row me"><p class="speech">${escapeHtml(message.content)}</p></div>`;
+                    return `<div class="bubble-row me"><div class="speech" dir="auto">${renderDialogueMarkdown(message.content)}</div></div>`;
                   const segments = message.segments?.length
                     ? message.segments
                     : [{ content: message.content, sprite: null }];
@@ -5260,7 +5268,7 @@
                     .map(
                       ({ content, sprite }) => `<div class="bubble-row">
               ${personaSticker(sprite ? { nickname: sprite.name, avatarUrl: sprite.imageUrl } : persona, sprite ? "react" : "")}
-              <p class="speech">${escapeHtml(content)}${sprite ? `<span class="meta">${escapeHtml(sprite.displayName || persona.nickname)} · ${escapeHtml(sprite.name)}</span>` : ""}</p>
+              <div class="speech" dir="auto">${renderDialogueMarkdown(content)}${sprite ? `<span class="meta">${escapeHtml(sprite.displayName || persona.nickname)} · ${escapeHtml(sprite.name)}</span>` : ""}</div>
             </div>`,
                     )
                     .join("");
@@ -5271,6 +5279,10 @@
         ${busy ? loadingBar(ui("persona_model_loading")) : ""}
       </div>
       <div class="chat-foot">
+        <div class="bubble-row me" data-test-chat-preview hidden>
+          <span class="composer-label">${escapeHtml(ui("preview"))}</span>
+          <div class="speech" dir="auto"></div>
+        </div>
         <form class="composer" id="persona-test-chat-form" data-persona-id="${persona.personaId}">
           <label class="sr-only" for="persona-test-input">${escapeHtml(ui("persona_test_message"))}</label>
           <textarea id="persona-test-input" name="message" rows="3" maxlength="4000" required${busy ? " disabled" : ""}></textarea>
@@ -5360,7 +5372,6 @@
     return `${personaCardHead(ui(reference ? "persona_avatar_and_reference" : "persona_avatar_title"), "", actions)}
       <div class="stack">${reference ? `<p class="hint">${escapeHtml(ui("persona_reference_hint"))}</p>` : ""}
       <div class="art-preview">${saved ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(ui("persona_reference_title"))}">` : `<div role="img" aria-label="${escapeHtml(persona.nickname)}">${personaSticker(persona)}</div>`}</div></div>
-      <input id="persona-avatar-file-${personaId}" data-persona-avatar-file="${personaId}" type="file" accept=".png,.jpg,.jpeg,.gif,image/png,image/jpeg,image/gif" hidden>
       ${reference ? '<input type="file" data-persona-reference-file accept="image/*" hidden>' : ""}`;
   }
 
@@ -5549,15 +5560,27 @@
 
   function renderPersonaArt(persona) {
     const art = personaArt.get(persona.lineageId);
+    const editable = state.overview.canManage && !state.overview.guild.isDirectMessage;
+    const label = escapeHtml(ui("persona_avatar_change"));
+    const portrait = (style, content) =>
+      editable
+        ? `<button type="button" class="${style}" data-persona-portrait data-persona-avatar-choose="${persona.personaId}" aria-label="${label}" data-tooltip="${label}">${content}</button>`
+        : `<div class="${style}" data-persona-portrait>${content}</div>`;
     if (art) {
-      return `<div class="art-stage" data-persona-portrait><img class="art-full" src="/settings/assets/persona-art-${art}.png" alt="${escapeHtml(persona.nickname)}" data-fx="tilt" data-fx-tilt="10"></div>`;
+      return portrait(
+        "art-stage",
+        `<img class="art-full" src="/settings/assets/persona-art-${art}.png" alt="${escapeHtml(persona.nickname)}" data-fx="tilt" data-fx-tilt="10">`,
+      );
     }
     const avatar = personaAvatarUrl(persona);
     const initial = escapeHtml(persona.nickname.trim().slice(0, 1) || "?");
-    return `<div class="card-stack" data-persona-portrait aria-hidden="true">
+    return portrait(
+      "card-stack",
+      `
       <span class="back b1">✦</span><span class="back b2">✧</span>
       ${avatar ? `<span class="front"><img src="${escapeHtml(avatar)}" alt="" data-avatar-fallback="${initial}"></span>` : `<span class="front mono" data-label="${escapeHtml(persona.nickname)}">${initial}</span>`}
-    </div>`;
+    `,
+    );
   }
 
   function mountPersonaPage(workspace, personas, persona, sections, canAdd) {
@@ -5597,6 +5620,7 @@
         </div>
         <div class="banner-art" data-persona-art>
           <div data-persona-portrait></div>
+          ${canAdd ? '<input data-persona-avatar-file type="file" accept=".png,.jpg,.jpeg,.gif,image/png,image/jpeg,image/gif" hidden>' : ""}
           <span class="sparkle" aria-hidden="true">✦</span>
           <span class="sparkle s2" aria-hidden="true">✧</span>
           <span class="sparkle s3" aria-hidden="true">✦</span>
@@ -6865,7 +6889,7 @@
 
   let channelTab = "settings";
   let channelRenderRequest = 0;
-  async function renderChannelSettings(workspace) {
+  async function renderChannelSettings(workspace, refresh = false) {
     if (!state.overview.settings) return renderSettings(workspace);
     if (!workspace.querySelector("[data-channel-stage]")) {
       const title = escapeHtml(ui("channel_settings"));
@@ -6878,10 +6902,13 @@
           </div></div>
           <div class="banner-art" aria-hidden="true"><span class="sticker emblem">${navigationIcon("radio")}</span></div>
         </section>
-        <nav class="dock" data-fx="indicator" data-overflow role="tablist" aria-label="${title}">
-          <button type="button" id="channel-tab-settings" role="tab" aria-controls="channel-settings-stage" data-channel-tab="settings">${navigationIcon("sliders-horizontal")}${title}</button>
-          <button type="button" id="channel-tab-allowlist" role="tab" aria-controls="channel-settings-stage" data-channel-tab="allowlist">${navigationIcon("check")}${escapeHtml(ui("channel_allowlisted"))}</button>
-        </nav>
+        <div class="toolbar">
+          <nav class="dock" data-fx="indicator" data-overflow role="tablist" aria-label="${title}">
+            <button type="button" id="channel-tab-settings" role="tab" aria-controls="channel-settings-stage" data-channel-tab="settings">${navigationIcon("sliders-horizontal")}${title}</button>
+            <button type="button" id="channel-tab-allowlist" role="tab" aria-controls="channel-settings-stage" data-channel-tab="allowlist">${navigationIcon("check")}${escapeHtml(ui("channel_allowlisted"))}</button>
+          </nav>
+          <div class="actions">${refreshButton("channel", ui("channel_refresh"))}</div>
+        </div>
         <section id="channel-settings-stage" class="stage" role="tabpanel" data-channel-stage></section>`;
     }
     const stage = workspace.querySelector("[data-channel-stage]");
@@ -6891,10 +6918,15 @@
       button.tabIndex = selected ? 0 : -1;
     });
     stage.setAttribute("aria-labelledby", `channel-tab-${channelTab}`);
-    const channels = state.overview.channels;
+    const reload = workspace.querySelector("[data-channel-refresh]");
+    reload.onclick = () => {
+      if (savingForms) return toast(ui("saving"));
+      void renderChannelSettings(workspace, true);
+    };
     const guildId = state.guildId;
-    const restoredChannels =
-      pendingSearchDestination?.view === "channel-settings" && pendingSearchDestination.guildId === guildId
+    const restoredChannels = refresh
+      ? [...stage.querySelectorAll('[name="selectedChannels"]:checked')].map((input) => input.value)
+      : pendingSearchDestination?.view === "channel-settings" && pendingSearchDestination.guildId === guildId
         ? pendingSearchDestination.selectedChannels
         : undefined;
     const renderRequest = ++channelRenderRequest;
@@ -6903,15 +6935,35 @@
       state.guildId === guildId &&
       state.view === "channel-settings" &&
       channelRenderRequest === renderRequest;
-    stage.innerHTML = loadingBar(ui("channel_loading"));
+    reload.disabled = true;
+    stage.inert = refresh;
+    if (!refresh) stage.innerHTML = loadingBar(ui("channel_loading"));
     let data;
     try {
-      data = await api(`/guilds/${guildId}/channel-settings`);
+      data = await api(`/guilds/${guildId}/channel-settings${refresh ? "?refresh=1" : ""}`);
+      if (refresh && current() && !(await confirmDraftDiscard(stage))) return;
     } catch (error) {
-      if (current()) stage.innerHTML = `<div class="notice error" role="alert">${escapeHtml(error.message)}</div>`;
+      if (!current()) return;
+      if (refresh) toast(error.message, "error");
+      else stage.innerHTML = `<div class="notice error" role="alert">${escapeHtml(error.message)}</div>`;
       return;
+    } finally {
+      if (current()) {
+        reload.disabled = false;
+        stage.inert = false;
+      }
     }
     if (!current()) return;
+    if (refresh) {
+      toast(ui("channels_refreshed"));
+      state.overview.channels = data.visibleChannels;
+      const allowedIds = new Set(data.allowlistedChannelIds);
+      state.overview.channelWhitelistActive = data.channelWhitelistActive;
+      state.overview.allowedChannelIds = data.visibleChannels
+        .filter(({ id }) => allowedIds.has(id))
+        .map(({ id }) => id);
+    }
+    const channels = state.overview.channels;
     const allowed = data.allowlistedChannelIds;
     if (channelTab === "allowlist") {
       const effectiveAllowed = allowed.length ? allowed : channels.map((channel) => channel.id);
@@ -8066,23 +8118,25 @@
   }
 
   function renderEndpointModels(endpoints, scope) {
+    if (!endpoints.length) return `<p class="hint">${escapeHtml(ui("connection_no_models"))}</p>`;
     const rows = endpoints
       .map((endpoint) => {
-        const name = endpoint.modelName || endpoint.displayName;
         const editable =
-          endpoint.id &&
-          endpoint.capability !== "transcription" &&
-          (endpoint.capability === "text" || endpoint.capability === "speech" || endpoint.modelRefId);
+          endpoint.id && (["speech", "transcription"].includes(endpoint.capability) || endpoint.modelRefId);
+        const remove =
+          editable && scope === "server" && endpoint.capability === "decision"
+            ? `<button type="button" class="button small danger" data-decision-model-delete="${endpoint.id}" data-endpoint-connection="${endpoint.connectionId}">${escapeHtml(ui("connection_remove_registration"))}</button>`
+            : "";
         const edit = editable
           ? `<button class="button small" type="button" data-endpoint-model-edit="${endpoint.id}" data-endpoint-connection="${endpoint.connectionId}" data-provider-scope="${scope}" aria-haspopup="dialog">${escapeHtml(ui("endpoint_model_edit"))}</button>`
           : "";
         return `<tr>
-          <th scope="row">${escapeHtml(name)}</th>
+          <th scope="row">${escapeHtml(endpoint.modelName)}</th>
           <td>${escapeHtml(ui(`model_${endpoint.capability}`))}</td>
           <td>${escapeHtml(endpoint.apiStyle)}</td>
           <td class="num">${endpoint.numCtx ? new Intl.NumberFormat(displayLocale).format(endpoint.numCtx) : "&ndash;"}</td>
           <td>${renderProviderModelFeatures({ ...endpoint, supportsStructuredOutput: endpoint.supportsStructOutput })}</td>
-          <td data-provider-model-actions>${edit}</td>
+          <td data-provider-model-actions>${edit}${remove}</td>
         </tr>`;
       })
       .join("");
@@ -8588,16 +8642,7 @@
   }
 
   function providerConnections(data) {
-    const endpoints = data.endpoints || [];
-    const providers = (data.providers || []).filter(
-      (provider) => !endpoints.some((endpoint) => endpoint.provider === provider.provider),
-    );
-    const endpointGroups = new Map();
-    for (const endpoint of endpoints) {
-      const group = endpointGroups.get(endpoint.provider) || [];
-      group.push(endpoint);
-      endpointGroups.set(endpoint.provider, group);
-    }
+    const providers = (data.providers || []).filter((provider) => !provider.provider.startsWith("custom:"));
     return [
       ...providers.map((provider) => ({
         key: `provider:${provider.provider}`,
@@ -8615,12 +8660,10 @@
             },
           ]
         : []),
-      ...Array.from(endpointGroups, ([name, group]) => ({
-        key: `endpoint:${name}`,
-        endpoint: group[0],
-        endpoints: group,
-        provider: (data.providers || []).find((provider) => provider.provider === name),
-        name: group[0].displayName,
+      ...data.connections.map((endpoint) => ({
+        key: `endpoint:${endpoint.connectionId}`,
+        endpoint,
+        name: endpoint.label,
       })),
     ];
   }
@@ -8684,14 +8727,16 @@
     if (!connection) return "";
     const provider = connection.provider;
     const endpoint = connection.endpoint;
-    const providerName = provider?.provider || endpoint?.provider;
+    const providerName = provider?.provider;
+    const providerKeys = endpoint?.providers ?? [providerName];
     const brave = providerName === "brave";
-    const parameters = (data.parameters || []).filter((entry) => entry.provider === providerName);
+    const parameters = (data.parameters || []).filter((entry) => providerKeys.includes(entry.provider));
     const canReplace = provider && !endpoint && !provider.provider.startsWith("custom:");
-    const activeTextProvider =
-      scope === "server" && canReplace && provider.provider.toLowerCase() === data.activeTextProvider;
+    const activeTextProvider = endpoint
+      ? providerKeys.includes(data.activeTextProvider)
+      : scope === "server" && canReplace && provider.provider.toLowerCase() === data.activeTextProvider;
     const remove = endpoint
-      ? `<button class="button small danger" type="button" data-endpoint-delete="${endpoint.id}" data-provider-scope="${scope}">${escapeHtml(ui("connection_remove_endpoint"))}</button>`
+      ? `<button class="button small danger" type="button" data-endpoint-delete="${endpoint.connectionId}" data-provider-scope="${scope}"${activeTextProvider ? " disabled" : ""}>${escapeHtml(ui("connection_remove_endpoint"))}</button>`
       : canReplace && scope === "personal"
         ? `<button class="button small danger" type="button" data-provider-delete="${escapeHtml(provider.provider)}">${escapeHtml(ui("connection_remove_server_provider"))}</button>`
         : canReplace && (brave || (data.activeTextProvider && !activeTextProvider))
@@ -8708,7 +8753,7 @@
     const replace = canReplace
       ? `<button class="button small" type="button" data-provider-open="${escapeHtml(provider.provider)}">${escapeHtml(ui("connection_replace_key"))}</button>`
       : "";
-    const ownershipId = brave ? "brave" : endpoint ? `endpoint:${endpoint.connectionId}` : connection.key;
+    const ownershipId = brave ? "brave" : connection.key;
     const verify =
       scope === "server" && data.verifiable?.includes(ownershipId)
         ? `<button class="button small" type="button" data-provider-verify="${escapeHtml(ownershipId)}" data-name="${escapeHtml(connection.name)}" aria-haspopup="dialog">${escapeHtml(ui("provider_verify"))}</button>`
@@ -8718,7 +8763,11 @@
       ? `<button class="button small icon" type="button" popovertarget="${menuId}" aria-label="${escapeHtml(ui("connection_actions"))}">${navigationIcon("ellipsis")}</button><div id="${menuId}" class="action-menu" popover aria-label="${escapeHtml(ui("connection_actions"))}">${edit}${replace}${verify}${rotation}${remove && actionItems.length > 1 ? "<hr>" : ""}${remove}</div>`
       : "";
     const openRouter = providerName?.toLowerCase() === "openrouter";
-    const credentialStatus = provider ? ui(provider.hasApiKey ? "connection_key_stored" : "connection_no_key") : "";
+    const hasKey = endpoint
+      ? providerKeys.every((key) => data.providers.some((row) => row.provider === key && row.hasApiKey))
+      : provider.hasApiKey;
+    const credentialStatus =
+      endpoint && !endpoint.requiresAuth ? "" : ui(hasKey ? "connection_key_stored" : "connection_no_key");
     const models = brave
       ? `<p class="hint">${escapeHtml(ui("brave_search_key_hint"))}</p>`
       : renderConnectionModels(data, scope, providerName);
@@ -8727,6 +8776,7 @@
       ${personaCardHead(connection.name, endpoint?.endpointUrl, controls ? `<div class="actions">${controls}</div>` : "")}
       <div class="stack">
         ${credentialStatus || activeTextProvider ? `<div class="chips">${credentialStatus ? `<span class="chip">${escapeHtml(credentialStatus)}</span>` : ""}${activeTextProvider ? `<span class="chip tone">${escapeHtml(ui("connection_active_text"))}</span>` : ""}</div>` : ""}
+        ${endpoint && activeTextProvider ? `<p class="hint">${escapeHtml(ui("endpoint_active_hint"))}</p>` : ""}
         ${openRouter ? "" : models}
       </div>
     </section>`;
@@ -8734,53 +8784,23 @@
     if (endpoint || openRouter) {
       const addAction = openRouter
         ? "data-openrouter-model-add"
-        : endpoint.connectionId && !["speech", "transcription"].includes(endpoint.capability)
-          ? `data-endpoint-model-add data-endpoint-connection="${endpoint.connectionId}"`
-          : "";
-      const add = addAction
-        ? `<div class="actions"><button class="button small primary" type="button" ${addAction} data-provider-scope="${scope}" aria-haspopup="dialog">${navigationIcon("plus")}${escapeHtml(ui("endpoint_model_add"))}</button></div>`
-        : "";
+        : `data-endpoint-model-add data-endpoint-connection="${endpoint.connectionId}"`;
+      const add = `<div class="actions"><button class="button small primary" type="button" ${addAction} data-provider-scope="${scope}" aria-haspopup="dialog">${navigationIcon("plus")}${escapeHtml(ui("endpoint_model_add"))}</button></div>`;
       return `<div class="stack">${connectionCard}<section class="card">
         ${personaCardHead(ui("connection_registered_models"), "", add)}
-        ${openRouter ? renderOpenRouterModels(data, scope) : renderEndpointModels(connection.endpoints, scope)}
+        ${openRouter ? renderOpenRouterModels(data, scope) : renderEndpointModels(endpoint.models, scope)}
       </section>${openRouter ? `<section class="card">${personaCardHead(ui("connection_available_models"))}${models}</section>` : ""}${parameterCards}</div>`;
     }
     return parameterCards ? `<div class="card-columns">${connectionCard}${parameterCards}</div>` : connectionCard;
   }
 
-  function renderProviderEndpointFields(capabilities) {
-    return `<div class="grid">
-            <label class="field span-all">${fieldLabel(ui("internal_label"), ui("stable_letters_numbers_underscores_or_dashes_used"))}<input name="label" pattern="[A-Za-z0-9_\\-]+" maxlength="48" required></label>
-            <label class="field span-all">${fieldLabel(ui("endpoint_edit_url"), ui("base_url_tomori_connects_to_it_is"))}<input name="endpointUrl" type="url" required></label>
-            <label class="field">${fieldLabel(ui("connection_model_capability"), ui("type_of_generation_or_processing_this_connection"))}<select name="capability">
-              ${providerChoiceOptions(capabilities)}
-            </select></label>
-            <label class="field">${fieldLabel(ui("connection_model_api_style"), ui("protocol_and_request_format_implemented_by_the"))}<select name="apiStyle">
-              ${providerChoiceOptions(capabilities[0].styles)}
-            </select></label>
-            <label class="field">${fieldLabel(ui("model_name"), ui("optional_model_identifier_sent_to_endpoints_that"))}<input name="modelName" maxlength="180"></label>
-            <label class="field">${fieldLabel(ui("auth_token"), ui("optional_bearer_token_or_api_secret_stored"))}<input name="authToken" type="password" autocomplete="new-password"></label>
-            <label class="field">${fieldLabel(ui("context_size"), ui("maximum_context_window_reported_for_this_text"))}<input name="numCtx" type="number" min="512" max="10000000"></label>
-          </div>
-          <fieldset class="subsection">
-            <legend>${escapeHtml(ui("endpoint_features"))}</legend>
-            <p class="hint">${escapeHtml(ui("endpoint_features_hint"))}</p>
-            <div class="grid">
-            ${[
-              ["hasTools", "endpoint_tools"],
-              ["seesImages", "endpoint_images"],
-              ["seesVideos", "endpoint_videos"],
-              ["supportsStructOutput", "endpoint_structured"],
-              ["strictRoleAlternation", "endpoint_roles"],
-              ["supportsPrefixCompletion", "endpoint_prefix"],
-            ]
-              .map(
-                ([name, key]) =>
-                  `<label class="toggle"><span class="field-label">${escapeHtml(ui(key))}<small>${escapeHtml(ui(`${key}_hint`))}</small></span><input name="${name}" type="checkbox" role="switch"></label>`,
-              )
-              .join("")}
-            </div>
-          </fieldset>`;
+  function renderProviderEndpointFields(styles) {
+    return `<div class="stack">
+      <label class="field">${fieldLabel(ui("internal_label"), ui("stable_letters_numbers_underscores_or_dashes_used"))}<input name="label" placeholder="my-custom-endpoint" pattern="[A-Za-z0-9_\\-]+" maxlength="40" required></label>
+      <label class="field">${fieldLabel(ui("endpoint_edit_url"), ui("base_url_tomori_connects_to_it_is"))}<input name="endpointUrl" type="url" maxlength="500" placeholder="https://api.openai.com/v1" required></label>
+      <label class="field">${fieldLabel(ui("connection_model_api_style"), ui("protocol_and_request_format_implemented_by_the"))}<select name="apiStyle">${providerChoiceOptions(styles)}</select></label>
+      <label class="field">${fieldLabel(ui("auth_token"), ui("optional_bearer_token_or_api_secret_stored"))}<input name="authToken" type="password" maxlength="500" autocomplete="new-password" placeholder="${escapeHtml(ui("endpoint_token_placeholder"))}"></label>
+    </div>`;
   }
 
   function providerCopyFields() {
@@ -8938,13 +8958,13 @@
     return `<dialog id="provider-dialog" aria-labelledby="provider-dialog-title">
         <form class="stack" id="provider-credential-form" data-provider-scope="${scope}">
           <div class="panel-header"><div class="heading"><p class="eyebrow">${escapeHtml(ui("connections"))}</p><h2 id="provider-dialog-title">${escapeHtml(ui("add_provider"))}</h2></div></div>
-          <label class="field">${fieldLabel(ui("connection_provider"), ui("service_this_credential_belongs_to_and_the"))}<select name="provider">${providerChoiceOptions(data.choices)}<option value="other">${escapeHtml(ui("provider_other"))}</option>${canCopy ? `<option value="copy">${escapeHtml(ui("provider_copy"))}</option>` : ""}</select></label>
+          <label class="field">${fieldLabel(ui("connection_provider"), ui("service_this_credential_belongs_to_and_the"))}<select name="provider">${providerChoiceOptions(data.choices)}<option value="custom">${escapeHtml(ui("connection_endpoint"))}</option>${canCopy ? `<option value="copy">${escapeHtml(ui("provider_copy"))}</option>` : ""}</select></label>
           <fieldset data-provider-key-fields>
-            <label class="field">${fieldLabel(ui("api_key"), ui("provider_key_hint"))}<input name="apiKey" type="password" autocomplete="new-password" minlength="10" required></label>
+            <label class="field">${fieldLabel(ui("api_key"), ui("provider_key_hint"))}<input name="apiKey" type="password" autocomplete="new-password" placeholder="${escapeHtml(ui("provider_secret_placeholder"))}" minlength="10" required></label>
           </fieldset>
           <fieldset class="stack" data-provider-endpoint-fields hidden disabled>
             <legend>${escapeHtml(ui("endpoint_register_new"))}</legend>
-            ${renderProviderEndpointFields(data.endpointCapabilities)}
+            ${renderProviderEndpointFields(data.endpointStyles)}
           </fieldset>
           ${canCopy ? `${providerCopyFields()}<div class="stack" data-provider-copy-review tabindex="-1" hidden></div>` : ""}
           <div class="actions" data-form-actions>
@@ -8954,35 +8974,8 @@
       </dialog>`;
   }
 
-  function updateEndpointCapability(form) {
-    const capability = form.elements.capability.value;
-    const { styles } = state.providerData[form.dataset.providerScope].endpointCapabilities.find(
-      (entry) => entry.value === capability,
-    );
-    const api = form.elements.apiStyle;
-    const selected = api.value;
-    api.innerHTML = providerChoiceOptions(styles);
-    if (styles.some((style) => style.value === selected)) api.value = selected;
-    const context = form.elements.numCtx;
-    const decision = capability === "decision";
-    context.required = form.elements.modelName.required = decision;
-    const field = context.closest(".field");
-    field.querySelector("strong").textContent = ui(decision ? "endpoint_model_input_limit" : "context_size");
-    field.querySelector("small").textContent = ui(
-      decision ? "endpoint_decision_limit_hint" : "maximum_context_window_reported_for_this_text",
-    );
-    form.elements.modelName.closest(".field").querySelector("small").textContent = ui(
-      decision ? "endpoint_model_required_hint" : "optional_model_identifier_sent_to_endpoints_that",
-    );
-    context.disabled = !["text", "decision"].includes(capability);
-    field.hidden = context.disabled;
-    const features = form.elements.hasTools.closest("fieldset");
-    features.hidden = features.disabled = capability !== "text";
-    window.TomoriControls?.enhance(form);
-  }
-
   function updateProviderRegistration(form) {
-    const endpoint = form.elements.provider.value === "other";
+    const endpoint = form.elements.provider.value === "custom";
     const keyFields = form.querySelector("[data-provider-key-fields]");
     const endpointFields = form.querySelector("[data-provider-endpoint-fields]");
     const copyFields = form.querySelector("[data-provider-copy-fields]");
@@ -8995,13 +8988,11 @@
     }
     keyFields.hidden = keyFields.disabled = endpoint || copy;
     endpointFields.hidden = endpointFields.disabled = !endpoint;
-    form.closest("dialog").classList.toggle("wide", endpoint);
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = copy;
     submit.textContent = ui(copy ? "provider_copy_review" : endpoint ? "endpoint_test_register" : "provider_store_key");
     form.querySelector("[data-form-error]")?.remove();
-    if (endpoint) updateEndpointCapability(form);
-    else window.TomoriControls?.enhance(form);
+    window.TomoriControls?.enhance(form);
   }
 
   const providerPanels = [
@@ -9089,7 +9080,7 @@
       workspace.innerHTML = `
         <section class="banner compact" aria-labelledby="${scope}-providers-title">
           <div class="banner-info"><div class="stack">
-            <p class="crumb">${escapeHtml(ui(server ? "nav_server_administration" : "nav_account"))}${server ? `<span class="kind">${escapeHtml(ui("settings_managers_only"))}</span>` : ""}</p>
+            <p class="crumb">${escapeHtml(ui(server ? "nav_server_administration" : "account"))}${server ? `<span class="kind">${escapeHtml(ui("settings_managers_only"))}</span>` : ""}</p>
             <h1 id="${scope}-providers-title" data-fx="split">${title}</h1>
             <p class="banner-text" data-provider-hint>${escapeHtml(ui(hint))}</p>
           </div></div>
@@ -9458,10 +9449,11 @@
         ${["text", "embedding", "image", "video", "decision", "transcription"].map((value) => `<option value="${value}">${escapeHtml(ui(`model_${value}`))}</option>`).join("")}
       </select></label>
       <p class="hint" data-openrouter-transcription-hint hidden>${escapeHtml(ui("openrouter_transcription_hint"))}</p>
-      <label class="field">${fieldLabel(ui("endpoint_model_name"), ui("openrouter_model_identifier_hint"))}<input name="modelName" placeholder="provider/model-name" maxlength="240" required></label>`;
+      <label class="field">${fieldLabel(ui("endpoint_model_name"), ui("openrouter_model_identifier_hint"))}<input name="modelName" placeholder="${escapeHtml(interfaceCopy.modelExamples.text)}" maxlength="240" required></label>`;
     const transcriptionHint = fields.querySelector("[data-openrouter-transcription-hint]");
     form.elements.capability.addEventListener("change", () => {
       transcriptionHint.hidden = form.elements.capability.value !== "transcription";
+      form.elements.modelName.placeholder = interfaceCopy.modelExamples[form.elements.capability.value];
     });
     save.textContent = ui("endpoint_model_add");
     save.hidden = false;
@@ -9748,7 +9740,7 @@
       const { name, count } = await api(path);
       if (!dialog.open) return;
       form.querySelector("[data-editor-context]").textContent = name;
-      fields.innerHTML = `<p>${escapeHtml(ui("rotation_count").replace("{count}", String(count)))}</p><label class="field">${fieldLabel(ui("rotation_key"), ui("rotation_key_hint"))}<input type="password" name="key" minlength="10" maxlength="4000" required autocomplete="new-password"></label>`;
+      fields.innerHTML = `<p>${escapeHtml(ui("rotation_count").replace("{count}", String(count)))}</p><label class="field">${fieldLabel(ui("rotation_key"), ui("rotation_key_hint"))}<input type="password" name="key" placeholder="${escapeHtml(ui("provider_secret_placeholder"))}" minlength="10" maxlength="4000" required autocomplete="new-password"></label>`;
       if (count > 0)
         save.parentElement.insertAdjacentHTML(
           "afterbegin",
@@ -9803,17 +9795,55 @@
       true,
     );
     try {
-      const model = await api(path);
+      const response = await api(path);
       if (!dialog.open) return;
-      form.querySelector("[data-editor-context]").textContent = model.connectionName;
-      const canEnableRoute = scope === "personal" && ["text", "embedding", "image", "video"].includes(model.capability);
-      const toggle = (key, label, checked, hint = "") =>
-        `<label class="toggle">${fieldLabel(ui(label), hint)}<input type="checkbox" role="switch" name="${key}"${checked ? " checked" : ""}></label>`;
-      const options = (name, selected, choices) =>
-        `<select name="${name}">${choices.map(([value, key]) => `<option value="${value}"${value === selected ? " selected" : ""}>${escapeHtml(ui(`endpoint_model_${key}`))}</option>`).join("")}</select>`;
-      fields.innerHTML = `${canEnableRoute ? `<p class="hint">${escapeHtml(ui("endpoint_model_personal_routing_hint"))}</p>` : ""}
-        ${model.codeName === null ? "" : `<label class="field">${fieldLabel(ui("endpoint_model_name"))}<input name="codeName" maxlength="200" value="${escapeHtml(model.codeName)}" required></label>`}
-        ${model.capability === "text" || model.capability === "decision" ? `<label class="field">${fieldLabel(ui(model.capability === "decision" ? "endpoint_model_input_limit" : "endpoint_model_context"))}<input type="number" name="numCtx" min="512" max="10000000" value="${model.numCtx ?? ""}"${model.capability === "decision" ? " required" : ""}></label>` : ""}
+      form.querySelector("[data-editor-context]").textContent = response.connectionName;
+      const choices = adding ? response.options : [response];
+      if (adding) {
+        const selector = `<label class="field">${fieldLabel(ui("connection_model_capability"))}<select name="capability">${providerChoiceOptions(choices.map(({ capability, name }) => ({ value: capability, name })))}</select></label>`;
+        fields.insertAdjacentHTML("beforebegin", selector);
+      }
+      let model = choices[0];
+      const renderFields = () => {
+        const routeHint =
+          model.capability === "image"
+            ? ui("endpoint_model_image_routing_hint")
+            : ["text", "embedding", "video"].includes(model.capability)
+              ? ui("endpoint_model_routing_hint")
+              : "";
+        const toggle = (key, label, checked, hint = "") =>
+          `<label class="toggle">${fieldLabel(ui(label), hint)}<input type="checkbox" role="switch" name="${key}"${checked ? " checked" : ""}></label>`;
+        const options = (name, selected, choices) =>
+          `<select name="${name}">${choices.map(([value, key]) => `<option value="${value}"${value === selected ? " selected" : ""}>${escapeHtml(ui(`endpoint_model_${key}`))}</option>`).join("")}</select>`;
+        fields.innerHTML = `${adding && routeHint ? `<p class="hint">${escapeHtml(routeHint)}</p>` : ""}
+        <label class="field">${fieldLabel(ui("endpoint_model_name"), ui(model.optionalModel ? "endpoint_model_optional_hint" : "endpoint_model_required_hint"))}<input name="codeName" maxlength="200" placeholder="${escapeHtml(interfaceCopy.modelExamples[model.capability])}" value="${escapeHtml(model.codeName)}"${model.optionalModel ? "" : " required"}></label>
+        ${
+          model.textRequestFormat
+            ? `<label class="field">${fieldLabel(ui("endpoint_model_text_format"), ui("endpoint_model_text_format_hint"))}${options(
+                "textRequestFormat",
+                model.textRequestFormat,
+                [
+                  ["chat-completions", "chat"],
+                  ["responses", "responses"],
+                ],
+              )}</label>`
+            : ""
+        }
+        ${
+          model.imageRequestFormat
+            ? `<label class="field">${fieldLabel(ui("endpoint_model_image_format"))}${options(
+                "imageRequestFormat",
+                model.imageRequestFormat,
+                [
+                  ["images", "images"],
+                  ["chat-completions", "chat"],
+                ],
+              )}</label>`
+            : ""
+        }
+        ${model.imagePurposeMax ? `<label class="field">${fieldLabel(ui("endpoint_model_purpose"), ui("endpoint_model_purpose_hint"))}<textarea name="imagePurpose" rows="2" maxlength="${model.imagePurposeMax}" placeholder="${escapeHtml(ui("endpoint_model_purpose_example"))}" required>${escapeHtml(model.imagePurpose ?? "")}</textarea></label>` : ""}
+        ${model.transcriptionLanguage !== null ? `<label class="field">${fieldLabel(ui("endpoint_model_language"), ui("endpoint_model_language_hint"))}<input name="transcriptionLanguage" maxlength="2" value="${escapeHtml(model.transcriptionLanguage)}" placeholder="en"></label>` : ""}
+        ${model.capability === "text" || model.capability === "decision" ? `<label class="field">${fieldLabel(ui(model.capability === "decision" ? "endpoint_model_input_limit" : "endpoint_model_context"), model.capability === "decision" ? ui("endpoint_decision_limit_hint") : ui("maximum_context_window_reported_for_this_text"))}<input type="number" name="numCtx" min="512" max="10000000" placeholder="8192" value="${model.numCtx ?? ""}"${model.capability === "decision" ? " required" : ""}></label>` : ""}
         ${
           model.flags
             ? `<div class="grid">${Object.entries(model.flags)
@@ -9840,37 +9870,46 @@
         }
         ${
           model.speech
-            ? `${
-                model.allowVoiceMode
-                  ? `<label class="field">${fieldLabel(ui("endpoint_model_voice_mode"))}${options(
-                      "voiceMode",
-                      model.speech.voiceMode,
-                      [
-                        ["clone", "voice_clone"],
-                        ["voice-design", "voice_design"],
-                        ["auto", "voice_auto"],
-                      ],
-                    )}</label>${toggle("supportsInstruct", "endpoint_model_voice_instruct", model.speech.supportsInstruct)}`
-                  : ""
-              }<label class="field">${fieldLabel(ui("endpoint_model_script_markup"))}${options(
-                "scriptMarkup",
-                model.speech.scriptMarkup,
+            ? `<label class="field">${fieldLabel(ui("endpoint_model_voice_mode"))}${options(
+                "voiceMode",
+                model.speech.voiceMode,
                 [
-                  ["plain", "markup_plain"],
-                  ["bracket-tags", "markup_brackets"],
-                  ["emoji", "markup_emoji"],
+                  ["clone", "voice_clone"],
+                  ["voice-design", "voice_design"],
+                  ["auto", "voice_auto"],
                 ],
-              )}</label>`
+              )}</label>${toggle("supportsInstruct", "endpoint_model_voice_instruct", model.speech.supportsInstruct)}${
+                model.allowScriptMarkup
+                  ? `<label class="field">${fieldLabel(ui("endpoint_model_script_markup"))}${options(
+                      "scriptMarkup",
+                      model.speech.scriptMarkup,
+                      [
+                        ["plain", "markup_plain"],
+                        ["bracket-tags", "markup_brackets"],
+                        ["paired-tags", "markup_paired"],
+                        ["emoji", "markup_emoji"],
+                      ],
+                    )}</label>`
+                  : ""
+              }`
             : ""
         }
         ${model.workflowMaxBytes ? `<label class="field">${fieldLabel(ui(adding ? "endpoint_model_add_workflow" : "endpoint_model_workflow"), ui("endpoint_model_workflow_hint"))}<input type="file" name="workflow" accept=".json,application/json"${adding ? " required" : ""}></label>` : ""}`;
-      enhanceDashboard(dialog);
+        enhanceDashboard(dialog);
+      };
+      renderFields();
+      if (adding)
+        form.elements.capability.addEventListener("change", (event) => {
+          model = choices.find((option) => option.capability === event.target.value);
+          form.querySelector("[data-form-error]")?.remove();
+          renderFields();
+        });
       const initial = formSnapshot(form);
       const changes = () =>
         formSnapshot(form).filter(({ name, value, checked }, index) =>
           name === "workflow"
             ? Boolean(form.elements.workflow.files[0])
-            : value !== initial[index].value || checked !== initial[index].checked,
+            : adding || value !== initial[index].value || checked !== initial[index].checked,
         );
       const sync = () => {
         save.disabled = changes().length === 0;
@@ -9962,8 +10001,8 @@
       if (!dialog.open) return;
       const hint = connection.isPreset ? "endpoint_edit_preset_hint" : "endpoint_edit_hint";
       fields.innerHTML = `<p class="hint">${escapeHtml(ui(hint))}</p>
-        <label class="field">${fieldLabel(ui("endpoint_edit_label"))}<input ${connection.isPreset ? "readonly" : 'name="label" required maxlength="40"'} value="${escapeHtml(connection.label)}"></label>
-        <label class="field">${fieldLabel(ui("endpoint_edit_url"), connection.isPreset ? "" : ui("endpoint_edit_url_hint"))}<input type="url" ${connection.isPreset ? "readonly" : 'name="endpointUrl" required maxlength="500"'} value="${escapeHtml(connection.endpointUrl)}"></label>
+        <label class="field">${fieldLabel(ui("endpoint_edit_label"))}<input ${connection.isPreset ? "readonly" : 'name="label" placeholder="my-custom-endpoint" required maxlength="40"'} value="${escapeHtml(connection.label)}"></label>
+        <label class="field">${fieldLabel(ui("endpoint_edit_url"), connection.isPreset ? "" : ui("endpoint_edit_url_hint"))}<input type="url" ${connection.isPreset ? "readonly" : 'name="endpointUrl" placeholder="https://api.openai.com/v1" required maxlength="500"'} value="${escapeHtml(connection.endpointUrl)}"></label>
         <label class="field">${fieldLabel(ui("endpoint_edit_token"), ui("endpoint_edit_token_hint"))}<input name="authToken" type="password" maxlength="500" autocomplete="new-password"></label>
         ${connection.unloadDuringComfyUi === undefined ? "" : `<label class="toggle">${fieldLabel(ui("endpoint_edit_handoff"), ui("endpoint_edit_handoff_hint"))}<input name="unloadDuringComfyUi" type="checkbox" role="switch"${connection.unloadDuringComfyUi ? " checked" : ""}></label>`}`;
       const initial = formSnapshot(form);
@@ -10012,10 +10051,15 @@
     }
   }
 
-  async function deleteEndpoint(scope, endpointId) {
-    if (!(await confirmAction(ui("remove_connection"), ui("this_removes_the_endpoint_connection_and_all")))) return;
+  async function deleteEndpoint(scope, connectionId) {
+    const guildId = state.guildId;
+    if (
+      !(await confirmAction(ui("remove_connection"), ui("this_removes_the_endpoint_connection_and_all"))) ||
+      state.guildId !== guildId
+    )
+      return;
     try {
-      await api(`/guilds/${state.guildId}/providers/${scope}/endpoints/${endpointId}`, {
+      await api(`/guilds/${state.guildId}/providers/${scope}/connections/${connectionId}`, {
         method: "DELETE",
       });
       await refreshProviders(scope, ui("endpoint_removed"));
@@ -10214,6 +10258,22 @@
     });
   }
 
+  function updateTestChatPreview(input) {
+    const dock = input.closest(".chat-dock");
+    const preview = dock.querySelector("[data-test-chat-preview]");
+    const text = input.value.trim();
+    const html = renderDialogueMarkdown(text);
+    const formatted = html !== escapeHtml(text);
+    if (!formatted && preview.hidden) return;
+    const log = dock.querySelector(".chat-log");
+    const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+    preview.hidden = !formatted;
+    const speech = preview.querySelector(".speech");
+    speech.innerHTML = preview.hidden ? "" : html;
+    if (input.selectionEnd === input.value.length) speech.scrollTop = speech.scrollHeight;
+    if (atBottom) scrollTestChat();
+  }
+
   async function sendPersonaTestMessage(form) {
     const personaId = Number(form.dataset.personaId);
     const previous = state.personaTestChats[personaId];
@@ -10253,6 +10313,7 @@
       const { messages, busy = false } = state.personaTestChats[personaId] || {};
       panel.querySelector("[data-test-chat-reset]").disabled = !messages?.length;
       const form = panel.querySelector("form");
+      updateTestChatPreview(form.elements.message);
       form.elements.message.disabled = busy;
       form.querySelector('button[type="submit"]').disabled = busy;
       scrollTestChat();
@@ -10273,7 +10334,9 @@
     try {
       await api(`/guilds/${state.guildId}/personas/${personaId}/avatar`, { method: "DELETE" });
       if (overview !== state.overview || !(await refreshPersonas(personaId, ui("persona_avatar_removed")))) return;
-      document.querySelector(`[data-persona-avatar-choose="${personaId}"]`)?.focus({ preventScroll: true });
+      document
+        .querySelector(`[data-persona-reference] [data-persona-avatar-choose="${personaId}"]`)
+        ?.focus({ preventScroll: true });
     } catch (error) {
       if (overview === state.overview) toast(error.message, "error");
     }
@@ -10447,6 +10510,10 @@
   });
 
   document.addEventListener("input", (event) => {
+    if (event.target.id === "persona-test-input") {
+      updateTestChatPreview(event.target);
+      return;
+    }
     if (event.target.matches("[data-memory-tags] input")) updateMemoryTags(event.target);
     const lighting = event.target.closest("[data-light-setting]");
     if (lighting?.validity.valid) {
@@ -10501,6 +10568,11 @@
   });
 
   async function handleDashboardAction(event) {
+    const spoiler = event.target.closest("[data-dialogue-spoiler] > button");
+    if (spoiler) {
+      spoiler.parentElement.replaceWith(...spoiler.previousElementSibling.childNodes);
+      return;
+    }
     const language = event.target.closest("[data-dashboard-language]");
     if (language) {
       if (savingForms) return toast(ui("saving"));
@@ -11084,7 +11156,11 @@
     }
     const avatarChoose = event.target.closest("[data-persona-avatar-choose]");
     if (avatarChoose) {
-      document.querySelector(`#persona-avatar-file-${avatarChoose.dataset.personaAvatarChoose}`)?.click();
+      const input = document.querySelector("[data-persona-avatar-file]");
+      if (input && !input.disabled) {
+        input.dataset.personaAvatarFile = avatarChoose.dataset.personaAvatarChoose;
+        input.click();
+      }
       return;
     }
     const avatarRemove = event.target.closest("[data-persona-avatar-remove]");
@@ -11291,6 +11367,26 @@
     if (providerDelete) await deleteProvider(providerDelete.dataset.providerDelete);
     const serverProviderDelete = event.target.closest("[data-server-provider-delete]");
     if (serverProviderDelete) return deleteServerProvider(serverProviderDelete);
+    const decisionDelete = event.target.closest("[data-decision-model-delete]");
+    if (decisionDelete) {
+      const { endpointConnection, decisionModelDelete } = decisionDelete.dataset;
+      const guildId = state.guildId;
+      if (
+        !(await confirmAction(ui("connection_remove_registration_title"), ui("connection_remove_registration_hint"))) ||
+        state.guildId !== guildId
+      )
+        return;
+      try {
+        await api(
+          `/guilds/${guildId}/providers/server/connections/${endpointConnection}/models/${decisionModelDelete}`,
+          { method: "DELETE" },
+        );
+        await refreshProviders("server", ui("connection_registration_removed"));
+      } catch (error) {
+        toast(error.message, "error");
+      }
+      return;
+    }
     const endpointDelete = event.target.closest("[data-endpoint-delete]");
     if (endpointDelete) {
       await deleteEndpoint(endpointDelete.dataset.providerScope, Number(endpointDelete.dataset.endpointDelete));
@@ -11325,10 +11421,6 @@
     }
     if (event.target.matches('#provider-credential-form input[name="copyEntry"]')) {
       setCopyReview(event.target.form, false);
-      return;
-    }
-    if (event.target.matches('#provider-credential-form select[name="capability"]')) {
-      updateEndpointCapability(event.target.form);
       return;
     }
     if (event.target.matches('#provider-credential-form select[name="provider"]')) {
@@ -11490,10 +11582,11 @@
         if (overview !== state.overview) return;
         await refreshPersonas(personaId, ui("avatar_updated"));
       } catch (error) {
-        avatarInput.disabled = false;
         if (overview === state.overview) toast(error.message, "error");
+      } finally {
+        avatarInput.disabled = false;
+        avatarInput.value = "";
       }
-      avatarInput.value = "";
       return;
     }
   });
@@ -11716,38 +11809,25 @@
         await submitProviderCopy(form);
         return;
       }
-      const endpoint = provider === "other";
+      const endpoint = provider === "custom";
       const payload = endpoint
         ? {
             label: form.elements.label.value,
             endpointUrl: form.elements.endpointUrl.value,
-            capability: form.elements.capability.value,
             apiStyle: form.elements.apiStyle.value,
-            modelName: form.elements.modelName.value || null,
-            authToken: form.elements.authToken.value || null,
-            numCtx:
-              !form.elements.numCtx.disabled && form.elements.numCtx.value ? Number(form.elements.numCtx.value) : null,
-            hasTools: form.elements.capability.value === "text" && form.elements.hasTools.checked,
-            seesImages: form.elements.capability.value === "text" && form.elements.seesImages.checked,
-            seesVideos: form.elements.capability.value === "text" && form.elements.seesVideos.checked,
-            supportsStructOutput:
-              form.elements.capability.value === "text" && form.elements.supportsStructOutput.checked,
-            strictRoleAlternation:
-              form.elements.capability.value === "text" && form.elements.strictRoleAlternation.checked,
-            supportsPrefixCompletion:
-              form.elements.capability.value === "text" && form.elements.supportsPrefixCompletion.checked,
+            authToken: form.elements.authToken.value,
           }
         : { provider, apiKey: form.elements.apiKey.value };
       try {
-        await withBusyForm(form, () =>
-          api(`/guilds/${state.guildId}/providers/${scope}/${endpoint ? "endpoints" : "credentials"}`, {
+        const saved = await withBusyForm(form, () =>
+          api(`/guilds/${state.guildId}/providers/${scope}/${endpoint ? "connections" : "credentials"}`, {
             method: "POST",
             body: JSON.stringify(payload),
           }),
         );
         form.reset();
         form.closest("dialog")?.close();
-        if (!endpoint) state.providerConnection[scope] = `provider:${provider}`;
+        state.providerConnection[scope] = endpoint ? saved.entryId : `provider:${provider}`;
         toast(endpoint ? ui("endpoint_tested_and_registered") : ui("provider_key_stored"));
         await refreshProviders(scope);
       } catch (error) {

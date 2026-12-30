@@ -153,6 +153,8 @@ export default {
       interface_channel_set: "Für ausgewählte Kanäle festlegen",
       interface_channel_reset: "Standard verwenden",
       interface_channel_choose: "Option auswählen",
+      interface_channel_refresh: "Kanäle aktualisieren",
+      interface_channels_refreshed: "Kanäle aktualisiert",
       interface_channel_loading: "Kanaleinstellungen werden geladen…",
       interface_channel_load_failed:
         "Die Kanaleinstellungen konnten nicht geladen werden. Wähle die Kanäle erneut aus, um es noch einmal zu versuchen.",
@@ -204,7 +206,6 @@ export default {
       interface_channel_restrictions_confirm:
         "Sobald du einen Kanal erlaubst, sind alle anderen ausgeschlossen. Legst du erlaubte Kanäle für eine Persona fest, kann sie nur dort antworten. Wenn du den letzten Eintrag einer Liste entfernst, entfällt die jeweilige Beschränkung. Änderungen übernehmen?",
       interface_nav_global: "Global",
-      interface_nav_account: "Mein Konto",
       interface_nav_server: "Server",
       interface_nav_personal_providers: "Meine Anbieter",
       interface_personal_providers_hint: "Verwalte deine persönlichen Zugangsdaten, Modelle und Ausweichmodelle.",
@@ -340,6 +341,7 @@ export default {
       interface_nudge_persona_interest_saved: "Interesse gespeichert",
       interface_nudge_persona_interest_removed: "Interesse entfernt",
       interface_nudge_persona_generate: "Interessen generieren",
+      interface_nudge_persona_generating: "Interessen werden generiert…",
       interface_nudge_persona_generated: "Neue Interessen hinzugefügt",
       interface_nudge_persona_idle_hint: "Gesprächseinstiege speziell für {name}.",
       interface_nudge_persona_idle_empty: "Noch keine persönlichen Impulse bei Stille",
@@ -357,7 +359,8 @@ export default {
       interface_nudge_persona_generate_no_model:
         "Wähle unter „Gesprächsimpulse → Modelle“ ein Modell für „Planung bei Stille“, um Interessen zu generieren.",
       interface_nav_server_administration: "Serververwaltung",
-      interface_nav_server_providers: "Server-Anbieter",
+      interface_nav_server_providers: "Anbieter & Modelle",
+      interface_server_providers_alias: "Server-Anbieter",
       interface_server_providers_hint:
         "Verwalte Zugangsdaten für Anbieter, eigene Endpunkte, Modellzuweisungen und Ausweichmodelle.",
       interface_connection_key_stored: "Schlüssel verschlüsselt gespeichert",
@@ -683,7 +686,6 @@ export default {
         "Die vorhandenen Verbindungen und aktiven Modelle auf dem Zielserver bleiben unverändert.",
       interface_provider_copied: "Ausgewählte Verbindungen kopiert.",
       interface_add_provider: "Anbieter hinzufügen",
-      interface_provider_other: "Anderer Anbieter",
       interface_provider_store_key: "Schlüssel verschlüsselt speichern",
       interface_endpoint_test_register: "Testen und registrieren",
       interface_connection_empty: "Noch keine Verbindungen.",
@@ -1000,6 +1002,7 @@ export default {
       interface_persona_alter_label: "Nebenpersona",
       interface_persona_test_open: "Mit {name} chatten",
       interface_persona_test_close: "Chat schließen",
+      interface_dialogue_reveal_spoiler: "Spoiler anzeigen",
       interface_persona_test_private: "Private Vorschau",
       interface_persona_test_reset: "Zurücksetzen",
       interface_persona_test_reset_title: "Testchat zurücksetzen?",
@@ -1088,8 +1091,9 @@ export default {
       interface_endpoint_model_name: "Modellkennung",
       interface_endpoint_model_context: "Kontextfenster (Token)",
       interface_endpoint_model_input_limit: "Limit für Eingabetoken",
-      interface_endpoint_model_personal_routing_hint:
-        "Beim Speichern kann diese Verbindung für deine persönlichen Anfragen wieder aktiviert werden.",
+      interface_endpoint_model_routing_hint: "Beim Speichern wird dieses Modell für die gewählte Funktion aktiv.",
+      interface_endpoint_model_image_routing_hint:
+        "Aktiviere das Bildmodell nach dem Speichern unter „Primäre Modelle“.",
       interface_endpoint_model_prefix_completion: "Präfixvervollständigung",
       interface_endpoint_model_prefix_completion_hint:
         "Setzt eine unvollständige Antwort im speziellen Präfixmodus des Endpunkts fort.",
@@ -1164,7 +1168,6 @@ export default {
       interface_connection_remove_registration_hint:
         "Entfernt das Modell aus deiner Auswahl. Beim Anbieter bleibt es verfügbar.",
       interface_connection_registration_removed: "Modellregistrierung entfernt",
-      interface_endpoint_features: "Modellfunktionen & Kompatibilität",
       interface_navigation_more: "Mehr",
       interface_sprites: "Sprites",
       interface_sprites_hint:
@@ -1393,8 +1396,6 @@ export default {
         "Das Aussehen wurde nur für diese Seite geändert. Dein Browser konnte es nicht speichern.",
       interface_navigation_switch: "Bereich wechseln",
       interface_navigation_close: "Navigation schließen",
-      interface_endpoint_features_hint:
-        "Wähle aus, was Modell und Endpunkt tatsächlich unterstützen oder erfordern. Diese Optionen beschreiben die Verbindung und erweitern den Funktionsumfang des Modells nicht.",
       interface_endpoint_tools: "Tool-Aufrufe",
       interface_endpoint_tools_hint: "Kann in einer Textantwort Tool- oder Funktionsaufrufe anfordern.",
       interface_endpoint_images: "Bildeingabe",
@@ -1408,9 +1409,6 @@ export default {
       interface_endpoint_roles: "Rollenwechsel erforderlich",
       interface_endpoint_roles_hint:
         "Nachrichten im Gespräch müssen abwechselnd vom Nutzer und vom Assistenten stammen.",
-      interface_endpoint_prefix: "Vorgegebener Antwortanfang",
-      interface_endpoint_prefix_hint:
-        "Kann einen vorgegebenen Antwortanfang des Assistenten fortsetzen (Präfixvervollständigung).",
       hidden_notice_help: {
         web_search: "Fortschritt bei Tomoris Websuche nach Informationen.",
         image_search: "Fortschritt bei Tomoris Bildersuche.",
@@ -1767,7 +1765,7 @@ export default {
       interface_diagnostics: "Hinweise & Diagnose",
       interface_diagnostics_hint: "Verwalte Prompt-Schnappschüsse, Selbstdiagnose und Gedankenprotokolle.",
       interface_models_hint:
-        "Denkaufwand, Temperatur und zufällige Modellauswahl. Die aktiven Modelle wählst du unter „Anbieter des Servers“.",
+        "Denkaufwand, Temperatur und zufällige Modellauswahl. Die aktiven Modelle wählst du unter „Anbieter & Modelle“.",
       interface_output_hint: "Lege fest, wie Tomori Antworten schreibt und sendet.",
       interface_settings_hint: "Die Einstellungen sind nach Zweck gruppiert. Jeder Bereich wird separat gespeichert.",
       interface_settings_banner_hint:
@@ -2476,16 +2474,10 @@ export default {
         "Dienst, zu dem diese Zugangsdaten gehören, und Funktionen, die sie freischalten können.",
       interface_maximum_context_window_reported_for_this_text:
         "Maximales Kontextfenster, das für dieses Textmodell angegeben ist, in Token.",
-      interface_context_size: "Kontextgröße",
       interface_optional_bearer_token_or_api_secret_stored:
         "Optionales Bearer-Token oder API-Geheimnis. Wird verschlüsselt gespeichert.",
       interface_auth_token: "Authentifizierungstoken",
-      interface_optional_model_identifier_sent_to_endpoints_that:
-        "Optionale Modellkennung für Endpunkte, die mehrere Modelle bereitstellen.",
-      interface_model_name: "Modellname",
       interface_protocol_and_request_format_implemented_by_the: "Protokoll und Anfrageformat des Endpunkts.",
-      interface_type_of_generation_or_processing_this_connection:
-        "Art der Generierung oder Verarbeitung, die diese Verbindung ermöglicht.",
       interface_base_url_tomori_connects_to_it_is:
         "Basis-URL, zu der Tomori eine Verbindung herstellt. Sie wird vor der Registrierung getestet.",
       interface_stable_letters_numbers_underscores_or_dashes_used:

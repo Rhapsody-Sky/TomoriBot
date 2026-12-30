@@ -195,6 +195,58 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Provider panel durable removal", () => {
     expect(await imageModelRepo.list(owner)).toEqual([]);
   });
 
+  it("adds a compatible model to a text-only endpoint without replacing its connection or token", async () => {
+    const id = await llmProviderRepo.upsertCustomEndpointConnection({
+      userId,
+      label: "juno-legacy",
+      capability: "text",
+      apiStyle: "openai-compatible",
+      endpointUrl: "https://models.example.invalid/v1",
+      requiresAuth: true,
+    });
+    if (!id) throw new Error("Missing personal connection");
+    const provider = `custom:${id}`;
+    await testSql`INSERT INTO user_saved_provider_configs (user_id, provider, api_key, key_version)
+      VALUES (${userId}, ${provider}, decode('abcd','hex'), 1)`;
+    const input = {
+      scopeKind: "personal",
+      ownerId: userId,
+      state: null,
+      serverDiscId: SERVER_DISC_ID,
+      entryId: `endpoint:${id}`,
+      codeName: "juno-embed",
+    } as const;
+    expect((await providerPanelOperations.saveProviderModel({ ...input, capability: "video" })).status).not.toBe(
+      "success",
+    );
+    expect((await providerPanelOperations.saveProviderModel({ ...input, capability: "embedding" })).status).toBe(
+      "success",
+    );
+    const rows = await testSql<
+      {
+        connection_id: number;
+        capability: string;
+        requires_auth: boolean;
+        token: string | null;
+        model_name: string | null;
+      }[]
+    >`
+      SELECT c.connection_id, c.capability, c.requires_auth, encode(s.api_key,'hex') AS token, m.model_name
+      FROM custom_endpoint_connections c
+      LEFT JOIN custom_endpoints m USING (connection_id)
+      LEFT JOIN user_saved_provider_configs s ON s.user_id = c.user_id AND s.provider = 'custom:' || c.connection_id
+      WHERE c.user_id = ${userId} AND c.label = 'juno-legacy' ORDER BY c.connection_id
+    `;
+    expect([...rows]).toMatchObject([
+      { connection_id: id, capability: "text", requires_auth: true, token: "abcd", model_name: null },
+      { capability: "embedding", requires_auth: true, token: "abcd", model_name: input.codeName },
+    ]);
+    await llmProviderRepo.deleteUserCustomEndpointConnectionGroup(
+      userId,
+      rows.map((row) => row.connection_id),
+    );
+  });
+
   it("removes a grouped endpoint, credentials, registrations, and synthetic models", async () => {
     const [textConnection] = await testSql<[{ connection_id: number }]>`
       INSERT INTO custom_endpoint_connections (

@@ -150,6 +150,8 @@ export default {
       interface_channel_set: "選択したチャンネルに設定",
       interface_channel_reset: "デフォルトを使用",
       interface_channel_choose: "オプションを選択",
+      interface_channel_refresh: "チャンネルを再読み込み",
+      interface_channels_refreshed: "チャンネルを再読み込みしました",
       interface_channel_loading: "チャンネル設定を読み込み中…",
       interface_channel_load_failed:
         "チャンネル設定を読み込めませんでした。チャンネルを選び直して、もう一度お試しください。",
@@ -199,7 +201,6 @@ export default {
       interface_channel_restrictions_confirm:
         "チャンネル許可リストに項目があると、リストにないチャンネルはすべて対象外になります。ペルソナの許可リストに項目があると、そのペルソナはリスト内のチャンネルでのみ発言できます。最後の項目を削除すると制限が解除されます。変更を適用しますか？",
       interface_nav_global: "全体",
-      interface_nav_account: "マイアカウント",
       interface_nav_server: "サーバー",
       interface_nav_personal_providers: "マイプロバイダー",
       interface_personal_providers_hint: "個人用のプロバイダー認証情報、モデル、フォールバックを管理します。",
@@ -329,6 +330,7 @@ export default {
       interface_nudge_persona_interest_saved: "興味・関心を保存しました",
       interface_nudge_persona_interest_removed: "興味・関心を削除しました",
       interface_nudge_persona_generate: "興味・関心を生成",
+      interface_nudge_persona_generating: "興味・関心を生成中…",
       interface_nudge_persona_generated: "新しい興味・関心を追加しました",
       interface_nudge_persona_idle_hint: "{name}用に作成した会話のきっかけです。",
       interface_nudge_persona_idle_empty: "専用のアイドルナッジはまだありません",
@@ -345,7 +347,8 @@ export default {
       interface_nudge_persona_generate_no_model:
         "興味・関心を生成するには、「Natural Nudges」→「モデル」でアイドルナッジプランナーを設定してください。",
       interface_nav_server_administration: "サーバー管理",
-      interface_nav_server_providers: "サーバーのプロバイダー",
+      interface_nav_server_providers: "プロバイダーとモデル",
+      interface_server_providers_alias: "サーバープロバイダー",
       interface_server_providers_hint:
         "プロバイダーの認証情報、カスタムエンドポイント、モデルの割り当て、フォールバックを管理します。",
       interface_connection_key_stored: "キーを暗号化して保存済み",
@@ -649,7 +652,6 @@ export default {
       interface_provider_copy_summary: "コピー先サーバーにある既存の接続と有効なモデルはそのまま維持されます。",
       interface_provider_copied: "選択した接続をコピーしました。",
       interface_add_provider: "プロバイダーを追加",
-      interface_provider_other: "その他のプロバイダー",
       interface_provider_store_key: "キーを暗号化して保存",
       interface_endpoint_test_register: "テストして登録",
       interface_connection_empty: "接続はまだありません。",
@@ -950,6 +952,7 @@ export default {
       interface_persona_alter_label: "オルタペルソナ",
       interface_persona_test_open: "{name}とチャット",
       interface_persona_test_close: "チャットを閉じる",
+      interface_dialogue_reveal_spoiler: "ネタバレを表示",
       interface_persona_test_private: "非公開プレビュー",
       interface_persona_test_reset: "リセット",
       interface_persona_test_reset_title: "テストチャットをリセットしますか？",
@@ -1033,8 +1036,8 @@ export default {
       interface_endpoint_model_name: "モデルID",
       interface_endpoint_model_context: "コンテキストウィンドウ（トークン数）",
       interface_endpoint_model_input_limit: "入力トークン数の上限",
-      interface_endpoint_model_personal_routing_hint:
-        "保存すると、個人のリクエストに対してこの接続が再び有効になる場合があります。",
+      interface_endpoint_model_routing_hint: "保存すると、選択した機能でこのモデルが使われます。",
+      interface_endpoint_model_image_routing_hint: "保存後に「メインモデル」でこの画像モデルを有効にしてください。",
       interface_endpoint_model_prefix_completion: "プレフィックス補完",
       interface_endpoint_model_prefix_completion_hint:
         "エンドポイント専用のプレフィックスモードで、途中まで書いた返信の続きを生成します。",
@@ -1106,7 +1109,6 @@ export default {
       interface_connection_remove_registration_hint:
         "このモデルを登録済みの選択肢から削除します。プロバイダーのサービスからは削除されません。",
       interface_connection_registration_removed: "モデルの登録を解除しました",
-      interface_endpoint_features: "モデルの機能と互換性",
       interface_navigation_more: "その他",
       interface_sprites: "スプライト",
       interface_sprites_hint: "Tomoriが会話中に選べる、このペルソナ専用の別の立ち絵です。",
@@ -1328,8 +1330,6 @@ export default {
       interface_appearance_session_only: "ブラウザーに保存できなかったため、このページでのみ外観を変更しました。",
       interface_navigation_switch: "セクションを切り替え",
       interface_navigation_close: "ナビゲーションを閉じる",
-      interface_endpoint_features_hint:
-        "モデルとエンドポイントが実際に対応している機能や要件を選んでください。ここでは接続の仕様を指定します。モデルの機能は増えません。",
       interface_endpoint_tools: "ツール呼び出し",
       interface_endpoint_tools_hint: "テキスト応答の一部としてツールや関数の呼び出しを要求できます。",
       interface_endpoint_images: "画像入力",
@@ -1340,9 +1340,6 @@ export default {
       interface_endpoint_structured_hint: "指定のJSON形式など、構造化出力のリクエストに対応します。",
       interface_endpoint_roles: "ロールの交互配置が必須",
       interface_endpoint_roles_hint: "会話のメッセージはユーザーとアシスタントのロールが交互に並ぶ必要があります。",
-      interface_endpoint_prefix: "アシスタントのプリフィル",
-      interface_endpoint_prefix_hint:
-        "アシスタントの応答の冒頭を指定すると、その続きを生成できます（プレフィックス補完）。",
       hidden_notice_help: {
         web_search: "Tomoriがウェブで情報を検索している間の進捗です。",
         image_search: "Tomoriが画像を検索している間の進捗です。",
@@ -1670,7 +1667,7 @@ export default {
       interface_diagnostics: "通知と診断",
       interface_diagnostics_hint: "プロンプトのスナップショット、自己デバッグ、思考ログを管理します。",
       interface_models_hint:
-        "推論の強度、温度、モデルのランダム選択を設定します。使うモデルは「サーバーのプロバイダー」で選んでください。",
+        "推論の強度、温度、モデルのランダム選択を設定します。使うモデルは「プロバイダーとモデル」で選んでください。",
       interface_output_hint: "Tomoriの返信の書き方と送信方法を設定します。",
       interface_settings_hint: "目的ごとに設定をまとめています。パネルごとに個別に保存します。",
       interface_settings_banner_hint:
@@ -2348,16 +2345,11 @@ export default {
       interface_service_this_credential_belongs_to_and_the: "この認証情報を使うサービスと、利用可能になる機能です。",
       interface_maximum_context_window_reported_for_this_text:
         "このテキストモデルで公表されているコンテキストウィンドウの最大トークン数です。",
-      interface_context_size: "コンテキストサイズ",
       interface_optional_bearer_token_or_api_secret_stored:
         "任意のBearerトークンまたはAPIシークレットです。暗号化して保存します。",
       interface_auth_token: "認証トークン",
-      interface_optional_model_identifier_sent_to_endpoints_that:
-        "複数のモデルを提供するエンドポイントに送るモデルIDです（任意）。",
-      interface_model_name: "モデル名",
       interface_protocol_and_request_format_implemented_by_the:
         "エンドポイントが採用しているプロトコルとリクエスト形式です。",
-      interface_type_of_generation_or_processing_this_connection: "この接続が提供する生成や処理の種類です。",
       interface_base_url_tomori_connects_to_it_is: "Tomoriが接続するベースURLです。登録前にテストします。",
       interface_stable_letters_numbers_underscores_or_dashes_used:
         "エンドポイントの識別に使う固定の文字列です。英数字、アンダースコア、ハイフンを使えます。",

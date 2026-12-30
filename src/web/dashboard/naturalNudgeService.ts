@@ -177,6 +177,7 @@ export function loadNaturalNudgeCopy() {
     "general.dashboard.interface_nudge_persona_interest_saved",
     "general.dashboard.interface_nudge_persona_interest_removed",
     "general.dashboard.interface_nudge_persona_generate",
+    "general.dashboard.interface_nudge_persona_generating",
     "general.dashboard.interface_nudge_persona_generated",
     "general.dashboard.interface_nudge_persona_idle_hint",
     "general.dashboard.interface_nudge_persona_idle_empty",

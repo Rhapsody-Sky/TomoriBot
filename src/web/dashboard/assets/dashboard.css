@@ -60,18 +60,24 @@ body::-webkit-scrollbar {
   gap: var(--space-1);
 }
 
-.sidebar-account {
-  display: grid;
+@media (max-height: 640px) {
+  .sidebar {
+    overflow-y: auto;
+  }
+
+  .sidebar .sidebar-sections {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+}
+
+.sidebar[data-variant="detailed"] .sidebar-account {
   gap: var(--space-3);
 }
 
 .sidebar-account strong {
   display: block;
   overflow-wrap: anywhere;
-}
-
-.sidebar-account > .row {
-  margin-bottom: var(--space-2);
 }
 
 .nav-stack {
@@ -110,6 +116,98 @@ body::-webkit-scrollbar {
 
 :where([data-dashboard-view="settings"]) .toolbar > .actions {
   flex: 1;
+}
+
+[data-dashboard-view="channel-settings"] .toolbar {
+  margin-bottom: var(--space-3);
+}
+
+[data-dashboard-view="channel-settings"] .toolbar > .dock {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+[data-test-chat-preview] .speech {
+  min-width: 0;
+  max-height: min(20dvh, 10rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.speech,
+.speech pre {
+  white-space: pre-wrap;
+}
+
+.speech h1 {
+  font-size: var(--text-section);
+}
+
+.speech :is(h1, h2, h3) {
+  margin-block-end: var(--space-1);
+}
+
+.speech :is(h1, h2, h3):not(:first-child) {
+  margin-block-start: var(--space-2);
+}
+
+.speech small {
+  display: block;
+}
+
+.speech :is(pre, blockquote, ul, ol) {
+  margin: 0;
+}
+
+.speech :is(ul, ol) {
+  padding-inline-start: var(--space-6);
+}
+
+.speech blockquote {
+  margin-block: var(--space-1);
+  border-inline-start: var(--space-1) solid var(--strong-line);
+  padding-inline-start: var(--space-3);
+}
+
+.speech [data-dialogue-spoiler] {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.speech [data-dialogue-spoiler] > span {
+  visibility: hidden;
+}
+
+.speech [data-dialogue-spoiler] > button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--space-1);
+  background: var(--muted);
+  cursor: pointer;
+}
+
+.speech [data-dialogue-spoiler] > button:hover {
+  background: var(--primary);
+}
+
+.speech > code {
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--input);
+}
+
+button[data-persona-portrait] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
 
 :is([data-persona-art], [data-overview-art]) > .sparkle {

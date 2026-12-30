@@ -1418,6 +1418,45 @@ class LlmProviderRepository implements IRepository<LlmProviderExportShape> {
 
   // Upsert must preserve the existing connection_id because custom_endpoints rows and saved provider snapshots key
   // off it.
+  async addCustomEndpointCapability(source: CustomEndpointConnectionRow, capability: CustomEndpointCapability) {
+    return sql.begin(async (tx) => {
+      const [row] = await tx<{ connection_id: number }[]>`
+        INSERT INTO custom_endpoint_connections (server_id, user_id, label, capability, api_style, endpoint_url, requires_auth)
+        SELECT server_id, user_id, label, ${capability}, api_style, endpoint_url, requires_auth
+        FROM custom_endpoint_connections
+        WHERE connection_id = ${source.connection_id} AND label = ${source.label}
+          AND server_id IS NOT DISTINCT FROM ${source.server_id ?? null}::int
+          AND user_id IS NOT DISTINCT FROM ${source.user_id ?? null}::int
+          AND api_style = ${source.api_style} AND endpoint_url = ${source.endpoint_url}
+          AND requires_auth = ${source.requires_auth}
+        FOR UPDATE
+        ON CONFLICT DO NOTHING
+        RETURNING connection_id
+      `;
+      if (!row) return null;
+      if (source.requires_auth) {
+        const from = buildCustomProviderName(source.connection_id);
+        const to = buildCustomProviderName(row.connection_id);
+        const keys =
+          source.server_id != null
+            ? await tx`
+              INSERT INTO saved_provider_configs (server_id, provider, api_key, key_version, credential_owner_user_id)
+              SELECT server_id, ${to}, api_key, key_version, credential_owner_user_id FROM saved_provider_configs
+              WHERE server_id = ${source.server_id} AND provider = ${from} AND api_key IS NOT NULL
+              RETURNING provider
+            `
+            : await tx`
+              INSERT INTO user_saved_provider_configs (user_id, provider, api_key, key_version)
+              SELECT user_id, ${to}, api_key, key_version FROM user_saved_provider_configs
+              WHERE user_id = ${source.user_id} AND provider = ${from} AND api_key IS NOT NULL
+              RETURNING provider
+            `;
+        if (!keys.length) throw new Error("Missing custom endpoint credential");
+      }
+      return row.connection_id;
+    });
+  }
+
   async upsertCustomEndpointConnection(params: {
     serverId?: number | null;
     userId?: number | null;

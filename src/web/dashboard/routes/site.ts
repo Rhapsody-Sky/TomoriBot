@@ -22,6 +22,10 @@ const dashboardAssets = {
   "design.js": { path: "src/web/dashboard/assets/design.js", contentType: "application/javascript; charset=utf-8" },
   "fx.js": { path: "src/web/dashboard/assets/fx.js", contentType: "application/javascript; charset=utf-8" },
   "app.js": { path: "src/web/dashboard/assets/app.js", contentType: "application/javascript; charset=utf-8" },
+  "dialogue-markdown.js": {
+    path: "src/web/dashboard/assets/dialogue-markdown.js",
+    contentType: "application/javascript; charset=utf-8",
+  },
   "tool-trigger-test.js": {
     path: "src/web/dashboard/assets/tool-trigger-test.js",
     contentType: "application/javascript; charset=utf-8",
@@ -178,6 +182,7 @@ export function registerSiteRoutes(app: Hono, config: DashboardRuntimeConfig, se
         assetName === "design.js" ||
         assetName === "fx.js" ||
         assetName === "app.js" ||
+        assetName === "dialogue-markdown.js" ||
         assetName === "tool-trigger-test.js" ||
         assetName === "natural-nudges.js" ||
         assetName === "navigation-icons.svg"

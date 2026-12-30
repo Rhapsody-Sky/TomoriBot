@@ -17,7 +17,7 @@ import {
   saveServerLogitBias,
   setAdvancedServerModel,
 } from "../serverModelService";
-import { BASE_PATH, type DashboardEnv, jsonError, parsePositiveInt, requireGuildContext } from "../http";
+import { BASE_PATH, type DashboardEnv, jsonError, requireGuildContext } from "../http";
 
 export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client, core: TomoriDashboardCore) {
   const providers = new DashboardProviderService(core);
@@ -251,7 +251,7 @@ export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client,
   );
 
   app.on(
-    ["GET", "PATCH"],
+    ["GET", "PATCH", "DELETE"],
     `${BASE_PATH}/api/guilds/:guildId/providers/:scope/connections/:connectionId`,
     async (context) => {
       const scope = context.req.param("scope");
@@ -267,6 +267,10 @@ export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client,
           localizer(dashboardLocale(), "general.dashboard.endpoint_edit_not_found"),
         );
       context.header("Cache-Control", "no-store");
+      if (context.req.method === "DELETE") {
+        await providers.removeEndpoint(scope, result.actor, result.snapshot, connectionId);
+        return context.json({ deleted: true });
+      }
       return context.json(
         context.req.method === "GET"
           ? await providers.loadConnectionEditor(scope, result.actor, result.snapshot, connectionId)
@@ -317,7 +321,7 @@ export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client,
   );
 
   app.on(
-    ["GET", "PATCH"],
+    ["GET", "PATCH", "DELETE"],
     `${BASE_PATH}/api/guilds/:guildId/providers/:scope/connections/:connectionId/models/:endpointId`,
     bodyLimit({ maxSize: ENDPOINT_WORKFLOW_MAX_BYTES + 4096 }),
     async (context) => {
@@ -334,6 +338,12 @@ export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client,
           localizer(dashboardLocale(), "general.dashboard.endpoint_model_not_found"),
         );
       context.header("Cache-Control", "no-store");
+      if (context.req.method === "DELETE") {
+        if (scope !== "server") return context.notFound();
+        return context.json(
+          await providers.removeDecisionModel(result.actor, result.snapshot, connectionId, endpointId),
+        );
+      }
       return context.json(
         context.req.method === "GET"
           ? await providers.loadEndpointModelEditor(scope, result.actor, result.snapshot, connectionId, endpointId)
@@ -349,74 +359,20 @@ export function registerProvidersRoutes(app: Hono<DashboardEnv>, client: Client,
     },
   );
 
-  app.post(`${BASE_PATH}/api/guilds/:guildId/providers/:scope/endpoints`, async (context) => {
+  app.post(`${BASE_PATH}/api/guilds/:guildId/providers/:scope/connections`, async (context) => {
     const scope = context.req.param("scope");
-    if (scope !== "personal" && scope !== "server") {
-      return jsonError(
-        context,
-        new DashboardServiceError(
-          "provider_scope_not_found",
-          404,
-          localizer(dashboardLocale(), "general.dashboard.message_provider_scope_not_found"),
-        ),
-      );
-    }
-    const result = await requireGuildContext(context, client, core, scope === "server");
+    if (scope !== "personal" && scope !== "server") return context.notFound();
+    const result = await requireProviderConnectionContext(context, scope);
     if (result instanceof Response) return result;
-    try {
-      const endpoint = await providers.registerEndpoint(
+    return context.json(
+      await providers.registerEndpoint(
         scope,
         result.actor,
         result.snapshot,
         await context.req.json().catch(() => null),
-      );
-      return context.json({ endpoint }, 201);
-    } catch (error) {
-      return jsonError(
-        context,
-        error instanceof DashboardServiceError
-          ? error
-          : localizer(dashboardLocale(), "general.dashboard.message_endpoint_save_failed"),
-      );
-    }
-  });
-
-  app.delete(`${BASE_PATH}/api/guilds/:guildId/providers/:scope/endpoints/:endpointId`, async (context) => {
-    const scope = context.req.param("scope");
-    if (scope !== "personal" && scope !== "server") {
-      return jsonError(
-        context,
-        new DashboardServiceError(
-          "provider_scope_not_found",
-          404,
-          localizer(dashboardLocale(), "general.dashboard.message_provider_scope_not_found"),
-        ),
-      );
-    }
-    const result = await requireGuildContext(context, client, core, scope === "server");
-    if (result instanceof Response) return result;
-    const endpointId = parsePositiveInt(context.req.param("endpointId"));
-    if (!endpointId) {
-      return jsonError(
-        context,
-        new DashboardServiceError(
-          "invalid_endpoint",
-          422,
-          localizer(dashboardLocale(), "general.dashboard.message_invalid_endpoint"),
-        ),
-      );
-    }
-    try {
-      await providers.removeEndpoint(scope, result.actor, result.snapshot, endpointId);
-      return context.json({ deleted: true });
-    } catch (error) {
-      return jsonError(
-        context,
-        error instanceof DashboardServiceError
-          ? error
-          : localizer(dashboardLocale(), "general.dashboard.message_endpoint_delete_failed"),
-      );
-    }
+      ),
+      201,
+    );
   });
 
   app.post(`${BASE_PATH}/api/guilds/:guildId/providers/:scope/openrouter`, async (context) => {

@@ -20,6 +20,7 @@ import { personaSections } from "@/db/seed/catalog/personas";
 import { createDashboardApp } from "@/web/dashboard/server";
 import { TomoriDashboardCore } from "@/web/dashboard/core";
 import type { DashboardGuildSnapshot } from "@/web/dashboard/types";
+import { DashboardChannelService } from "@/web/dashboard/channelService";
 import { DashboardLorebookService } from "@/web/dashboard/lorebookService";
 import { DashboardServiceError } from "@/web/dashboard/errors";
 import { DashboardSessionStore, OAUTH_STATE_COOKIE, SESSION_COOKIE } from "@/web/dashboard/auth";
@@ -47,7 +48,6 @@ import { skillRepository } from "@/utils/db/repositories/SkillRepository";
 import * as copySources from "@/utils/discord/providerCopySource";
 import * as providerCopies from "@/utils/db/repositories/ProviderCopyRepository";
 import { providerPanelOperations } from "@/utils/provider/providerPanelOperations";
-import * as customEndpointService from "@/utils/provider/customEndpointService";
 import type { EndpointProviderPanelEntry } from "@/types/discord/providerPanel";
 import { personalConfigOperations } from "@/utils/discord/interactions/personalConfigOperations";
 import * as personalConfigLoaders from "@/utils/discord/interactions/personalConfigLoaders";
@@ -276,6 +276,7 @@ describe("dashboard HTTP shell", () => {
   it("serves every dashboard asset from the source tree", async () => {
     for (const [asset, contentType] of [
       ["app.js", "application/javascript"],
+      ["dialogue-markdown.js", "application/javascript"],
       ["tool-trigger-test.js", "application/javascript"],
       ["collection.css", "text/css"],
       ["design.js", "application/javascript"],
@@ -1602,23 +1603,26 @@ describe("dashboard memory and naming authorization", () => {
       data,
     });
     spyOn(providerPanelOperations, "loadServerProviderPanelScope").mockResolvedValue({ state, data });
-    const row = customEndpointSchema.parse({
-      user_id: 7,
-      server_id: null,
-      connection_id: 81,
-      custom_endpoint_id: 23,
-      label: "Local",
-      capability: "text",
-      api_style: "openai-compatible",
-      endpoint_url: "https://example.invalid/v1",
-      model_name: "sample/already-added",
-      requires_auth: true,
-    });
-    spyOn(llmProviderRepo, "loadCustomEndpointsByConnectionId").mockResolvedValue([row]);
-    const register = spyOn(customEndpointService, "registerCustomEndpoint").mockResolvedValue({
-      provider: "custom:81",
-      customEndpoint: row,
-      modelId: 104,
+    entry.capabilities = [
+      {
+        capability: "text",
+        availability: "available",
+        models: [
+          {
+            id: 104,
+            codeName: "sample/already-added",
+            isWorkspaceActive: false,
+            isWorkspaceFallback: false,
+            isProviderFallback: false,
+            isCustomRegistration: true,
+          },
+        ],
+      },
+    ];
+    const register = spyOn(providerPanelOperations, "saveProviderModel").mockResolvedValue({
+      status: "success",
+      entryId: entry.id,
+      codeName: "sample/new",
     });
     const request = (scope: string, connectionId: number, value?: unknown) =>
       app.request(`/settings/api/guilds/${guildId}/providers/${scope}/connections/${connectionId}/models`, {
@@ -1627,30 +1631,49 @@ describe("dashboard memory and naming authorization", () => {
         body: value === undefined ? undefined : JSON.stringify(value),
       });
 
-    expect((await request("server", 81, { codeName: "sample/new" })).status).toBe(403);
-    expect((await request("personal", 83, { codeName: "sample/new" })).status).toBe(404);
+    expect((await request("server", 81, { capability: "text", codeName: "sample/new" })).status).toBe(403);
+    expect((await request("personal", 83, { capability: "text", codeName: "sample/new" })).status).toBe(404);
     personal.mockResolvedValueOnce({ scopeKind: "personal", ownerId: 8, state, data });
-    expect((await request("personal", 81, { codeName: "sample/new" })).status).toBe(404);
+    expect((await request("personal", 81, { capability: "text", codeName: "sample/new" })).status).toBe(404);
     expect(
-      (await request("personal", 81, { codeName: "sample/new", endpointUrl: "https://unrelated.invalid/" })).status,
+      (
+        await request("personal", 81, {
+          capability: "text",
+          codeName: "sample/new",
+          endpointUrl: "https://unrelated.invalid/",
+        })
+      ).status,
     ).toBe(422);
-    expect((await request("personal", 81, { codeName: "sample/already-added" })).status).toBe(409);
-    expect((await request("personal", 82, { codeName: "sample/new" })).status).toBe(422);
+    expect((await request("personal", 81, { capability: "text", codeName: "sample/already-added" })).status).toBe(409);
+    expect(
+      (await request("personal", 82, { capability: "image", codeName: "sample/new", imagePurpose: "Portraits" }))
+        .status,
+    ).toBe(422);
     expect(register).not.toHaveBeenCalled();
 
     const editor = await request("personal", 81);
     expect(editor.headers.get("cache-control")).toBe("no-store");
-    expect(await editor.json()).toMatchObject({ capability: "text", codeName: "", flags: { seesVideos: false } });
+    expect(await editor.json()).toMatchObject({
+      options: [{ capability: "text", codeName: "", flags: { seesVideos: false } }, { capability: "image" }],
+    });
     expect(
-      (await request("personal", 81, { codeName: "sample/new", numCtx: 8192, flags: { seesVideos: true } })).status,
+      (
+        await request("personal", 81, {
+          capability: "text",
+          codeName: "sample/new",
+          numCtx: 8192,
+          flags: { seesVideos: true },
+        })
+      ).status,
     ).toBe(201);
     expect(register).toHaveBeenCalledWith(
       expect.objectContaining({
-        scope: expect.objectContaining({ kind: "personal", ownerId: 7 }),
-        existingConnectionId: 81,
-        modelName: "sample/new",
-        endpointUrl: "https://example.invalid/v1",
-        label: "Local",
+        scopeKind: "personal",
+        ownerId: 7,
+        entryId: "endpoint:81",
+        capability: "text",
+        codeName: "sample/new",
+        textRequestFormat: "chat-completions",
         numCtx: 8192,
         seesVideos: true,
       }),
@@ -1659,13 +1682,23 @@ describe("dashboard memory and naming authorization", () => {
 
     managesGuild = true;
     const workflow = { output: { class_type: "SaveImage" } };
-    expect((await request("server", 82, { codeName: "sample/image", workflow })).status).toBe(201);
+    expect(
+      (
+        await request("server", 81, {
+          capability: "image",
+          codeName: "sample/image",
+          imagePurpose: "Portraits",
+          workflow,
+        })
+      ).status,
+    ).toBe(201);
     expect(register).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        scope: expect.objectContaining({ kind: "server", ownerId: 42 }),
-        existingConnectionId: 82,
-        apiStyle: "comfyui",
-        extraConfig: expect.objectContaining({ workflow }),
+        state,
+        entryId: "endpoint:81",
+        capability: "image",
+        imagePurpose: "Portraits",
+        workflow,
       }),
     );
   });
@@ -1715,11 +1748,6 @@ describe("dashboard memory and naming authorization", () => {
       supports_assistant_prefill: true,
     });
     const lookup = spyOn(llmProviderRepo, "loadCustomEndpointsByIds").mockResolvedValue([row]);
-    const textWrite = spyOn(customEndpointService, "registerCustomEndpoint").mockResolvedValue({
-      provider: "custom:81",
-      customEndpoint: row,
-      modelId: 104,
-    });
     const modelWrite = spyOn(providerPanelOperations, "saveProviderModel").mockResolvedValue({
       status: "success",
       entryId: entry.id,
@@ -1734,7 +1762,7 @@ describe("dashboard memory and naming authorization", () => {
     expect((await request("personal", 81, { codeName: "another model" })).status).toBe(404);
     expect((await request("server", 82, { codeName: "another model" })).status).toBe(404);
     expect((await request("server", 81, { endpointUrl: "https://unrelated.invalid/" })).status).toBe(422);
-    expect(textWrite).not.toHaveBeenCalled();
+    expect(modelWrite).not.toHaveBeenCalled();
     const editor = await request("server", 81);
     expect(editor.headers.get("cache-control")).toBe("no-store");
     expect(await editor.json()).toMatchObject({
@@ -1743,21 +1771,22 @@ describe("dashboard memory and naming authorization", () => {
       flags: { seesVideos: true },
     });
     expect((await request("server", 81, { codeName: "sample/renamed" })).status).toBe(200);
-    expect(textWrite).toHaveBeenCalledWith(
+    expect(modelWrite).toHaveBeenCalledWith(
       expect.objectContaining({
-        editingEndpointId: 23,
-        modelName: "sample/renamed",
+        editingModelId: 104,
+        codeName: "sample/renamed",
         numCtx: 32768,
         seesVideos: true,
         supportsAssistantPrefill: true,
       }),
     );
+    modelWrite.mockClear();
     lookup.mockResolvedValue([
       customEndpointSchema.parse({ ...row, capability: "image", model_name: "sample/image", api_style: "comfyui" }),
     ]);
     expect((await request("server", 81, { flags: { hasTools: true } })).status).toBe(422);
     expect(modelWrite).not.toHaveBeenCalled();
-    expect((await request("server", 81, { imageSupports: ["txt2img"] })).status).toBe(200);
+    expect((await request("server", 81, { imagePurpose: "Portraits", imageSupports: ["txt2img"] })).status).toBe(200);
     expect(modelWrite).toHaveBeenCalledWith(
       expect.objectContaining({
         entryId: "endpoint:81",
@@ -2182,6 +2211,45 @@ describe("dashboard memory and naming authorization", () => {
     const removed = await app.request(path, { headers });
     expect(removed.status).toBe(403);
     expect(await removed.text()).not.toContain(visibleId);
+  });
+
+  it("refreshes visible channel choices separately from the settings of selected channels", async () => {
+    const { app, headers, snapshot } = setup(true);
+    const guild = fakeClient.guilds.cache.get(snapshot.serverDiscordId);
+    if (!guild) throw new Error("Missing test guild");
+    const id = "223456789012345678";
+    const channel = {
+      id,
+      name: "general",
+      type: ChannelType.GuildText,
+      isTextBased: () => true,
+      isThread: () => false,
+      permissionsFor: () => new PermissionsBitField(PermissionFlagsBits.ViewChannel),
+    };
+    const hidden = { ...channel, id: "323456789012345678", permissionsFor: () => new PermissionsBitField(0n) };
+    const fetchChannels = mock(
+      async () =>
+        new Collection([
+          [channel.id, channel],
+          [hidden.id, hidden],
+        ]),
+    );
+    Object.assign(guild.channels, { fetch: fetchChannels });
+    spyOn(DashboardChannelService.prototype, "load").mockResolvedValue({
+      channels: {},
+      models: [],
+      personas: [],
+      restrictedPersonaIds: [],
+      personaChannels: [],
+      channelWhitelistActive: false,
+      allowlistedChannelIds: [],
+    });
+    const path = `/settings/api/guilds/${snapshot.serverDiscordId}/channel-settings`;
+    const initial = await app.request(path, { headers });
+    expect(await initial.json()).toMatchObject({ channels: {} });
+    expect(fetchChannels).not.toHaveBeenCalled();
+    const refreshed = await app.request(`${path}?refresh=1`, { headers });
+    expect(await refreshed.json()).toMatchObject({ channels: {}, visibleChannels: [{ id }] });
   });
 
   it("requires guild management and CSRF for channel settings", async () => {

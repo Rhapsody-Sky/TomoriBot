@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { BASE_PATH } from "./http";
 import { escapeToBuffer } from "hono/utils/html";
 import english from "@/locales/en-US/general";
+import { CAPABILITY_KEYS } from "@/utils/discord/ui/providersPanel";
 import { getLocaleEndonym, getSupportedLocales, localizer } from "@/utils/text/localizer";
 import { dashboardLocale } from "./locale";
 
@@ -20,6 +21,29 @@ function interfaceCopy(locale: string) {
   const languages = getSupportedLocales().map((value) => ({ value, label: getLocaleEndonym(value) }));
   const serialized = JSON.stringify({
     ...catalog,
+    preview: localizer(locale, "general.dashboard.site_preview"),
+    provider_secret_placeholder: localizer(locale, "commands.providers.api_key_placeholder"),
+    endpoint_token_placeholder: localizer(locale, "commands.providers.endpoint_auth-token_placeholder"),
+    modelExamples: Object.fromEntries(
+      Object.entries(CAPABILITY_KEYS).map(([capability, keys]) => [capability, localizer(locale, keys.placeholder)]),
+    ),
+    endpoint_active_hint: localizer(
+      locale,
+      "general.dashboard.message_select_a_different_text_provider_before_removing",
+    ),
+    endpoint_model_optional_hint: localizer(locale, "commands.providers.optional_model_code_description"),
+    endpoint_model_text_format: localizer(locale, "commands.providers.model_text_request_format_label"),
+    endpoint_model_text_format_hint: localizer(locale, "commands.providers.model_text_request_format_description"),
+    endpoint_model_chat: localizer(locale, "commands.providers.text_request_formats.chat-completions"),
+    endpoint_model_responses: localizer(locale, "commands.providers.text_request_formats.responses"),
+    endpoint_model_image_format: localizer(locale, "commands.providers.model_image_request_format_label"),
+    endpoint_model_images: localizer(locale, "commands.providers.image_request_formats.images"),
+    endpoint_model_purpose: localizer(locale, "commands.providers.model_image_purpose_label"),
+    endpoint_model_purpose_hint: localizer(locale, "commands.providers.model_image_purpose_description"),
+    endpoint_model_purpose_example: localizer(locale, "commands.providers.model_image_purpose_example"),
+    endpoint_model_language: localizer(locale, "commands.providers.model_transcription_language_label"),
+    endpoint_model_language_hint: localizer(locale, "commands.providers.model_transcription_language_description"),
+    endpoint_model_markup_paired: localizer(locale, "commands.providers.script_markups.paired-tags"),
     usable_image_models: localizer(locale, "commands.config.panel.image_models_group"),
     image_auto: localizer(locale, "commands.config.panel.image_default_auto"),
     image_saved: localizer(locale, "commands.config.panel.image_models_updated"),
@@ -119,6 +143,7 @@ export function renderDashboardHtml(
     ${
       content === undefined
         ? `<script type="application/json" id="dashboard-copy">${interfaceCopy(locale)}</script>
+    <script src="/settings/assets/dialogue-markdown.js" defer></script>
     <script src="/settings/assets/app.js?v=3" defer></script>`
         : ""
     }

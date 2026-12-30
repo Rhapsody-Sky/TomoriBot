@@ -151,6 +151,8 @@ export default {
       interface_channel_set: "Đặt cho các kênh đã chọn",
       interface_channel_reset: "Dùng mặc định",
       interface_channel_choose: "Chọn một tùy chọn",
+      interface_channel_refresh: "Làm mới danh sách kênh",
+      interface_channels_refreshed: "Đã làm mới danh sách kênh",
       interface_channel_loading: "Đang tải cài đặt kênh...",
       interface_channel_load_failed: "Không tải được cài đặt kênh. Chọn lại các kênh để thử lại.",
       interface_channel_current: "Hiện tại",
@@ -199,7 +201,6 @@ export default {
       interface_channel_restrictions_confirm:
         "Khi danh sách kênh được phép có ít nhất một mục, mọi kênh khác sẽ bị loại. Nếu persona có danh sách riêng, persona đó chỉ có thể trả lời trong các kênh đã liệt kê. Xóa mục cuối cùng sẽ gỡ giới hạn tương ứng. Áp dụng các thay đổi này?",
       interface_nav_global: "Toàn hệ thống",
-      interface_nav_account: "Tài khoản của mình",
       interface_nav_server: "Máy chủ",
       interface_nav_personal_providers: "Nhà cung cấp của mình",
       interface_personal_providers_hint:
@@ -331,6 +332,7 @@ export default {
       interface_nudge_persona_interest_saved: "Đã lưu sở thích",
       interface_nudge_persona_interest_removed: "Đã gỡ sở thích",
       interface_nudge_persona_generate: "Tạo sở thích",
+      interface_nudge_persona_generating: "Đang tạo sở thích...",
       interface_nudge_persona_generated: "Đã thêm sở thích mới",
       interface_nudge_persona_idle_hint: "Lời bắt chuyện viết riêng cho {name}.",
       interface_nudge_persona_idle_empty: "Chưa có gợi ý nhàn rỗi riêng",
@@ -348,7 +350,8 @@ export default {
       interface_nudge_persona_generate_no_model:
         "Để tạo sở thích, hãy thiết lập trình lập kế hoạch gợi ý nhàn rỗi trong Natural Nudges → Model.",
       interface_nav_server_administration: "Quản trị máy chủ",
-      interface_nav_server_providers: "Nhà cung cấp của máy chủ",
+      interface_nav_server_providers: "Nhà cung cấp và model",
+      interface_server_providers_alias: "Nhà cung cấp của máy chủ",
       interface_server_providers_hint:
         "Quản lý thông tin xác thực của nhà cung cấp, endpoint tùy chỉnh, phân công model và phương án dự phòng.",
       interface_connection_key_stored: "Đã mã hóa và lưu khóa",
@@ -656,7 +659,6 @@ export default {
         "Các kết nối hiện có và model đang hoạt động trên máy chủ đích sẽ được giữ nguyên.",
       interface_provider_copied: "Đã sao chép các kết nối đã chọn.",
       interface_add_provider: "Thêm nhà cung cấp",
-      interface_provider_other: "Nhà cung cấp khác",
       interface_provider_store_key: "Lưu khóa đã mã hóa",
       interface_endpoint_test_register: "Kiểm tra và đăng ký",
       interface_connection_empty: "Chưa có kết nối.",
@@ -957,6 +959,7 @@ export default {
       interface_persona_alter_label: "Persona alter",
       interface_persona_test_open: "Trò chuyện với {name}",
       interface_persona_test_close: "Đóng trò chuyện",
+      interface_dialogue_reveal_spoiler: "Hiện nội dung bị ẩn",
       interface_persona_test_private: "Xem trước riêng tư",
       interface_persona_test_reset: "Đặt lại",
       interface_persona_test_reset_title: "Đặt lại cuộc trò chuyện thử?",
@@ -1039,8 +1042,8 @@ export default {
       interface_endpoint_model_name: "Mã định danh model",
       interface_endpoint_model_context: "Cửa sổ ngữ cảnh (token)",
       interface_endpoint_model_input_limit: "Giới hạn token đầu vào",
-      interface_endpoint_model_personal_routing_hint:
-        "Thao tác lưu có thể bật lại kết nối này cho các yêu cầu cá nhân của bạn.",
+      interface_endpoint_model_routing_hint: "Khi lưu, bot sẽ dùng model này cho chức năng đã chọn.",
+      interface_endpoint_model_image_routing_hint: "Sau khi lưu, hãy bật model ảnh này trong mục Model chính.",
       interface_endpoint_model_prefix_completion: "Viết tiếp từ tiền tố",
       interface_endpoint_model_prefix_completion_hint:
         "Dùng chế độ tiền tố riêng của endpoint để viết tiếp câu trả lời còn dang dở.",
@@ -1110,7 +1113,6 @@ export default {
       interface_connection_remove_registration_hint:
         "Model này sẽ được gỡ khỏi danh sách bạn đã đăng ký và vẫn tồn tại trên dịch vụ của nhà cung cấp.",
       interface_connection_registration_removed: "Đã hủy đăng ký model",
-      interface_endpoint_features: "Tính năng và độ tương thích của model",
       interface_navigation_more: "Thêm",
       interface_sprites: "Sprite",
       interface_sprites_hint:
@@ -1332,8 +1334,6 @@ export default {
       interface_appearance_session_only: "Giao diện chỉ thay đổi trên trang này. Trình duyệt không lưu được thay đổi.",
       interface_navigation_switch: "Chuyển mục",
       interface_navigation_close: "Đóng trình điều hướng",
-      interface_endpoint_features_hint:
-        "Chọn những gì model và endpoint thực sự hỗ trợ hoặc yêu cầu. Các tùy chọn này chỉ mô tả kết nối, không bổ sung tính năng cho model.",
       interface_endpoint_tools: "Gọi công cụ",
       interface_endpoint_tools_hint: "Có thể yêu cầu gọi công cụ hoặc hàm trong câu trả lời dạng văn bản.",
       interface_endpoint_images: "Đầu vào hình ảnh",
@@ -1346,9 +1346,6 @@ export default {
       interface_endpoint_roles: "Yêu cầu luân phiên vai trò",
       interface_endpoint_roles_hint:
         "Yêu cầu các tin nhắn trong cuộc trò chuyện luân phiên giữa vai trò người dùng và trợ lý.",
-      interface_endpoint_prefix: "Điền sẵn lời trợ lý",
-      interface_endpoint_prefix_hint:
-        "Có thể viết tiếp phần mở đầu có sẵn của câu trả lời từ trợ lý (viết tiếp từ tiền tố).",
       hidden_notice_help: {
         web_search: "Tiến độ khi Tomori tìm thông tin trên web.",
         image_search: "Tiến độ khi Tomori tìm hình ảnh.",
@@ -1677,7 +1674,7 @@ export default {
       interface_diagnostics: "Thông báo và chẩn đoán",
       interface_diagnostics_hint: "Quản lý bản chụp prompt, chế độ tự gỡ lỗi và nhật ký suy nghĩ.",
       interface_models_hint:
-        "Mức suy luận, temperature và cách chọn model ngẫu nhiên. Chọn model đang dùng trong mục Nhà cung cấp của máy chủ.",
+        "Mức suy luận, temperature và cách chọn model ngẫu nhiên. Chọn model đang dùng trong mục Nhà cung cấp và model.",
       interface_output_hint: "Đặt cách Tomori viết và gửi câu trả lời.",
       interface_settings_hint: "Các cài đặt được nhóm theo mục đích. Mỗi bảng được lưu riêng.",
       interface_settings_banner_hint:
@@ -2356,16 +2353,10 @@ export default {
         "Dịch vụ sử dụng thông tin xác thực này và những tính năng có thể mở khóa.",
       interface_maximum_context_window_reported_for_this_text:
         "Cửa sổ ngữ cảnh tối đa được công bố cho model văn bản này, tính bằng token.",
-      interface_context_size: "Kích thước ngữ cảnh",
       interface_optional_bearer_token_or_api_secret_stored:
         "Bearer token hoặc khóa bí mật API tùy chọn, được mã hóa khi lưu.",
       interface_auth_token: "Token xác thực",
-      interface_optional_model_identifier_sent_to_endpoints_that:
-        "Mã định danh model tùy chọn gửi đến endpoint cung cấp nhiều model.",
-      interface_model_name: "Tên model",
       interface_protocol_and_request_format_implemented_by_the: "Giao thức và định dạng yêu cầu mà endpoint hỗ trợ.",
-      interface_type_of_generation_or_processing_this_connection:
-        "Loại nội dung được tạo hoặc tác vụ xử lý mà kết nối này cung cấp.",
       interface_base_url_tomori_connects_to_it_is:
         "URL cơ sở để Tomori kết nối. URL sẽ được kiểm tra trước khi đăng ký.",
       interface_stable_letters_numbers_underscores_or_dashes_used:

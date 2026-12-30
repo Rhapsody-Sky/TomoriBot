@@ -79,12 +79,12 @@ export function renderDashboardSetup(
     data-title="${id === "persona" ? text("choose_persona") : text(`${id}_title`)}" data-hint="${text(`${id}_hint`)}">${fields}</fieldset>`;
   const customModel = `<div class="stack" data-setup-custom-model hidden>
     <label class="field"><span class="field-label">${setupText("custom_endpoint_model_code_label")}</span>
-      <input name="modelCode" maxlength="180" required></label>
+      <input name="modelCode" placeholder="${setupText("custom_endpoint_model_code_placeholder")}" maxlength="180" required></label>
     <details>
       <summary>${text("advanced")}</summary>
       <div class="stack">
         <label class="field"><span class="field-label">${setupText("custom_endpoint_num_ctx_label")}</span>
-          <input name="numCtx" type="number" min="512" max="2000000" step="1"></label>
+          <input name="numCtx" placeholder="${setupText("custom_endpoint_num_ctx_placeholder")}" type="number" min="512" max="2000000" step="1"></label>
         ${checkboxes("endpointCapability", options.endpointFeatures)}
       </div>
     </details>
@@ -150,7 +150,7 @@ export function renderDashboardSetup(
             ])}</select>
           </label>
           <label class="field" data-setup-key><span class="field-label">${text("key")}<small>${text("key_hint")}</small></span>
-            <input name="apiKey" type="password" minlength="10" maxlength="4000" autocomplete="off" required></label>
+            <input name="apiKey" placeholder="${setupText("catalog_api_key_placeholder")}" type="password" minlength="10" maxlength="4000" autocomplete="off" required></label>
           <div class="stack" data-setup-custom hidden>
             <label class="field"><span class="field-label">${setupText("custom_endpoint_api_style_label")}</span>
               <select name="apiStyle">${choices([
@@ -159,11 +159,11 @@ export function renderDashboardSetup(
               ])}</select>
             </label>
             <label class="field"><span class="field-label">${setupText("custom_endpoint_label_label")}</span>
-              <input name="label" maxlength="40" pattern="[A-Za-z0-9_\\-]+" required></label>
+              <input name="label" placeholder="my-custom-endpoint" maxlength="40" pattern="[A-Za-z0-9_\\-]+" required></label>
             <label class="field"><span class="field-label">${setupText("custom_endpoint_url_label")}</span>
-              <input name="endpointUrl" type="url" maxlength="2048" required></label>
+              <input name="endpointUrl" type="url" placeholder="https://api.openai.com/v1" maxlength="2048" required></label>
             <label class="field"><span class="field-label">${setupText("custom_endpoint_auth_token_label")}</span>
-              <input name="authToken" type="password" maxlength="4000" autocomplete="off"></label>
+              <input name="authToken" placeholder="${setupText("custom_endpoint_auth_token_placeholder")}" type="password" maxlength="4000" autocomplete="off"></label>
             ${firstSetup ? customModel : ""}
           </div>
           <p class="notice info" data-setup-byok hidden>${text("byok_hint")}</p>

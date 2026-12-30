@@ -271,6 +271,7 @@ export type SaveProviderModelInput = ProviderPanelOwner & {
   numCtx?: number | null;
   hasTools?: boolean;
   seesImages?: boolean;
+  seesVideos?: boolean;
   supportsStructOutput?: boolean;
   strictRoleAlternation?: boolean;
   supportsPrefixCompletion?: boolean;
@@ -672,7 +673,6 @@ function buildEndpointCapabilities(
 
   return CAPABILITIES.map((capability) => {
     const capabilityConnections = connections.filter((connection) => connection.capability === capability);
-    // Missing capability connections cannot host models (registerEndpointModel rejects them), so mark unavailable.
     if (capabilityConnections.length === 0 || (context.scope.kind === "personal" && capability === "decision")) {
       return { capability, availability: "unavailable", models: [] };
     }
@@ -775,21 +775,23 @@ function newestDate(values: Array<Date | undefined>): Date | null {
   return timestamps.length > 0 ? new Date(Math.max(...timestamps)) : null;
 }
 
-function buildEndpointEntries(
-  connections: readonly CustomEndpointConnectionRow[],
-  endpoints: readonly CustomEndpointRow[],
-  savedConfigs: ReadonlyMap<string, PanelSavedConfig>,
-  context: PanelModelContext,
-): EndpointProviderPanelEntry[] {
+export function groupEndpointConnections(connections: readonly CustomEndpointConnectionRow[]) {
   const groups = new Map<string, CustomEndpointConnectionRow[]>();
   for (const connection of connections) {
     const group = groups.get(connection.label) ?? [];
     group.push(connection);
     groups.set(connection.label, group);
   }
+  return [...groups.values()].map((group) => group.sort((left, right) => left.connection_id - right.connection_id));
+}
 
-  return [...groups.values()].map((group) => {
-    const sortedConnections = [...group].sort((left, right) => left.connection_id - right.connection_id);
+function buildEndpointEntries(
+  connections: readonly CustomEndpointConnectionRow[],
+  endpoints: readonly CustomEndpointRow[],
+  savedConfigs: ReadonlyMap<string, PanelSavedConfig>,
+  context: PanelModelContext,
+): EndpointProviderPanelEntry[] {
+  return groupEndpointConnections(connections).map((sortedConnections) => {
     const connectionIds = sortedConnections.map((connection) => connection.connection_id);
     const representativeId = connectionIds[0] as number;
     return {
@@ -1781,6 +1783,23 @@ export async function removeScopedRegistration(
   return true;
 }
 
+function canExtendEndpoint(
+  group: CustomEndpointConnectionRow[],
+  source: CustomEndpointConnectionRow,
+  capability: CustomEndpointCapability,
+) {
+  return (
+    group.some((row) => row.connection_id === source.connection_id) &&
+    group.every(
+      (row) =>
+        row.api_style === source.api_style &&
+        row.endpoint_url === source.endpoint_url &&
+        row.requires_auth === source.requires_auth,
+    ) &&
+    CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE[source.api_style].includes(capability)
+  );
+}
+
 async function registerEndpointModel(input: SaveProviderModelInput): Promise<SaveProviderModelResult> {
   const personal = input.scopeKind === "personal";
   const ownerId = personal ? input.ownerId : input.state.server_id;
@@ -1798,10 +1817,11 @@ async function registerEndpointModel(input: SaveProviderModelInput): Promise<Sav
   const read = personal
     ? await llmProviderRepo.loadCustomEndpointConnectionsForUserResult(ownerId)
     : await llmProviderRepo.loadCustomEndpointConnectionsForServerResult(input.state.server_id);
-  const connection = read.connections.find(
-    (candidate) => candidate.label === representative.label && candidate.capability === input.capability,
-  );
-  if (!connection) return { status: "not-found" };
+  const group = read.connections.filter((row) => row.label === representative.label);
+  const existing = group.find((row) => row.capability === input.capability);
+  if (!existing && (input.editingModelId || !canExtendEndpoint(group, representative, input.capability)))
+    return { status: "not-found" };
+  const connection = existing ?? representative;
   const codeName = input.codeName.trim();
   const openAITranscription = connection.api_style === "openai-compatible-transcription";
   if (openAITranscription && !codeName) return { status: "invalid-model" };
@@ -1876,6 +1896,9 @@ async function registerEndpointModel(input: SaveProviderModelInput): Promise<Sav
           }
         : endpointConfig;
 
+  const connectionId =
+    existing?.connection_id ?? (await llmProviderRepo.addCustomEndpointCapability(connection, input.capability));
+  if (!connectionId) return { status: "write-failed" };
   const registered = await registerCustomEndpoint({
     scope: personal
       ? { kind: "personal", ownerId: ownerId, baseConfig: input.state?.config }
@@ -1888,12 +1911,14 @@ async function registerEndpointModel(input: SaveProviderModelInput): Promise<Sav
     numCtx: input.numCtx,
     hasTools: input.hasTools,
     seesImages: input.seesImages,
+    seesVideos: input.seesVideos ?? editingEndpoint?.sees_videos,
     supportsStructOutput: input.supportsStructOutput,
     strictRoleAlternation: input.strictRoleAlternation,
     supportsPrefixCompletion: input.supportsPrefixCompletion,
     supportsAssistantPrefill: input.supportsAssistantPrefill,
     verbatimToolCalling: input.verbatimToolCalling,
     extraConfig,
+    existingConnectionId: connectionId,
     editingEndpointId: editingEndpoint?.custom_endpoint_id,
   });
   if (!registered) return { status: "write-failed" };

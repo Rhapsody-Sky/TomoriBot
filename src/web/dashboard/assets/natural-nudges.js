@@ -914,7 +914,11 @@
     async function mutate(patch, message, afterLoad, panel, trigger) {
       if (working || retry) return false;
       working = true;
-      if (trigger) trigger.disabled = true;
+      if (trigger) {
+        trigger.disabled = true;
+        trigger.setAttribute("aria-busy", "true");
+        $("[data-persona-nudge-progress]").hidden = false;
+      }
       const run = async () => {
         const result = await api(path, { method: "PATCH", body: JSON.stringify(patch) });
         if (!root.isConnected) return;
@@ -933,7 +937,11 @@
         return false;
       } finally {
         working = false;
-        if (trigger?.isConnected) trigger.disabled = data.interests.length >= data.limits.interests;
+        if (trigger?.isConnected) {
+          trigger.removeAttribute("aria-busy");
+          $("[data-persona-nudge-progress]").hidden = true;
+          trigger.disabled = data.interests.length >= data.limits.interests;
+        }
       }
     }
 
@@ -992,6 +1000,9 @@
             <p class="hint">${c("persona_interests_hint", { name })}</p></div>
             <div class="actions">${button(t("persona_generate"), "data-persona-nudge-generate")}
               ${button(t("persona_interest_add"), 'data-persona-nudge-add="interest" data-fx="spark" aria-haspopup="dialog"', "plus", "primary")}</div></div>
+          <div class="stack" data-persona-nudge-progress hidden>
+            <strong>${c("persona_generating")}</strong>${loadingBar(t("persona_generating"))}
+          </div>
           <div class="rows" data-persona-nudge-rows="interest"></div>
         </section>
         <section class="card" data-persona-nudge-idle>

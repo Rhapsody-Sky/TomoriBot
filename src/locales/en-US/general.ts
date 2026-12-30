@@ -149,6 +149,8 @@ export default {
       interface_channel_set: "Set for selected channels",
       interface_channel_reset: "Use default",
       interface_channel_choose: "Choose an option",
+      interface_channel_refresh: "Refresh channels",
+      interface_channels_refreshed: "Channels refreshed",
       interface_channel_loading: "Loading channel settings...",
       interface_channel_load_failed: "Channel settings could not be loaded. Reselect the channels to try again.",
       interface_channel_current: "Currently",
@@ -197,7 +199,6 @@ export default {
       interface_channel_restrictions_confirm:
         "A nonempty channel allowlist excludes all other channels. A nonempty persona allowlist restricts that persona to its listed channels. Removing the last entry removes that restriction. Apply these changes?",
       interface_nav_global: "Global",
-      interface_nav_account: "My account",
       interface_nav_server: "Server",
       interface_nav_personal_providers: "My providers",
       interface_personal_providers_hint: "Manage your personal provider credentials, models, and fallbacks.",
@@ -328,6 +329,7 @@ export default {
       interface_nudge_persona_interest_saved: "Interest saved",
       interface_nudge_persona_interest_removed: "Interest removed",
       interface_nudge_persona_generate: "Generate interests",
+      interface_nudge_persona_generating: "Generating interests...",
       interface_nudge_persona_generated: "New interests added",
       interface_nudge_persona_idle_hint: "Conversation starters written for {name}.",
       interface_nudge_persona_idle_empty: "No personal Idle Nudges yet",
@@ -344,7 +346,8 @@ export default {
       interface_nudge_persona_generate_no_model:
         "Set an Idle Nudge Planner under Natural Nudges → Models to generate interests.",
       interface_nav_server_administration: "Server administration",
-      interface_nav_server_providers: "Server providers",
+      interface_nav_server_providers: "Providers & models",
+      interface_server_providers_alias: "Server providers",
       interface_server_providers_hint:
         "Manage provider credentials, custom endpoints, model assignments, and fallbacks.",
       interface_connection_key_stored: "Encrypted key stored",
@@ -651,13 +654,12 @@ export default {
         "Existing connections and active models on the destination server will stay as they are.",
       interface_provider_copied: "Selected connections copied.",
       interface_add_provider: "Add provider",
-      interface_provider_other: "Other provider",
       interface_provider_store_key: "Store encrypted key",
       interface_endpoint_test_register: "Test and register",
       interface_connection_empty: "No connections yet.",
       interface_connection_select: "Select a connection to manage it.",
       interface_connection_provider: "Provider",
-      interface_connection_endpoint: "Custom endpoint",
+      interface_connection_endpoint: "Custom Endpoint",
       interface_connection_credentials: "Credentials",
       interface_connection_replace_key: "Replace key",
       interface_connection_models: "Models",
@@ -951,6 +953,7 @@ export default {
       interface_persona_alter_label: "Alter persona",
       interface_persona_test_open: "Chat with {name}",
       interface_persona_test_close: "Close chat",
+      interface_dialogue_reveal_spoiler: "Reveal spoiler",
       interface_persona_test_private: "Private preview",
       interface_persona_test_reset: "Reset",
       interface_persona_test_reset_title: "Reset test chat?",
@@ -1031,8 +1034,8 @@ export default {
       interface_endpoint_model_name: "Model identifier",
       interface_endpoint_model_context: "Context window (tokens)",
       interface_endpoint_model_input_limit: "Input token limit",
-      interface_endpoint_model_personal_routing_hint:
-        "Saving can re-enable this connection for your personal requests.",
+      interface_endpoint_model_routing_hint: "Saving makes this the active model for the selected capability.",
+      interface_endpoint_model_image_routing_hint: "After saving, enable this image model under Primary models.",
       interface_endpoint_model_prefix_completion: "Prefix completion",
       interface_endpoint_model_prefix_completion_hint:
         "Uses the endpoint's dedicated prefix mode to continue an unfinished reply.",
@@ -1101,7 +1104,6 @@ export default {
       interface_connection_remove_registration_hint:
         "Removes this model from your registered choices, not from the provider's service.",
       interface_connection_registration_removed: "Model registration removed",
-      interface_endpoint_features: "Model capabilities & compatibility",
       interface_navigation_more: "More",
       interface_sprites: "Sprites",
       interface_sprites_hint:
@@ -1321,8 +1323,6 @@ export default {
       interface_appearance_session_only: "Appearance changed for this page only. Your browser could not save it.",
       interface_navigation_switch: "Switch section",
       interface_navigation_close: "Close navigation",
-      interface_endpoint_features_hint:
-        "Select what the model and endpoint actually support or require. These options describe the connection; they do not add capabilities to the model.",
       interface_endpoint_tools: "Tool calling",
       interface_endpoint_tools_hint: "Can request tool or function calls as part of a text response.",
       interface_endpoint_images: "Image input",
@@ -1333,8 +1333,6 @@ export default {
       interface_endpoint_structured_hint: "Accepts structured-output requests, such as a required JSON format.",
       interface_endpoint_roles: "Requires alternating roles",
       interface_endpoint_roles_hint: "Requires conversation messages to alternate between user and assistant roles.",
-      interface_endpoint_prefix: "Assistant prefill",
-      interface_endpoint_prefix_hint: "Can continue a supplied beginning of an assistant response (prefix completion).",
       hidden_notice_help: {
         web_search: "Progress while Tomori searches the web for information.",
         image_search: "Progress while Tomori searches for images.",
@@ -1655,7 +1653,7 @@ export default {
       interface_diagnostics: "Notices & diagnostics",
       interface_diagnostics_hint: "Manage prompt snapshots, self-debugging and thought logs.",
       interface_models_hint:
-        "Reasoning effort, temperature and model randomization. Choose the active models under Server providers.",
+        "Reasoning effort, temperature and model randomization. Choose the active models under Providers & models.",
       interface_output_hint: "Set how Tomori writes and sends responses.",
       interface_settings_hint: "Settings are grouped by purpose. Each panel saves independently.",
       interface_settings_banner_hint:
@@ -2332,16 +2330,10 @@ export default {
         "Service this credential belongs to and the capabilities it may unlock.",
       interface_maximum_context_window_reported_for_this_text:
         "Maximum context window reported for this text model, in tokens.",
-      interface_context_size: "Context size",
       interface_optional_bearer_token_or_api_secret_stored: "Optional bearer token or API secret, stored encrypted.",
       interface_auth_token: "Auth token",
-      interface_optional_model_identifier_sent_to_endpoints_that:
-        "Optional model identifier sent to endpoints that host more than one model.",
-      interface_model_name: "Model name",
       interface_protocol_and_request_format_implemented_by_the:
         "Protocol and request format implemented by the endpoint.",
-      interface_type_of_generation_or_processing_this_connection:
-        "Type of generation or processing this connection provides.",
       interface_base_url_tomori_connects_to_it_is: "Base URL Tomori connects to. It is tested before registration.",
       interface_stable_letters_numbers_underscores_or_dashes_used:
         "Stable letters, numbers, underscores, or dashes used to identify this endpoint.",

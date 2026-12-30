@@ -151,6 +151,8 @@ export default {
       interface_channel_set: "Aplicar a los canales seleccionados",
       interface_channel_reset: "Usar valor predeterminado",
       interface_channel_choose: "Elige una opción",
+      interface_channel_refresh: "Actualizar canales",
+      interface_channels_refreshed: "Canales actualizados",
       interface_channel_loading: "Cargando los ajustes del canal...",
       interface_channel_load_failed:
         "No se pudieron cargar los ajustes. Vuelve a seleccionar los canales para intentarlo de nuevo.",
@@ -201,7 +203,6 @@ export default {
       interface_channel_restrictions_confirm:
         "Si la lista de canales permitidos tiene entradas, se excluyen todos los demás canales. Si una persona tiene canales en su lista, solo podrá responder en ellos. Al quitar la última entrada, se elimina esa restricción. ¿Quieres aplicar los cambios?",
       interface_nav_global: "Global",
-      interface_nav_account: "Mi cuenta",
       interface_nav_server: "Servidor",
       interface_nav_personal_providers: "Mis proveedores",
       interface_personal_providers_hint:
@@ -334,6 +335,7 @@ export default {
       interface_nudge_persona_interest_saved: "Interés guardado",
       interface_nudge_persona_interest_removed: "Interés eliminado",
       interface_nudge_persona_generate: "Generar intereses",
+      interface_nudge_persona_generating: "Generando intereses...",
       interface_nudge_persona_generated: "Se agregaron nuevos intereses",
       interface_nudge_persona_idle_hint: "Formas de iniciar una conversación escritas para {name}.",
       interface_nudge_persona_idle_empty: "Aún no hay intervenciones espontáneas personales",
@@ -351,7 +353,8 @@ export default {
       interface_nudge_persona_generate_no_model:
         "Configura un planificador de intervenciones espontáneas en Natural Nudges → Modelos para generar intereses.",
       interface_nav_server_administration: "Administración del servidor",
-      interface_nav_server_providers: "Proveedores del servidor",
+      interface_nav_server_providers: "Proveedores y modelos",
+      interface_server_providers_alias: "Proveedores del servidor",
       interface_server_providers_hint:
         "Administra credenciales de proveedores, endpoints personalizados, asignaciones de modelos y alternativas.",
       interface_connection_key_stored: "Clave cifrada guardada",
@@ -672,7 +675,6 @@ export default {
         "Las conexiones existentes y los modelos activos del servidor de destino se conservarán.",
       interface_provider_copied: "Se copiaron las conexiones seleccionadas.",
       interface_add_provider: "Agregar proveedor",
-      interface_provider_other: "Otro proveedor",
       interface_provider_store_key: "Guardar clave cifrada",
       interface_endpoint_test_register: "Probar y registrar",
       interface_connection_empty: "Aún no hay conexiones.",
@@ -979,6 +981,7 @@ export default {
       interface_persona_alter_label: "Persona alter",
       interface_persona_test_open: "Chatear con {name}",
       interface_persona_test_close: "Cerrar chat",
+      interface_dialogue_reveal_spoiler: "Mostrar spoiler",
       interface_persona_test_private: "Vista previa privada",
       interface_persona_test_reset: "Reiniciar",
       interface_persona_test_reset_title: "¿Reiniciar el chat de prueba?",
@@ -1065,8 +1068,9 @@ export default {
       interface_endpoint_model_name: "Identificador del modelo",
       interface_endpoint_model_context: "Ventana de contexto (tokens)",
       interface_endpoint_model_input_limit: "Límite de tokens de entrada",
-      interface_endpoint_model_personal_routing_hint:
-        "Al guardar, es posible que esta conexión se reactive para tus solicitudes personales.",
+      interface_endpoint_model_routing_hint: "Al guardar, este modelo se activará para la función elegida.",
+      interface_endpoint_model_image_routing_hint:
+        "Después de guardar, activa este modelo de imagen en Modelos principales.",
       interface_endpoint_model_prefix_completion: "Completar prefijo",
       interface_endpoint_model_prefix_completion_hint:
         "Usa el modo de prefijo específico del endpoint para continuar una respuesta incompleta.",
@@ -1138,7 +1142,6 @@ export default {
       interface_connection_remove_registration_hint:
         "Se quitará este modelo de tus opciones registradas. Seguirá disponible en el servicio del proveedor.",
       interface_connection_registration_removed: "Se quitó el registro del modelo",
-      interface_endpoint_features: "Capacidades y compatibilidad del modelo",
       interface_navigation_more: "Más",
       interface_sprites: "Sprites",
       interface_sprites_hint:
@@ -1369,8 +1372,6 @@ export default {
       interface_appearance_session_only: "La apariencia cambió solo para esta página. Tu navegador no pudo guardarla.",
       interface_navigation_switch: "Cambiar de sección",
       interface_navigation_close: "Cerrar navegación",
-      interface_endpoint_features_hint:
-        "Selecciona lo que realmente admiten o requieren el modelo y el endpoint. Estas opciones describen la conexión y no agregan capacidades al modelo.",
       interface_endpoint_tools: "Llamadas a herramientas",
       interface_endpoint_tools_hint:
         "Puede solicitar llamadas a herramientas o funciones como parte de una respuesta de texto.",
@@ -1384,9 +1385,6 @@ export default {
       interface_endpoint_roles: "Requiere alternar roles",
       interface_endpoint_roles_hint:
         "Requiere que los mensajes de la conversación alternen entre los roles de usuario y asistente.",
-      interface_endpoint_prefix: "Texto inicial del asistente",
-      interface_endpoint_prefix_hint:
-        "Puede continuar una respuesta del asistente a partir de un inicio dado (completar prefijo).",
       hidden_notice_help: {
         web_search: "Progreso mientras Tomori busca información en la web.",
         image_search: "Progreso mientras Tomori busca imágenes.",
@@ -1742,7 +1740,7 @@ export default {
       interface_diagnostics_hint:
         "Administra las capturas del prompt, la autodepuración y los registros de pensamientos.",
       interface_models_hint:
-        "Esfuerzo de razonamiento, temperatura y selección aleatoria de modelos. Elige los modelos activos en Proveedores del servidor.",
+        "Esfuerzo de razonamiento, temperatura y selección aleatoria de modelos. Elige los modelos activos en Proveedores y modelos.",
       interface_output_hint: "Define cómo escribe y envía Tomori sus respuestas.",
       interface_settings_hint: "Los ajustes se agrupan por función. Cada panel se guarda por separado.",
       interface_settings_banner_hint:
@@ -2441,17 +2439,11 @@ export default {
         "Servicio al que pertenece esta credencial y capacidades que puede habilitar.",
       interface_maximum_context_window_reported_for_this_text:
         "Ventana de contexto máxima indicada para este modelo de texto, en tokens.",
-      interface_context_size: "Tamaño del contexto",
       interface_optional_bearer_token_or_api_secret_stored:
         "Token de portador o secreto de API opcional que se guarda cifrado.",
       interface_auth_token: "Token de autenticación",
-      interface_optional_model_identifier_sent_to_endpoints_that:
-        "Identificador opcional del modelo enviado a endpoints que alojan más de un modelo.",
-      interface_model_name: "Nombre del modelo",
       interface_protocol_and_request_format_implemented_by_the:
         "Protocolo y formato de solicitud que implementa el endpoint.",
-      interface_type_of_generation_or_processing_this_connection:
-        "Tipo de generación o procesamiento que ofrece esta conexión.",
       interface_base_url_tomori_connects_to_it_is: "URL base a la que se conecta Tomori. Se prueba antes del registro.",
       interface_stable_letters_numbers_underscores_or_dashes_used:
         "Identificador estable de este endpoint compuesto por letras, números, guiones o guiones bajos.",

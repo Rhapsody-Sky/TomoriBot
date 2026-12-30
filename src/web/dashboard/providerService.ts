@@ -16,21 +16,29 @@ import { invalidateUserCache } from "@/utils/cache/userCache";
 import { llmProviderRepo, toolRepository } from "@/utils/db/repositories";
 import {
   getDefaultImageEndpointSupports,
-  imageEndpointSupportsFromSubmittedValues,
+  imageRequestFormatSchema,
+  readImageRequestFormat,
   readImageEndpointSupports,
 } from "@/utils/provider/customImageEndpointSupport";
-import { buildCustomProviderName, buildSyntheticCustomModelCodename } from "@/utils/provider/customProviderUtils";
+import { buildCustomProviderName, customEndpointModelName } from "@/utils/provider/customProviderUtils";
+import { CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE } from "@/utils/provider/customEndpointService";
 import {
-  CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE,
-  registerCustomEndpoint,
-} from "@/utils/provider/customEndpointService";
-import {
+  getDefaultSpeechEndpointSettings,
   readSpeechEndpointSettings,
   SPEECH_SCRIPT_MARKUPS,
   SPEECH_VOICE_MODES,
 } from "@/utils/provider/customSpeechEndpointSettings";
 import { findProviderOption, findProviderOptionByActiveProvider } from "@/utils/provider/providerOptionRegistry";
-import { providerPanelOperations } from "@/utils/provider/providerPanelOperations";
+import type { EndpointProviderPanelEntry } from "@/types/discord/providerPanel";
+import {
+  groupEndpointConnections,
+  type LoadedProviderPanelScope,
+  providerPanelOperations,
+} from "@/utils/provider/providerPanelOperations";
+import type { CustomEndpointConnectionsReadResult } from "@/utils/db/repositories/LlmProviderRepository";
+import { getActivePersonalProviderForCapability } from "@/utils/provider/personalProviderHelpers";
+import { IMAGE_MODEL_PURPOSE_LENGTH } from "@/utils/provider/providerImageCapabilities";
+import { readTextRequestFormat, textRequestFormatSchema } from "@/utils/provider/customTextEndpointSupport";
 import { IMPORT_LIMITS } from "@/utils/security/rateLimiter";
 import { localizer } from "@/utils/text/localizer";
 import type { DashboardProviderScope, DashboardServerModelKind, TomoriDashboardCore } from "./core";
@@ -94,57 +102,31 @@ const providerCapabilitySchema = z
   })
   .strict();
 
-function endpointCapabilities(scope: DashboardProviderScope["kind"]) {
+function endpointStyles(scope: DashboardProviderScope["kind"]) {
   const locale = dashboardLocale();
-  return customEndpointConnectionSchema.shape.capability.options
-    .filter((capability) => scope === "server" || capability !== "decision")
-    .map((capability) => ({
-      value: capability,
-      name: localizer(locale, CAPABILITY_KEYS[capability].label),
-      styles: customEndpointApiStyleSchema.options
-        .filter((style) => CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE[style].includes(capability))
-        .map((style) => ({ value: style, name: localizer(locale, API_STYLE_KEYS[style].label) })),
-    }));
+  return customEndpointApiStyleSchema.options
+    .filter((style) => scope === "server" || !CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE[style].includes("decision"))
+    .map((style) => ({ value: style, name: localizer(locale, API_STYLE_KEYS[style].label) }));
 }
 
-const customEndpointSchema = z
-  .object({
-    label: z
-      .string()
-      .trim()
-      .min(1)
-      .max(48)
-      .regex(/^[a-zA-Z0-9_-]+$/),
-    capability: customEndpointConnectionSchema.shape.capability,
-    apiStyle: customEndpointApiStyleSchema,
-    endpointUrl: z.string().trim().url().max(2_048),
-    modelName: z.string().trim().max(180).nullable().default(null),
-    authToken: z.string().trim().max(4_000).nullable().default(null),
-    numCtx: z.number().int().min(512).max(10_000_000).nullable().default(null),
-    hasTools: z.boolean().default(false),
-    seesImages: z.boolean().default(false),
-    seesVideos: z.boolean().default(false),
-    supportsStructOutput: z.boolean().default(false),
-    strictRoleAlternation: z.boolean().default(false),
-    supportsPrefixCompletion: z.boolean().default(false),
-  })
-  .strict()
-  .refine((input) => input.capability !== "decision" || (input.modelName && input.numCtx != null))
-  .refine((input) => CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE[input.apiStyle].includes(input.capability), {
-    path: ["capability"],
-  });
-
-const editConnectionSchema = z.strictObject({
-  label: z.string().trim().min(1).max(40).optional(),
+const customEndpointSchema = z.strictObject({
+  label: z.string().trim().min(1).max(40),
+  apiStyle: customEndpointApiStyleSchema,
   endpointUrl: z
     .string()
     .trim()
     .max(500)
-    .pipe(z.url({ protocol: /^https?$/ }))
-    .optional(),
-  authToken: z.string().trim().max(500).optional(),
-  unloadDuringComfyUi: z.boolean().optional(),
+    .pipe(z.url({ protocol: /^https?$/ })),
+  authToken: z.string().trim().max(500).default(""),
 });
+
+const editConnectionSchema = customEndpointSchema
+  .omit({ apiStyle: true })
+  .partial()
+  .extend({
+    authToken: z.string().trim().max(500).optional(),
+    unloadDuringComfyUi: z.boolean().optional(),
+  });
 
 const rotationSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("add"), key: providerCredentialSchema.shape.apiKey }),
@@ -163,9 +145,13 @@ const endpointModelFlags = z.strictObject({
   verbatimToolCalling: z.boolean(),
 });
 const endpointModelSchema = z.strictObject({
-  codeName: z.string().trim().min(1).max(200).optional(),
+  codeName: z.string().trim().max(200).optional(),
   numCtx: z.number().int().min(512).max(10_000_000).nullable().optional(),
   flags: endpointModelFlags.partial().optional(),
+  textRequestFormat: textRequestFormatSchema.optional(),
+  imageRequestFormat: imageRequestFormatSchema.optional(),
+  imagePurpose: z.string().trim().min(1).max(IMAGE_MODEL_PURPOSE_LENGTH).optional(),
+  transcriptionLanguage: z.string().trim().max(2).optional(),
   imageSupports: z
     .array(z.enum(["txt2img", "img2img", "inpaint", "negative_prompt"]))
     .max(4)
@@ -178,9 +164,9 @@ const endpointModelSchema = z.strictObject({
     .refine((value) => Object.keys(value).length > 0)
     .optional(),
 });
-const newEndpointModelSchema = endpointModelSchema
-  .omit({ voiceMode: true, scriptMarkup: true, supportsInstruct: true })
-  .required({ codeName: true });
+const newEndpointModelSchema = endpointModelSchema.extend({
+  capability: customEndpointConnectionSchema.shape.capability,
+});
 
 function endpointModelOptions(
   entryId: string,
@@ -203,6 +189,32 @@ function endpointModelOptions(
         }
       : null;
   return {
+    capability,
+    name: localizer(dashboardLocale(), CAPABILITY_KEYS[capability].label),
+    codeName: row ? (customEndpointModelName(row) ?? "") : "",
+    optionalModel: capability === "speech" || apiStyle === "parakeet-transcription",
+    numCtx: row?.num_ctx ?? null,
+    speech:
+      capability === "speech"
+        ? row
+          ? readSpeechEndpointSettings(row)
+          : getDefaultSpeechEndpointSettings(apiStyle)
+        : null,
+    allowScriptMarkup: apiStyle !== "breeze-tts-2",
+    transcriptionLanguage: apiStyle === "openai-compatible-transcription" ? (row?.extra_config.language ?? "") : null,
+    textRequestFormat:
+      capability === "text" && apiStyle === "openai-compatible"
+        ? row
+          ? readTextRequestFormat(row)
+          : "chat-completions"
+        : null,
+    imageRequestFormat:
+      capability === "image" && apiStyle === "openai-compatible"
+        ? row
+          ? readImageRequestFormat(row)
+          : "images"
+        : null,
+    imagePurposeMax: capability === "image" ? IMAGE_MODEL_PURPOSE_LENGTH : null,
     flags,
     imageSupports:
       capability === "image"
@@ -222,6 +234,13 @@ function hasInvalidEndpointModelFields(
   editor: ReturnType<typeof endpointModelOptions>,
 ) {
   return (
+    (!editor.optionalModel && !(patch.codeName ?? editor.codeName)) ||
+    (patch.textRequestFormat !== undefined && !editor.textRequestFormat) ||
+    (patch.imageRequestFormat !== undefined && !editor.imageRequestFormat) ||
+    (patch.imagePurpose !== undefined && !editor.imagePurposeMax) ||
+    (patch.transcriptionLanguage !== undefined && editor.transcriptionLanguage === null) ||
+    (patch.scriptMarkup !== undefined && (!editor.speech || !editor.allowScriptMarkup)) ||
+    ((patch.voiceMode !== undefined || patch.supportsInstruct !== undefined) && !editor.speech) ||
     (patch.numCtx !== undefined && capability !== "text" && capability !== "decision") ||
     (capability === "decision" && patch.numCtx === null) ||
     (patch.flags && Object.keys(patch.flags).some((key) => !editor.flags || !Object.hasOwn(editor.flags, key))) ||
@@ -311,33 +330,30 @@ function serializeProvider(
   };
 }
 
-function serializeEndpoint(row: {
-  connection_id: number;
-  custom_endpoint_id?: number;
-  label: string;
-  capability: CustomEndpointCapability;
-  api_style: CustomEndpointApiStyle;
-  endpoint_url: string;
-  model_name?: string | null;
-  model_ref_id?: number | null;
-  num_ctx?: number | null;
-  requires_auth: boolean;
-  has_tools: boolean;
-  sees_images: boolean;
-  sees_videos: boolean;
-  supports_structoutput: boolean;
-}) {
+function serializeConnections(read: CustomEndpointConnectionsReadResult) {
+  if (read.status !== "fresh") throw connectionError("endpoint_edit_unavailable", 503);
+  return groupEndpointConnections(read.connections).map((group) => {
+    const first = group[0];
+    const ids = new Set(group.map((row) => row.connection_id));
+    return {
+      connectionId: first.connection_id,
+      label: first.label,
+      endpointUrl: first.endpoint_url,
+      providers: group.map((row) => buildCustomProviderName(row.connection_id)),
+      requiresAuth: group.some((row) => row.requires_auth),
+      models: read.endpoints.filter((row) => ids.has(row.connection_id)).map(serializeEndpoint),
+    };
+  });
+}
+
+function serializeEndpoint(row: CustomEndpointRow) {
   return {
     id: row.custom_endpoint_id ?? 0,
     connectionId: row.connection_id,
-    provider: buildCustomProviderName(row.connection_id),
-    label: row.label,
     capability: row.capability,
-    apiStyle: row.api_style,
-    endpointUrl: row.endpoint_url,
-    modelName: row.model_name ?? null,
+    apiStyle: localizer(dashboardLocale(), API_STYLE_KEYS[row.api_style].label),
+    modelName: customEndpointModelName(row) ?? row.label,
     modelRefId: row.model_ref_id ?? null,
-    displayName: row.label,
     numCtx: row.num_ctx ?? null,
     requiresAuth: row.requires_auth,
     hasTools: row.has_tools,
@@ -353,17 +369,12 @@ export type DashboardProviderCore = Pick<
   | "getProviderDisplayName"
   | "loadServerProviderConfigs"
   | "loadPersonalProviderConfigs"
-  | "loadServerCustomEndpoints"
-  | "loadPersonalCustomEndpoints"
   | "loadServerOpenRouterModels"
   | "loadPersonalOpenRouterModels"
   | "saveServerProviderCredential"
   | "savePersonalProviderCredential"
   | "setPersonalProviderCapability"
   | "removePersonalProvider"
-  | "validateCustomEndpoint"
-  | "registerDashboardCustomEndpoint"
-  | "removeDashboardCustomEndpoint"
   | "registerDashboardOpenRouterModel"
   | "removeDashboardOpenRouterModel"
   | "loadServerFallbackOptions"
@@ -389,7 +400,7 @@ export class DashboardProviderService {
   async loadPersonalWorkspace(actor: DashboardActor, snapshot: DashboardGuildSnapshot) {
     const [providers, endpoints, openRouterModels, fallbacks, models, parameters] = await Promise.all([
       this.core.loadPersonalProviderConfigs(actor.user.user_id),
-      this.core.loadPersonalCustomEndpoints(actor.user.user_id),
+      llmProviderRepo.loadCustomEndpointConnectionsForUserResult(actor.user.user_id),
       this.core.loadPersonalOpenRouterModels(actor.user.user_id),
       this.core.loadPersonalFallbackWorkspace(actor.user.user_id),
       this.core.loadPersonalModelWorkspace(actor.user.user_id),
@@ -397,9 +408,10 @@ export class DashboardProviderService {
     ]);
     return {
       choices: this.core.getProviderChoices(),
-      endpointCapabilities: endpointCapabilities("personal"),
+      endpointStyles: endpointStyles("personal"),
+      activeTextProvider: getActivePersonalProviderForCapability(providers, "text")?.provider ?? null,
       providers: providers.map((row) => serializeProvider(row, this.core.getProviderDisplayName(row.provider))),
-      endpoints: endpoints.map(serializeEndpoint),
+      connections: serializeConnections(endpoints),
       openRouterModels,
       byokRequired: snapshot.config.user_byok_mode === true,
       models,
@@ -413,7 +425,7 @@ export class DashboardProviderService {
     const [providers, endpoints, openRouterModels, fallbackOptions, models, parameters, advancedModels, brave] =
       await Promise.all([
         this.core.loadServerProviderConfigs(snapshot.serverId),
-        this.core.loadServerCustomEndpoints(snapshot.serverId),
+        llmProviderRepo.loadCustomEndpointConnectionsForServerResult(snapshot.serverId),
         this.core.loadServerOpenRouterModels(snapshot.serverId),
         this.core.loadServerFallbackOptions(snapshot),
         this.core.loadServerModelWorkspace(snapshot),
@@ -432,7 +444,7 @@ export class DashboardProviderService {
           )?.value ?? catalogProvider)
         : null;
     return {
-      endpointCapabilities: endpointCapabilities("server"),
+      endpointStyles: endpointStyles("server"),
       choices: [...this.core.getProviderChoices(), { value: "brave", name: "Brave Search" }],
       providers: providers.map((row) => ({
         ...serializeProvider(row, this.core.getProviderDisplayName(row.provider)),
@@ -440,7 +452,7 @@ export class DashboardProviderService {
           !row.provider.startsWith("custom:") && row.provider !== "elevenlabs" && !findProviderOption(row.provider),
       })),
       braveSearchConfigured: brave.configured,
-      endpoints: endpoints.map(serializeEndpoint),
+      connections: serializeConnections(endpoints),
       openRouterModels,
       fallbackOptions,
       fallbackRefs: snapshot.config.fallback_model_refs ?? [],
@@ -750,69 +762,75 @@ export class DashboardProviderService {
     value: unknown,
   ) {
     const parsed = customEndpointSchema.safeParse(value);
-    if (!parsed.success || (scopeKind === "personal" && parsed.data.capability === "decision")) {
-      throw new DashboardServiceError(
+    if (
+      !parsed.success ||
+      (scopeKind === "personal" && CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE[parsed.data.apiStyle].includes("decision"))
+    )
+      throw connectionError(
         "invalid_endpoint",
         422,
-        localizer(dashboardLocale(), "general.dashboard.message_the_custom_endpoint_settings_are_invalid"),
+        "general.dashboard.message_the_custom_endpoint_settings_are_invalid",
       );
-    }
-    const input = parsed.data;
+    const panel = await this.loadProviderPanel(scopeKind, actor, snapshot);
     checkDashboardWork();
-    const reachability = await this.core.validateCustomEndpoint(input);
-    if (!reachability.ok) {
-      throw new DashboardServiceError(
-        "endpoint_unreachable",
-        422,
-        localizer(dashboardLocale(), "general.dashboard.message_endpoint_unreachable", { reason: reachability.reason }),
-      );
+    const result = await providerPanelOperations.addCustomEndpointConnection({
+      ...panel,
+      ...parsed.data,
+      actorDiscId: actor.discordId,
+      serverDiscId: snapshot.serverDiscordId,
+    });
+    switch (result.status) {
+      case "success":
+        if (scopeKind === "personal") invalidateUserCache(actor.discordId);
+        return { entryId: result.entryId };
+      case "unreachable":
+        throw connectionError(
+          "endpoint_unreachable",
+          422,
+          result.credentialsWithheld
+            ? "commands.providers.endpoint_redirect_credentials_withheld"
+            : "general.dashboard.endpoint_edit_unreachable",
+        );
+      case "write-failed":
+        throw connectionError("endpoint_save_failed", 500, "general.dashboard.message_the_endpoint_was_not_saved");
+      default:
+        throw connectionError(
+          "invalid_endpoint",
+          result.status === "already-exists" || result.status === "label-url-conflict" ? 409 : 422,
+          `commands.providers.endpoint_${result.status.replaceAll("-", "_")}`,
+        );
     }
-    checkDashboardWork();
-    const result = await this.core.registerDashboardCustomEndpoint(
-      this.scope(scopeKind, actor, snapshot),
-      input,
-      actor.discordId,
-    );
-    if (!result)
-      throw new DashboardServiceError(
-        "endpoint_save_failed",
-        500,
-        localizer(dashboardLocale(), "general.dashboard.message_the_endpoint_was_not_saved"),
-      );
-    return serializeEndpoint(result.customEndpoint);
   }
 
   async removeEndpoint(
-    scopeKind: "personal" | "server",
-    actor: DashboardActor,
-    snapshot: DashboardGuildSnapshot,
-    endpointId: number,
-  ): Promise<void> {
-    const endpoints =
-      scopeKind === "server"
-        ? await this.core.loadServerCustomEndpoints(snapshot.serverId)
-        : await this.core.loadPersonalCustomEndpoints(actor.user.user_id);
-    const endpoint = endpoints.find((entry) => entry.custom_endpoint_id === endpointId);
-    if (!endpoint)
-      throw new DashboardServiceError(
-        "endpoint_not_found",
-        404,
-        localizer(dashboardLocale(), "general.dashboard.message_the_endpoint_was_not_found"),
-      );
-    if (!(await this.core.removeDashboardCustomEndpoint(this.scope(scopeKind, actor, snapshot), endpoint))) {
-      throw new DashboardServiceError(
-        "endpoint_delete_failed",
-        500,
-        localizer(dashboardLocale(), "general.dashboard.message_the_endpoint_was_not_removed"),
-      );
-    }
-  }
-
-  private async loadConnectionEntry(
     scope: "personal" | "server",
     actor: DashboardActor,
     snapshot: DashboardGuildSnapshot,
     connectionId: number,
+  ) {
+    const { panel, entry } = await this.loadConnectionEntry(scope, actor, snapshot, connectionId);
+    checkDashboardWork();
+    const result = await providerPanelOperations.removeServerProviderEntry({
+      ...panel,
+      serverDiscId: snapshot.serverDiscordId,
+      entry,
+    });
+    if (result.status === "active")
+      throw connectionError(
+        "provider_active",
+        409,
+        "general.dashboard.message_select_a_different_text_provider_before_removing",
+      );
+    if (result.status === "not-found") throw connectionError("endpoint_edit_not_found", 404);
+    if (result.status !== "success")
+      throw connectionError("endpoint_delete_failed", 500, "general.dashboard.message_the_endpoint_was_not_removed");
+    if (scope === "personal") invalidateUserCache(actor.discordId);
+  }
+
+  private async loadProviderPanel(
+    scope: "personal" | "server",
+    actor: DashboardActor,
+    snapshot: DashboardGuildSnapshot,
   ) {
     const panel =
       scope === "personal"
@@ -825,6 +843,16 @@ export class DashboardProviderService {
         : panel.scopeKind === "personal" || panel.state.server_id !== snapshot.serverId
     )
       throw connectionError("endpoint_edit_not_found", 404);
+    return panel;
+  }
+
+  private async loadConnectionEntry(
+    scope: "personal" | "server",
+    actor: DashboardActor,
+    snapshot: DashboardGuildSnapshot,
+    connectionId: number,
+  ) {
+    const panel = await this.loadProviderPanel(scope, actor, snapshot);
     const entry = panel.data.entries.find(
       (candidate) => candidate.kind === "endpoint" && candidate.connectionIds.includes(connectionId),
     );
@@ -914,7 +942,7 @@ export class DashboardProviderService {
     if (
       !row ||
       row.connection_id !== connectionId ||
-      row.capability === "transcription" ||
+      (scope === "personal" && row.capability === "decision") ||
       (scope === "personal"
         ? row.user_id !== actor.user.user_id || row.server_id != null
         : row.server_id !== snapshot.serverId || row.user_id != null)
@@ -922,12 +950,10 @@ export class DashboardProviderService {
       throw connectionError("endpoint_model_not_found", 404);
     const editor = {
       connectionName: entry.displayName,
-      capability: row.capability,
-      codeName: row.capability === "speech" ? null : row.model_name || row.label,
-      numCtx: row.num_ctx ?? null,
       ...endpointModelOptions(entry.id, row.capability, row.api_style, row),
-      speech: row.capability === "speech" ? readSpeechEndpointSettings(row) : null,
-      allowVoiceMode: row.api_style === "tts-clone",
+      imagePurpose: entry.capabilities
+        .find((section) => section.capability === "image")
+        ?.models.find((model) => model.id === row.model_ref_id)?.imagePurpose,
     };
     return { panel, entry, row, editor };
   }
@@ -939,17 +965,22 @@ export class DashboardProviderService {
     connectionId: number,
   ) {
     const { panel, entry } = await this.loadConnectionEntry(scope, actor, snapshot, connectionId);
-    const connection = entry.connectionDetails.find((detail) => detail.connectionId === connectionId);
-    if (!connection || connection.capability === "speech" || connection.capability === "transcription")
-      throw connectionError("endpoint_edit_not_found", 404);
-    const editor = {
-      connectionName: entry.displayName,
-      capability: connection.capability,
-      codeName: "",
-      numCtx: null,
-      ...endpointModelOptions(entry.id, connection.capability, connection.apiStyle),
-    };
-    return { panel, entry, connection, editor };
+    const first = entry.connectionDetails[0];
+    const uniform = entry.connectionDetails.every(
+      (detail) => detail.apiStyle === first.apiStyle && detail.endpointUrl === first.endpointUrl,
+    );
+    const choices =
+      uniform && !entry.credentialMissing
+        ? CUSTOM_ENDPOINT_CAPABILITIES_BY_API_STYLE[first.apiStyle].map((capability) => ({
+            capability,
+            apiStyle: first.apiStyle,
+          }))
+        : entry.connectionDetails;
+    const options = choices
+      .filter(({ capability }) => scope === "server" || capability !== "decision")
+      .map(({ capability, apiStyle }) => endpointModelOptions(entry.id, capability, apiStyle));
+    if (!options.length) throw connectionError("endpoint_edit_not_found", 404);
+    return { panel, entry, options };
   }
 
   async loadEndpointModelCreateEditor(
@@ -958,7 +989,8 @@ export class DashboardProviderService {
     snapshot: DashboardGuildSnapshot,
     connectionId: number,
   ) {
-    return (await this.loadEndpointModelRegistration(scope, actor, snapshot, connectionId)).editor;
+    const { entry, options } = await this.loadEndpointModelRegistration(scope, actor, snapshot, connectionId);
+    return { connectionName: entry.displayName, options };
   }
 
   async createEndpointModel(
@@ -970,52 +1002,15 @@ export class DashboardProviderService {
   ) {
     const parsed = newEndpointModelSchema.safeParse(value);
     if (!parsed.success) throw connectionError("endpoint_model_invalid", 422);
-    const { panel, entry, connection, editor } = await this.loadEndpointModelRegistration(
-      scope,
-      actor,
-      snapshot,
-      connectionId,
-    );
-    const { capability, apiStyle, endpointUrl } = connection;
-    const { codeName, numCtx, flags, imageSupports, workflow } = parsed.data;
-    if (
-      hasInvalidEndpointModelFields(parsed.data, capability, editor) ||
-      (capability === "decision" && numCtx == null) ||
-      (editor.workflowMaxBytes !== null && !workflow)
-    )
+    const { panel, entry, options } = await this.loadEndpointModelRegistration(scope, actor, snapshot, connectionId);
+    const { capability, ...patch } = parsed.data;
+    const editor = options.find((option) => option.capability === capability);
+    if (!editor || (editor.workflowMaxBytes && !patch.workflow) || (editor.imagePurposeMax && !patch.imagePurpose))
       throw connectionError("endpoint_model_invalid", 422);
-    const endpoints = await llmProviderRepo.loadCustomEndpointsByConnectionId(connectionId);
-    if (endpoints.some((model) => buildSyntheticCustomModelCodename(model.label, model.model_name) === codeName))
+    const models = entry.capabilities.find((section) => section.capability === capability)?.models;
+    if (models?.some((model) => model.codeName === (patch.codeName || entry.displayName)))
       throw connectionError("endpoint_model_exists", 409);
-
-    const result = await registerCustomEndpoint({
-      scope:
-        panel.scopeKind === "personal"
-          ? { kind: "personal", ownerId: actor.user.user_id, baseConfig: panel.state?.config }
-          : {
-              kind: "server",
-              ownerId: snapshot.serverId,
-              baseConfig: panel.state.config,
-              serverDiscId: snapshot.serverDiscordId,
-            },
-      actorDiscId: actor.discordId,
-      existingConnectionId: connectionId,
-      label: entry.displayName,
-      capability,
-      apiStyle,
-      endpointUrl,
-      modelName: codeName,
-      numCtx,
-      ...flags,
-      extraConfig: {
-        ...(workflow ? { workflow } : {}),
-        ...(capability === "image"
-          ? { workflow_supports: imageEndpointSupportsFromSubmittedValues(imageSupports, apiStyle) }
-          : {}),
-      },
-    });
-    if (!result) throw connectionError("endpoint_model_failed", 422);
-    if (scope === "personal") invalidateUserCache(actor.discordId);
+    await this.saveEndpointModel(actor, snapshot, { panel, entry, editor }, patch);
     return { created: true };
   }
 
@@ -1039,84 +1034,85 @@ export class DashboardProviderService {
   ) {
     const parsed = endpointModelSchema.safeParse(value);
     if (!parsed.success || !Object.keys(parsed.data).length) throw connectionError("endpoint_model_invalid", 422);
-    const { panel, entry, row, editor } = await this.loadEndpointModel(
-      scope,
-      actor,
-      snapshot,
-      connectionId,
-      endpointId,
-    );
-    const patch = parsed.data;
-    if (
-      (patch.codeName !== undefined && editor.codeName === null) ||
-      hasInvalidEndpointModelFields(patch, row.capability, editor) ||
-      (patch.scriptMarkup !== undefined && !editor.speech) ||
-      ((patch.voiceMode !== undefined || patch.supportsInstruct !== undefined) &&
-        (!editor.speech || !editor.allowVoiceMode))
-    )
-      throw connectionError("endpoint_model_invalid", 422);
-    const numCtx = patch.numCtx === undefined ? editor.numCtx : patch.numCtx;
-    if (row.capability === "text") {
-      // The Discord panel adapter omits video support when it delegates to the endpoint writer.
-      checkDashboardWork();
-      const updated = await registerCustomEndpoint({
-        scope:
-          panel.scopeKind === "personal"
-            ? { kind: "personal", ownerId: actor.user.user_id, baseConfig: panel.state?.config }
-            : {
-                kind: "server",
-                ownerId: snapshot.serverId,
-                baseConfig: panel.state.config,
-                serverDiscId: snapshot.serverDiscordId,
-              },
-        actorDiscId: actor.discordId,
-        label: row.label,
-        capability: "text",
-        apiStyle: row.api_style,
-        endpointUrl: row.endpoint_url,
-        modelName: patch.codeName ?? row.model_name,
-        numCtx,
-        extraConfig: row.extra_config,
-        hasTools: row.has_tools,
-        seesImages: row.sees_images,
-        seesVideos: row.sees_videos,
-        supportsStructOutput: row.supports_structoutput,
-        strictRoleAlternation: row.strict_role_alternation,
-        supportsPrefixCompletion: row.supports_prefix_completion,
-        supportsAssistantPrefill: row.supports_assistant_prefill,
-        verbatimToolCalling: row.verbatim_tool_calling,
-        ...patch.flags,
-        editingEndpointId: endpointId,
-      });
-      if (!updated) throw connectionError("endpoint_model_failed", 422);
-    } else {
-      const id = row.capability === "speech" ? endpointId : row.model_ref_id;
-      if (!id) throw connectionError("endpoint_model_not_found", 404);
-      const result = await providerPanelOperations.saveProviderModel({
-        ...panel,
-        serverDiscId: snapshot.serverDiscordId,
-        entryId: entry.id,
-        editingModelId: id,
-        capability: row.capability,
-        codeName: patch.codeName ?? editor.codeName ?? row.label,
-        numCtx,
-        imageSupportValues:
-          patch.imageSupports ??
-          (editor.imageSupports
-            ? Object.entries(editor.imageSupports)
-                .filter(([, enabled]) => enabled)
-                .map(([key]) => key)
-            : undefined),
-        speechVoiceMode: patch.voiceMode ?? editor.speech?.voiceMode,
-        speechScriptMarkup: patch.scriptMarkup ?? editor.speech?.scriptMarkup,
-        speechInstructValues: (patch.supportsInstruct ?? editor.speech?.supportsInstruct) ? ["supports-instruct"] : [],
-        workflow: patch.workflow,
-      });
-      if (result.status === "not-found") throw connectionError("endpoint_model_not_found", 404);
-      if (result.status !== "success") throw connectionError("endpoint_model_failed", 422);
-    }
-    if (scope === "personal") invalidateUserCache(actor.discordId);
+    const target = await this.loadEndpointModel(scope, actor, snapshot, connectionId, endpointId);
+    await this.saveEndpointModel(actor, snapshot, target, parsed.data);
     return { updated: true };
+  }
+
+  private async saveEndpointModel(
+    actor: DashboardActor,
+    snapshot: DashboardGuildSnapshot,
+    {
+      panel,
+      entry,
+      editor,
+      row,
+    }: {
+      panel: LoadedProviderPanelScope;
+      entry: EndpointProviderPanelEntry;
+      editor: ReturnType<typeof endpointModelOptions> & { imagePurpose?: string };
+      row?: CustomEndpointRow;
+    },
+    patch: z.infer<typeof endpointModelSchema>,
+  ) {
+    const { capability } = editor;
+    if (hasInvalidEndpointModelFields(patch, capability, editor)) throw connectionError("endpoint_model_invalid", 422);
+    const id = capability === "speech" || capability === "transcription" ? row?.custom_endpoint_id : row?.model_ref_id;
+    if (row && !id) throw connectionError("endpoint_model_not_found", 404);
+    checkDashboardWork();
+    const result = await providerPanelOperations.saveProviderModel({
+      ...panel,
+      serverDiscId: snapshot.serverDiscordId,
+      entryId: entry.id,
+      editingModelId: id ?? undefined,
+      capability,
+      codeName: patch.codeName ?? editor.codeName,
+      numCtx: patch.numCtx === undefined ? editor.numCtx : patch.numCtx,
+      ...editor.flags,
+      ...patch.flags,
+      textRequestFormat: patch.textRequestFormat ?? editor.textRequestFormat ?? undefined,
+      imageRequestFormat: patch.imageRequestFormat ?? editor.imageRequestFormat ?? undefined,
+      imagePurpose: patch.imagePurpose ?? editor.imagePurpose,
+      imageSupportValues:
+        patch.imageSupports ??
+        (editor.imageSupports
+          ? Object.entries(editor.imageSupports)
+              .filter(([, enabled]) => enabled)
+              .map(([key]) => key)
+          : undefined),
+      speechVoiceMode: patch.voiceMode ?? editor.speech?.voiceMode,
+      speechScriptMarkup: patch.scriptMarkup ?? editor.speech?.scriptMarkup,
+      speechInstructValues: (patch.supportsInstruct ?? editor.speech?.supportsInstruct) ? ["supports-instruct"] : [],
+      transcriptionLanguage: patch.transcriptionLanguage,
+      workflow: patch.workflow,
+    });
+    if (result.status === "not-found") throw connectionError("endpoint_model_not_found", 404);
+    if (result.status === "invalid-transcription-language")
+      throw connectionError("endpoint_model_invalid", 422, "commands.providers.model_transcription_language_invalid");
+    if (result.status !== "success") throw connectionError("endpoint_model_failed", 422);
+    if (panel.scopeKind === "personal") invalidateUserCache(actor.discordId);
+  }
+
+  async removeDecisionModel(
+    actor: DashboardActor,
+    snapshot: DashboardGuildSnapshot,
+    connectionId: number,
+    endpointId: number,
+  ) {
+    const { panel, entry, row } = await this.loadEndpointModel("server", actor, snapshot, connectionId, endpointId);
+    if (row.capability !== "decision" || !row.model_ref_id) throw connectionError("endpoint_model_not_found", 404);
+    checkDashboardWork();
+    const result = await providerPanelOperations.saveProviderModel({
+      ...panel,
+      entryId: entry.id,
+      serverDiscId: snapshot.serverDiscordId,
+      capability: "decision",
+      codeName: row.model_name ?? "",
+      editingModelId: row.model_ref_id,
+      removeDecisionModel: true,
+    });
+    if (result.status !== "success") throw connectionError("endpoint_model_not_found", 404);
+    return { deleted: true };
   }
 
   async registerOpenRouter(

@@ -60,7 +60,7 @@ Các thành viên cá nhân quản lý thông tin xác thực và danh mục c�
 
 Cấu hình OpenRouter mới sử dụng DeepSeek Flash Latest cho trò chuyện và Gemini 3.1 Flash Lite làm phương án dự phòng thị giác. Cả hai đều dùng tín dụng OpenRouter. Việc thay thế API key sẽ giữ nguyên lựa chọn thị giác của bạn, bao gồm cả `- No Model`.
 
-Các bảng này có tiêu đề `Nhà cung cấp của máy chủ` và `Nhà cung cấp cá nhân` nên quyền sở hữu rõ ràng khi mở.
+Các bảng này có tiêu đề `Nhà cung cấp và model` và `Nhà cung cấp cá nhân` nên quyền sở hữu rõ ràng khi mở.
 
 Hầu hết tính năng chỉ dùng một model tại một thời điểm. Đối với [tạo hình ảnh](#choosing-image-models), bạn có thể cung cấp cho Tomori nhiều model để lựa chọn.
 

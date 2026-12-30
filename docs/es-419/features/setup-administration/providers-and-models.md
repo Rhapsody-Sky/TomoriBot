@@ -60,7 +60,7 @@ Los miembros individuales administran sus propias credenciales y catálogos con 
 
 Las nuevas configuraciones de OpenRouter usan DeepSeek Flash Latest para el chat y Gemini 3.1 Flash Lite como alternativa de visión. Ambos consumen créditos de OpenRouter. Reemplazar una clave conserva tu selección de visión, incluyendo `- No Model`.
 
-Los paneles se titulan `Proveedores del servidor` y `Proveedores personales`, por lo que la propiedad queda clara al abrirlos.
+Los paneles se titulan `Proveedores y modelos` y `Proveedores personales`, por lo que la propiedad queda clara al abrirlos.
 
 La mayoría de las funciones usan un modelo a la vez. Para la [generación de imágenes](#choosing-image-models), puedes darle a Tomori varios modelos entre los cuales elegir.
 
