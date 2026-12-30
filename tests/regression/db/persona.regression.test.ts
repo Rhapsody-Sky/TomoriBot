@@ -1164,6 +1164,41 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
       expect(persona?.trigger_words).toEqual(["_rt_pointer_trigger_v2"]);
       expect(persona?.persona_prompt).toBe("_rt_pointer_prompt_v2");
 
+      const triggerWords = ["_rt_personal_alias"];
+      expect(
+        await personaRepository.updatePersonaPrompt(refs.personaId, {
+          triggerWords,
+          expectedTriggerWords: ["_rt_pointer_trigger_v2"],
+        }),
+      ).toBe(true);
+      const naming = { prefixes: { neutral: "Dear" }, suffixes: {}, addressTerms: {} };
+      await testSql`
+        UPDATE persona_presets
+        SET persona_preset_desc = '_rt_live_update',
+            preset_trigger_words = ARRAY['_rt_changed_alias'],
+            preset_naming_config = ${naming}::jsonb
+        WHERE persona_preset_name = ${presetName}
+      `;
+
+      const expected = {
+        is_pointer: true,
+        trigger_words: triggerWords,
+        naming_config: naming,
+        persona_prompt: "_rt_live_update",
+      };
+      expect(await personaRepository.loadState(FIXTURE_IDS.serverDiscId)).toMatchObject(expected);
+      expect(
+        (await personaRepository.loadAllForServer(FIXTURE_IDS.serverDiscId)).find(
+          (p) => p.persona_id === refs.personaId,
+        ),
+      ).toMatchObject(expected);
+      const exported = await presetRepository.exportPresetData(FIXTURE_IDS.serverDiscId, refs.personaId);
+      expect(exported.success).toBe(true);
+      if (exported.success) {
+        expect(exported.data.data.trigger_words).toEqual(triggerWords);
+        expect(exported.data.data.naming_config).toEqual(naming);
+      }
+
       expect(await personaRepository.addAttributes(refs.personaId, ["_rt_after_fork"], false)).toBe(true);
 
       const [forkedRow] = await testSql<Array<{ is_pointer: boolean; persona_lineage_id: number | string | bigint }>>`
@@ -1183,6 +1218,8 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
       personas = await personaRepository.loadAllForServer(FIXTURE_IDS.serverDiscId);
       persona = personas.find((item) => item.persona_id === refs.personaId);
       expect(persona?.attribute_list).toEqual(["_rt_pointer_attr_v2", "_rt_after_fork"]);
+      expect(persona?.trigger_words).toEqual(triggerWords);
+      expect(persona?.naming_config).toEqual(naming);
     } finally {
       await testSql`
         UPDATE personas
@@ -1604,14 +1641,61 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("Persona — regression", () => {
       const [stored] = await testSql`SELECT is_pointer FROM personas WHERE persona_id = ${pointerId}`;
       expect(stored.is_pointer).toBe(true);
 
+      const serverDiscId = FIXTURE_IDS.serverDiscId;
+      const loadPointer = async () => {
+        const persona = (await personaRepository.loadAllForServer(serverDiscId)).find(
+          (p) => p.persona_id === pointerId,
+        );
+        if (!persona) throw new Error("Missing trigger pointer");
+        return persona;
+      };
+      const unchanged = (await loadPointer()).trigger_words;
+      await expect(personaRepository.addTrigger(pointerId, ["_rt_new"], unchanged.length)).rejects.toMatchObject({
+        current: unchanged.length,
+        max: unchanged.length,
+      });
+      expect(
+        await personaRepository.updatePersonaPrompt(pointerId, {
+          triggerWords: unchanged,
+          expectedTriggerWords: unchanged,
+        }),
+      ).toBe(true);
       await testSql`UPDATE persona_presets SET preset_trigger_words = ARRAY['_rt_fresh_alias'] WHERE persona_preset_id = ${preset.persona_preset_id}`;
+      expect(await loadPointer()).toMatchObject({ is_pointer: true, trigger_words: ["_rt_fresh_alias"] });
       await expect(personaRepository.addTrigger(refs.personaId, ["_RT_FRESH_ALIAS"])).rejects.toMatchObject({
         word: "_RT_FRESH_ALIAS",
         owner: pointer.persona_nickname,
       });
-      expect(await personaRepository.removeTrigger(pointerId, ["_rt_fresh_alias"])).toBe(true);
+      const removed = await configPersonaOperations.removeTriggers({
+        persona: await loadPointer(),
+        serverDiscId,
+        removedIndices: [0],
+      });
+      expect(removed.status).toBe("success");
+      const empty = await loadPointer();
+      expect(empty).toMatchObject({ is_pointer: true, trigger_words: [] });
       expect(await personaRepository.addTrigger(refs.personaId, ["_rt_fresh_alias"])).toBe(true);
-      expect((await personaRepository.loadPersonaConfig(pointerId))?.trigger_words).toEqual([]);
+      const added = await configPersonaOperations.addTriggers({ persona: empty, serverDiscId, rawInput: "_rt_new" });
+      expect(added.status).toBe("success");
+      expect(await loadPointer()).toMatchObject({ is_pointer: true, trigger_words: ["_rt_new"] });
+      expect(await personaRepository.updatePersonaPrompt(pointerId, { personaPrompt: "_rt_live_prompt" })).toBe(true);
+      expect((await loadPointer()).is_pointer).toBe(true);
+      await expect(personaRepository.addTrigger(refs.personaId, ["_rt_new"])).rejects.toMatchObject({
+        owner: pointer.persona_nickname,
+      });
+
+      expect(
+        await personaRepository.updatePersonaPrompt(pointerId, {
+          triggerWords: ["_rt_mixed"],
+          expectedTriggerWords: ["_rt_new"],
+          personaPrompt: "_rt_local_prompt",
+        }),
+      ).toBe(true);
+      expect(await loadPointer()).toMatchObject({
+        is_pointer: false,
+        trigger_words: ["_rt_mixed"],
+        persona_prompt: "_rt_local_prompt",
+      });
     } finally {
       if (pointerId) await testSql`DELETE FROM personas WHERE persona_id = ${pointerId}`;
       await testSql`DELETE FROM persona_presets WHERE persona_preset_id = ${preset.persona_preset_id}`;
