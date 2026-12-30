@@ -25,17 +25,10 @@ import {
   reservePersonaQuota,
 } from "@/utils/security/rateLimiter";
 import { convertToPNG } from "@/utils/image/imageProcessor";
-import {
-  embedMetadataInPNG,
-  extractMetadataFromPNG,
-  extractSillyTavernMetadataFromPNG,
-} from "@/utils/image/pngMetadata";
-import {
-  getCachedPresetAvatar,
-  getPresetAvatarBuffer,
-  getServerAvatar,
-  validatePNGBuffer,
-} from "@/utils/image/avatarHelper";
+import { embedMetadataInPNG } from "@/utils/image/pngMetadata";
+import { getCachedPresetAvatar, getPresetAvatarBuffer, getServerAvatar } from "@/utils/image/avatarHelper";
+import { formatNoAlterTriggers, NoAlterTriggersError, type TakenTriggerWord } from "@/utils/persona/alterTriggerClaims";
+import { resolvePersonaCardFile, localizePersonaImportError } from "@/utils/persona/resolvePersonaCardFile";
 import { getMemoryLimits, validateAttribute, validateSampleDialogue } from "@/utils/misc/memoryLimits";
 import { importAlterPreset } from "@/utils/persona/importAlterPreset";
 import { replacePersonaCharacter, type PersonaReplacementSource } from "@/utils/persona/replacePersonaCharacter";
@@ -216,13 +209,8 @@ function personaSettingsError(code: string, status: DashboardServiceError["statu
   return new DashboardServiceError(code, status, localizer(dashboardLocale(), `general.dashboard.${code}`));
 }
 
-function parseJsonFile(buffer: Buffer): unknown {
-  return JSON.parse(
-    buffer
-      .toString("utf8")
-      .replace(/^\uFEFF/, "")
-      .trim(),
-  );
+function presetTriggerConflict(taken: TakenTriggerWord[]) {
+  return new DashboardServiceError("persona_preset_no_triggers", 409, formatNoAlterTriggers(dashboardLocale(), taken));
 }
 
 function validatePresetUpload(file: File) {
@@ -243,75 +231,27 @@ function validatePresetUpload(file: File) {
 }
 
 function parsePresetImport(file: File, buffer: Buffer): { presetData: PresetExportData; avatar: Buffer | null } {
-  const filename = file.name.toLowerCase();
-  const isPng = file.type === "image/png" || filename.endsWith(".png");
-  const isJson = file.type === "application/json" || filename.endsWith(".json");
-  if (!isPng && !isJson) {
-    throw new DashboardServiceError(
-      "invalid_persona_file",
-      422,
-      localizer(dashboardLocale(), "general.dashboard.message_use_a_tomori_or_sillytavern_png_json"),
-    );
-  }
+  const result = resolvePersonaCardFile(file.name, buffer, MAX_IMPORT_BYTES, file.type);
+  if (result.ok) return { presetData: result.presetData, avatar: result.avatarImageBuffer };
 
-  if (isPng) {
-    const validation = validatePNGBuffer(buffer, MAX_IMPORT_BYTES);
-    if (!validation.isValid) {
-      throw new DashboardServiceError(
-        "invalid_persona_file",
-        422,
-        localizer(dashboardLocale(), "general.dashboard.message_the_uploaded_png_is_invalid_or_too"),
-      );
-    }
-
-    const metadata = extractMetadataFromPNG(buffer);
-    if (metadata) {
-      const result = presetRepository.validatePresetFile(metadata);
-      if (result.valid && result.data) return { presetData: result.data, avatar: buffer };
-      throw new DashboardServiceError(
-        "invalid_persona_file",
-        422,
-        result.error || localizer(dashboardLocale(), "general.dashboard.message_invalid_tomori_persona_data"),
-      );
-    }
-
-    const sillyTavern = extractSillyTavernMetadataFromPNG(buffer);
-    if (!sillyTavern) {
-      throw new DashboardServiceError(
-        "invalid_persona_file",
-        422,
-        localizer(dashboardLocale(), "general.dashboard.message_no_persona_metadata_was_found_in_this"),
-      );
-    }
-    const converted = presetRepository.convertSillyTavernMetadataToPresetData(sillyTavern);
-    if (!converted.success) {
-      throw new DashboardServiceError("invalid_persona_file", 422, converted.error);
-    }
-    return { presetData: converted.data, avatar: buffer };
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = parseJsonFile(buffer);
-  } catch {
-    throw new DashboardServiceError(
-      "invalid_persona_file",
-      422,
-      localizer(dashboardLocale(), "general.dashboard.message_the_uploaded_json_could_not_be_parsed"),
-    );
-  }
-
-  const tomori = presetRepository.validatePresetFile(parsed);
-  if (tomori.valid && tomori.data) return { presetData: tomori.data, avatar: null };
-  if (presetRepository.looksLikeSillyTavernCardJson(parsed)) {
-    const converted = presetRepository.convertSillyTavernJsonToPresetData(parsed);
-    if (converted.success) return { presetData: converted.data, avatar: null };
-    throw new DashboardServiceError("invalid_persona_file", 422, converted.error);
-  }
+  const locale = dashboardLocale();
+  const invalidCard =
+    result.source === "png"
+      ? "general.dashboard.message_invalid_tomori_persona_data"
+      : "general.dashboard.message_invalid_persona_data";
+  const errors = {
+    invalid_png: "general.dashboard.message_the_uploaded_png_is_invalid_or_too",
+    missing_metadata: "general.dashboard.message_no_persona_metadata_was_found_in_this",
+    invalid_json: "general.dashboard.message_the_uploaded_json_could_not_be_parsed",
+    invalid_card: invalidCard,
+    conversion_failed: "general.dashboard.message_invalid_persona_data",
+  };
   throw new DashboardServiceError(
     "invalid_persona_file",
     422,
-    tomori.error || localizer(dashboardLocale(), "general.dashboard.message_invalid_persona_data"),
+    result.validationError?.startsWith("commands.persona.import.")
+      ? localizePersonaImportError(locale, result.validationError)
+      : result.validationError || localizer(locale, errors[result.reason]),
   );
 }
 
@@ -402,11 +342,12 @@ export class DashboardPersonaService {
         localizer(dashboardLocale(), "commands.persona.import.alter_limit_description", { current, max: maxPersonas }),
       );
     if (allPersonas.length >= max) throw capacityError(allPersonas.length, max);
-    const { nickname } = resolvePresetAlterIdentity(
+    const { nickname, triggerWords, taken } = resolvePresetAlterIdentity(
       getDefaultBotName(locale),
       resolvePresetTriggerWords(preset, locale),
       allPersonas,
     );
+    if (!triggerWords.length) throw presetTriggerConflict(taken);
     if (!nickname) throw personaSettingsError("persona_preset_name_taken", 409);
     this.assertMemoryAvailable();
     this.assertQuota(reservePersonaQuota(actorDiscordId));
@@ -424,6 +365,7 @@ export class DashboardPersonaService {
       return { personaId: added.persona_id };
     } catch (error) {
       if (error instanceof PersonaCapacityError) throw capacityError(error.current, error.max);
+      if (error instanceof NoAlterTriggersError) throw presetTriggerConflict(error.taken);
       if (
         error instanceof Error &&
         (("errno" in error && error.errno === "23505") || ("code" in error && error.code === "23505"))
@@ -1424,7 +1366,10 @@ export class DashboardPersonaService {
       throw new DashboardServiceError(
         "invalid_persona",
         422,
-        validation.error || localizer(dashboardLocale(), "general.dashboard.message_invalid_persona_data"),
+        localizePersonaImportError(
+          dashboardLocale(),
+          validation.error || "general.dashboard.message_invalid_persona_data",
+        ),
       );
     }
     checkDashboardWork();

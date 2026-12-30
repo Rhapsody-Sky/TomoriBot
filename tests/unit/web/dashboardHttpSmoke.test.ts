@@ -65,6 +65,7 @@ import * as stPresetCache from "@/utils/cache/stPresetCache";
 import { conditioningMemoryRepository } from "@/utils/db/repositories/ConditioningMemoryRepository";
 import { personaSpriteRepository } from "@/utils/db/repositories/PersonaSpriteRepository";
 import { naturalNudgePanelDependencies } from "@/modules/natural-nudges/discord/operations";
+import { NoAlterTriggersError } from "@/utils/persona/alterTriggerClaims";
 import { EMPTY_PERSONA_NAMING_CONFIG } from "@/types/personaNaming";
 import * as voiceLoader from "@/utils/discord/interactions/configPersonaVoiceLoader";
 import * as speechRepository from "@/utils/db/repositories/SpeechRepository";
@@ -3308,21 +3309,8 @@ describe("dashboard memory and naming authorization", () => {
     expect(avatar).toHaveBeenCalledWith(avatarUrl);
   });
 
-  it("reviews an official main-persona switch before applying Discord's preset pointer operation", async () => {
-    const { app, headers } = setup(true);
-    const guildId = "123456789012345678";
-    const path = `/settings/api/guilds/${guildId}/personas/main/replacement`;
-    const nickname = mock(async () => null);
-    spyOn(fakeClient.guilds.cache, "get").mockReturnValue({
-      members: {
-        me: { setNickname: nickname },
-        fetch: async () => ({ permissions: new PermissionsBitField(PermissionFlagsBits.ManageGuild) }),
-      },
-    } as unknown as Guild);
-    const snapshot = await new TomoriDashboardCore().loadGuildSnapshot(guildId);
-    if (!snapshot) throw new Error("Expected guild fixture");
-    const main = snapshot.rawPersonas[0];
-    const preset = {
+  function officialPreset(): TomoriPresetRow {
+    return {
       persona_preset_id: 13,
       persona_preset_name: "Juno",
       persona_preset_desc: "Catalog description",
@@ -3338,7 +3326,52 @@ describe("dashboard memory and naming authorization", () => {
       natural_nudge_interests: [],
       natural_nudge_talkativeness: 2,
       natural_nudge_idle_nudges: [],
-    } satisfies TomoriPresetRow;
+    };
+  }
+
+  it("reports preset trigger owners before writing and if a concurrent claim wins", async () => {
+    const { app, headers, snapshot } = setup(true);
+    const preset = { ...officialPreset(), preset_trigger_words: ["Juno"] };
+    spyOn(configRepository, "loadPresetRowsByLocale").mockResolvedValue([preset]);
+    const ownerNickname = "Mirri";
+    const taken = [{ trigger: "Juno", ownerNickname }];
+    const insert = spyOn(personaRepository, "createPresetPointerAlterPersona").mockRejectedValue(
+      new NoAlterTriggersError(taken),
+    );
+    const submit = async () => {
+      const result = await app.request(`/settings/api/guilds/${snapshot.serverDiscordId}/personas/presets`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ presetId: preset.persona_preset_id }),
+      });
+      expect(result.status).toBe(409);
+      const { error } = await result.json();
+      expect(error.code).toBe("persona_preset_no_triggers");
+      expect(error.message).toContain(ownerNickname);
+    };
+    Object.assign(snapshot.rawPersonas[0], { persona_nickname: ownerNickname, trigger_words: ["juno"] });
+    await submit();
+    expect(insert).not.toHaveBeenCalled();
+    snapshot.rawPersonas[0].trigger_words = [];
+    await submit();
+    expect(insert).toHaveBeenCalledTimes(1);
+  });
+
+  it("reviews an official main-persona switch before applying Discord's preset pointer operation", async () => {
+    const { app, headers } = setup(true);
+    const guildId = "123456789012345678";
+    const path = `/settings/api/guilds/${guildId}/personas/main/replacement`;
+    const nickname = mock(async () => null);
+    spyOn(fakeClient.guilds.cache, "get").mockReturnValue({
+      members: {
+        me: { setNickname: nickname },
+        fetch: async () => ({ permissions: new PermissionsBitField(PermissionFlagsBits.ManageGuild) }),
+      },
+    } as unknown as Guild);
+    const snapshot = await new TomoriDashboardCore().loadGuildSnapshot(guildId);
+    if (!snapshot) throw new Error("Expected guild fixture");
+    const main = snapshot.rawPersonas[0];
+    const preset = officialPreset();
     spyOn(configRepository, "loadPresetRowsByLocale").mockResolvedValue([preset]);
     const listLore = spyOn(lorebookRepository, "listScope").mockResolvedValue({ status: "fresh", entries: [] });
     const apply = spyOn(personaRepository, "applyPresetPointerToPersona").mockResolvedValue({
@@ -3394,23 +3427,7 @@ describe("dashboard memory and naming authorization", () => {
         persona_nickname: "Juno",
       }),
     );
-    const preset = {
-      persona_preset_id: 13,
-      persona_preset_name: "Bau",
-      persona_preset_desc: "Catalog description",
-      preset_lineage_id: 88,
-      preset_language: "en-US",
-      preset_attribute_list: [],
-      preset_attribute_public_flags: [],
-      preset_sample_dialogues_in: [],
-      preset_sample_dialogues_out: [],
-      preset_trigger_words: [],
-      preset_naming_config: EMPTY_PERSONA_NAMING_CONFIG,
-      is_nsfw: false,
-      natural_nudge_interests: [],
-      natural_nudge_talkativeness: 2,
-      natural_nudge_idle_nudges: [],
-    } satisfies TomoriPresetRow;
+    const preset = { ...officialPreset(), persona_preset_name: "Bau" };
     spyOn(configRepository, "loadPresetRowsByLocale").mockResolvedValue([preset]);
     spyOn(presetRepository, "findMatchingOfficialPresetForImport").mockResolvedValue(null);
     spyOn(personaSpriteRepository, "listForPersona").mockResolvedValue([]);
@@ -3580,7 +3597,7 @@ describe("dashboard memory and naming authorization", () => {
       });
     const request = (
       method: "POST" | "PUT",
-      card = makeCard([]),
+      card: unknown = makeCard([]),
       identityMode = "preserve",
       revision?: string,
       csrf = headers["X-CSRF-Token"],
@@ -3593,6 +3610,14 @@ describe("dashboard memory and naming authorization", () => {
       if (revision) body.set("revision", revision);
       return app.request(path, { method, headers: { Cookie: headers.Cookie, "X-CSRF-Token": csrf }, body });
     };
+    const error = await request("POST", { version: "unsupported" });
+    expect(error.status).toBe(422);
+    expect((await error.json()).error.message).toBe(
+      localizedCopy("en-US", "commands.persona.import.error_incompatible_version", {
+        expected: PRESET_EXPORT_VERSION,
+        actual: "unsupported",
+      }),
+    );
     const plan = await (await request("POST")).json();
     expect(plan).toMatchObject({
       targetLineageId: 88,

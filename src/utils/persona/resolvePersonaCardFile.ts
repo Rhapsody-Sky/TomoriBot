@@ -1,3 +1,4 @@
+import { localizer } from "@/utils/text/localizer";
 import type { PresetExportData } from "@/types/preset/presetExport";
 import { validatePNGBuffer } from "@/utils/image/avatarHelper";
 import { extractMetadataFromPNG, extractSillyTavernMetadataFromPNG } from "@/utils/image/pngMetadata";
@@ -20,6 +21,38 @@ export type PersonaCardResolution =
       debugText?: string;
       source?: "png" | "json";
     };
+
+export function localizePersonaImportError(locale: string, errorString: string): string {
+  const parts = errorString.split("|");
+  const key = parts[0];
+
+  if (parts.length === 1) {
+    return localizer(locale, key);
+  }
+
+  if (
+    key === "commands.persona.import.error_invalid_attribute" ||
+    key === "commands.persona.import.error_invalid_dialogue_in" ||
+    key === "commands.persona.import.error_invalid_dialogue_out" ||
+    key === "commands.persona.import.error_invalid_trigger_word"
+  ) {
+    return localizer(locale, key, { details: parts[1] });
+  }
+  if (key === "commands.persona.import.error_incompatible_version") {
+    return localizer(locale, key, { expected: parts[1], actual: parts[2] });
+  }
+  if (key === "commands.persona.import.error_invalid_type") {
+    return localizer(locale, key, { type: parts[1] });
+  }
+  if (key === "commands.persona.import.error_nickname_too_long") {
+    return localizer(locale, key, { max: parts[1] });
+  }
+  if (key === "commands.persona.import.error_name_conflict") {
+    return localizer(locale, key, { name: parts[1] });
+  }
+
+  return localizer(locale, key);
+}
 
 function parseJsonBuffer(buffer: Buffer): unknown {
   const rawText = buffer
@@ -63,11 +96,16 @@ export function buildSillyTavernDebugText(options: {
   ].join("\n");
 }
 
-export function resolvePersonaCardFile(fileName: string, buffer: Buffer, maxFileSize: number): PersonaCardResolution {
+export function resolvePersonaCardFile(
+  fileName: string,
+  buffer: Buffer,
+  maxFileSize: number,
+  mimeType?: string,
+): PersonaCardResolution {
   const normalizedName = fileName.toLowerCase();
   if (buffer.length > maxFileSize) return { ok: false, reason: "invalid_card" };
 
-  if (normalizedName.endsWith(".png")) {
+  if (mimeType === "image/png" || normalizedName.endsWith(".png")) {
     const pngValidation = validatePNGBuffer(buffer, maxFileSize);
     if (!pngValidation.isValid) {
       return { ok: false, reason: "invalid_png" };
@@ -78,7 +116,7 @@ export function resolvePersonaCardFile(fileName: string, buffer: Buffer, maxFile
       const validation = presetRepository.validatePresetFile(nativeMetadata);
       return validation.valid && validation.data
         ? { ok: true, avatarImageBuffer: buffer, presetData: validation.data, source: "tomori-png" }
-        : { ok: false, reason: "invalid_card", validationError: validation.error };
+        : { ok: false, reason: "invalid_card", source: "png", validationError: validation.error };
     }
 
     const sillyTavernData = extractSillyTavernMetadataFromPNG(buffer);
@@ -91,6 +129,7 @@ export function resolvePersonaCardFile(fileName: string, buffer: Buffer, maxFile
       return {
         ok: false,
         reason: "conversion_failed",
+        validationError: conversion.error,
         source: "png",
         debugText: buildSillyTavernDebugText({
           conversionError: conversion.error,
@@ -135,6 +174,7 @@ export function resolvePersonaCardFile(fileName: string, buffer: Buffer, maxFile
     return {
       ok: false,
       reason: "conversion_failed",
+      validationError: conversion.error,
       source: "json",
       debugText: buildSillyTavernDebugText({
         conversionError: conversion.error,

@@ -27,12 +27,7 @@ import { getCachedPresetAvatar, getPresetAvatarBuffer } from "../../utils/image/
 import { getMemoryLimits } from "@/utils/misc/memoryLimits";
 import { deletePersonaAvatarFromStorage, deletePersonaSpriteFromStorage } from "../../utils/storage/avatarStorage";
 import { deleteCharRef } from "@/utils/storage/charrefStorage";
-import {
-  dedupeTriggerWords,
-  normalizeTriggerWord,
-  parseTriggerWordListInput,
-  selectUnclaimedTriggerWords,
-} from "@/utils/text/triggerWords";
+import { dedupeTriggerWords, normalizeTriggerWord, parseTriggerWordListInput } from "@/utils/text/triggerWords";
 import { localizedStatusTitle } from "@/utils/discord/ui/statusTitle";
 import { formatPersonaImportSummary, formatTriggerList } from "@/utils/persona/importSummary";
 import {
@@ -124,18 +119,14 @@ export function resolvePresetAlterIdentity(
   presetTriggerWords: string[],
   personas: readonly Pick<TomoriState, "persona_nickname" | "trigger_words">[],
 ) {
-  const triggerWords = selectUnclaimedTriggerWords(
-    presetTriggerWords,
-    personas.flatMap((persona) => persona.trigger_words ?? []),
-    { lowercase: false },
-  );
+  const { triggers: triggerWords, taken } = claimAvailableTriggerWords(presetTriggerWords, personas);
   const nickname = resolveAlterPersonaName(
     defaultName,
     presetTriggerWords,
     triggerWords,
     personas.map((persona) => persona.persona_nickname),
   );
-  return { nickname, triggerWords };
+  return { nickname, triggerWords, taken };
 }
 
 function normalizePresetLineageId(value: unknown): number | null {

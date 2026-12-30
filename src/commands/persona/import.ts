@@ -20,6 +20,7 @@ import { presetRepository } from "@/utils/db/repositories/PresetRepository";
 import type { LineageOutcome, PresetExportData } from "@/types/preset/presetExport";
 import {
   resolvePersonaCardFile,
+  localizePersonaImportError,
   buildSillyTavernDebugText,
   type PersonaCardResolution,
 } from "@/utils/persona/resolvePersonaCardFile";
@@ -153,7 +154,10 @@ async function replyInvalidFile(
 ): Promise<void> {
   await replyInfoEmbed(interaction, locale, {
     titleKey: "commands.persona.import.invalid_file_title",
-    description: localizeError(locale, validationError ?? "commands.persona.import.invalid_file_description"),
+    description: localizePersonaImportError(
+      locale,
+      validationError ?? "commands.persona.import.invalid_file_description",
+    ),
     color: ColorCode.ERROR,
   });
 }
@@ -260,42 +264,6 @@ export function describeUnmappedCardFields(card: unknown): string | null {
   }
 
   return dropped.length > 0 ? dropped.join(", ") : null;
-}
-
-function localizeError(locale: string, errorString: string): string {
-  const parts = errorString.split("|");
-  const key = parts[0];
-
-  if (parts.length === 1) {
-    return localizer(locale, key);
-  }
-
-  if (key === "commands.persona.import.error_invalid_attribute") {
-    return localizer(locale, key, { details: parts[1] });
-  }
-  if (key === "commands.persona.import.error_invalid_dialogue_in") {
-    return localizer(locale, key, { details: parts[1] });
-  }
-  if (key === "commands.persona.import.error_invalid_dialogue_out") {
-    return localizer(locale, key, { details: parts[1] });
-  }
-  if (key === "commands.persona.import.error_invalid_trigger_word") {
-    return localizer(locale, key, { details: parts[1] });
-  }
-  if (key === "commands.persona.import.error_incompatible_version") {
-    return localizer(locale, key, { expected: parts[1], actual: parts[2] });
-  }
-  if (key === "commands.persona.import.error_invalid_type") {
-    return localizer(locale, key, { type: parts[1] });
-  }
-  if (key === "commands.persona.import.error_nickname_too_long") {
-    return localizer(locale, key, { max: parts[1] });
-  }
-  if (key === "commands.persona.import.error_name_conflict") {
-    return localizer(locale, key, { name: parts[1] });
-  }
-
-  return localizer(locale, key);
 }
 
 async function summarizeImportedMemories(
@@ -718,7 +686,10 @@ export async function importPersona(
       if (!importResult.success) {
         await replyInfoEmbed(interaction, locale, {
           titleKey: "commands.persona.import.failed_title",
-          description: localizeError(locale, importResult.error ?? "commands.persona.import.failed_description"),
+          description: localizePersonaImportError(
+            locale,
+            importResult.error ?? "commands.persona.import.failed_description",
+          ),
           color: ColorCode.ERROR,
         });
         return;

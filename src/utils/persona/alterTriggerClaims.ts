@@ -46,6 +46,13 @@ export function buildNoAlterTriggersRefusal(
   taken: readonly TakenTriggerWord[],
   retryKey: "commands.persona.import.alter_no_triggers_retry" | "commands.persona.import_now.no_triggers_retry",
 ): Pick<StandardEmbedOptions, "titleKey" | "description"> {
+  return {
+    titleKey: "commands.persona.import.alter_no_triggers_title",
+    description: [formatNoAlterTriggers(locale, taken), localizer(locale, retryKey)].join("\n\n"),
+  };
+}
+
+export function formatNoAlterTriggers(locale: string, taken: readonly TakenTriggerWord[]): string {
   const paragraphs = [localizer(locale, "commands.persona.import.alter_no_triggers_description")];
   if (taken.length > 0) {
     const items = taken.map(({ trigger, ownerNickname }) =>
@@ -57,6 +64,5 @@ export function buildNoAlterTriggersRefusal(
       }),
     );
   }
-  paragraphs.push(localizer(locale, retryKey));
-  return { titleKey: "commands.persona.import.alter_no_triggers_title", description: paragraphs.join("\n\n") };
+  return paragraphs.join("\n\n");
 }
