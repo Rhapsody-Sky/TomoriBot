@@ -130,32 +130,46 @@ class PersonalMemoryRepository implements IRepository<PersonalMemoryExportShape>
     tags: string[] = [],
     options?: { manuallyWritten: true },
   ): Promise<boolean> {
+    return !!(await this.saveEdit(personalMemoryId, content, tags, options?.manuallyWritten ?? false));
+  }
+
+  private async saveEdit(
+    personalMemoryId: number,
+    content: string,
+    tags: string[],
+    manuallyWritten: boolean,
+    scope?: { userId: number; personaLineageId: number },
+  ) {
     try {
-      const owner = await sql.transaction(async (tx) => {
-        const [previous] =
-          await tx`SELECT content FROM personal_memories WHERE personal_memory_id = ${personalMemoryId} FOR UPDATE`;
+      const row = await sql.transaction(async (tx) => {
+        const [previous] = await tx`
+          SELECT content FROM personal_memories
+          WHERE personal_memory_id = ${personalMemoryId}
+          ${scope ? tx`AND user_id = ${scope.userId} AND persona_lineage_id = ${scope.personaLineageId}` : tx``}
+          FOR UPDATE
+        `;
         if (!previous) return null;
-        const [updated] = await tx<Array<{ user_id: number }>>`
-        UPDATE personal_memories
-        SET content = ${content}, tags = ${sql.array(tags, "TEXT")},
-          manually_written = manually_written OR ${options?.manuallyWritten ?? false}, updated_at = NOW()
-        WHERE personal_memory_id = ${personalMemoryId}
-        RETURNING user_id
-      `;
-        if (updated)
-          await memoryDecayRepository.deleteVectorsForEdit(
-            tx,
-            { kind: "personal", id: personalMemoryId },
-            previous.content,
-            content,
-          );
-        return updated?.user_id;
+        const [updated] = await tx`
+          UPDATE personal_memories
+          SET content = ${content}, tags = ${sql.array(tags, "TEXT")},
+              manually_written = manually_written OR ${manuallyWritten}, updated_at = NOW()
+          WHERE personal_memory_id = ${personalMemoryId}
+          RETURNING *
+        `;
+        if (!updated) return null;
+        await memoryDecayRepository.deleteVectorsForEdit(
+          tx,
+          { kind: "personal", id: personalMemoryId },
+          previous.content,
+          content,
+        );
+        return personalMemorySchema.parse(updated);
       });
-      if (owner != null) voicePersonalMemoryRows.invalidate(owner);
-      return owner != null;
+      if (row) voicePersonalMemoryRows.invalidate(row.user_id);
+      return row;
     } catch (error) {
       log.error(`Error editing personal memory ${personalMemoryId}:`, error);
-      return false;
+      return null;
     }
   }
 
@@ -181,30 +195,8 @@ class PersonalMemoryRepository implements IRepository<PersonalMemoryExportShape>
     content: string,
     tags: string[] = [],
   ): Promise<PersonalMemoryRow | null> {
-    const contentValidation = validateMemoryContent(content);
-    if (!contentValidation.isValid) return null;
-
-    try {
-      const [updated] = await sql`
-        UPDATE personal_memories
-        SET content = ${content}, tags = ${sql.array(tags, "TEXT")}, manually_written = true, updated_at = NOW()
-        WHERE personal_memory_id = ${personalMemoryId}
-          AND user_id = ${userId}
-          AND persona_lineage_id = ${personaLineageId}
-        RETURNING *
-      `;
-      if (!updated) return null;
-
-      const parsed = personalMemorySchema.safeParse(updated);
-      if (!parsed.success) {
-        log.warn(`Skipping invalid updated personal memory row ${personalMemoryId}:`, parsed.error.flatten());
-        return null;
-      }
-      return parsed.data;
-    } catch (error) {
-      log.error(`Error updating owned personal memory ${personalMemoryId}:`, error);
-      return null;
-    }
+    if (!validateMemoryContent(content).isValid) return null;
+    return this.saveEdit(personalMemoryId, content, tags, true, { userId, personaLineageId });
   }
 
   async removeOwned(personalMemoryId: number, userId: number, personaLineageId: number): Promise<boolean> {
@@ -216,6 +208,7 @@ class PersonalMemoryRepository implements IRepository<PersonalMemoryExportShape>
           AND persona_lineage_id = ${personaLineageId}
         RETURNING personal_memory_id
       `;
+      if (deleted) voicePersonalMemoryRows.invalidate(userId);
       return !!deleted;
     } catch (error) {
       log.error(`Error removing owned personal memory ${personalMemoryId}:`, error);

@@ -315,36 +315,57 @@ class ServerMemoryRepository implements IRepository<ServerMemoryExportShape> {
     channelDiscIds: string[],
     options?: { manuallyWritten: true },
   ): Promise<boolean> {
+    return !!(await this.saveEdit(serverMemoryId, content, {
+      channelDiscIds,
+      manuallyWritten: options?.manuallyWritten ?? false,
+    }));
+  }
+
+  private async saveEdit(
+    serverMemoryId: number,
+    content: string,
+    edit:
+      | { channelDiscIds: string[]; manuallyWritten: boolean }
+      | { serverId: number; personaLineageId: number; taughtByUserId?: number; manuallyWritten: true },
+  ) {
     try {
       return await sql.transaction(async (tx) => {
-        const [previous] =
-          await tx`SELECT content FROM server_memories WHERE server_memory_id = ${serverMemoryId} FOR UPDATE`;
-        if (!previous) return false;
+        const scope =
+          "serverId" in edit
+            ? tx`AND server_id = ${edit.serverId} AND persona_lineage_id = ${edit.personaLineageId}
+               ${edit.taughtByUserId === undefined ? tx`` : tx`AND user_id = ${edit.taughtByUserId}`}`
+            : tx``;
+        const [previous] = await tx`
+          SELECT content FROM server_memories WHERE server_memory_id = ${serverMemoryId} ${scope} FOR UPDATE
+        `;
+        if (!previous) return null;
         const [updated] = await tx`
           UPDATE server_memories
           SET content = ${content},
-              channel_disc_ids = ${sql.array(channelDiscIds, "TEXT")},
-              manually_written = manually_written OR ${options?.manuallyWritten ?? false},
+              ${"channelDiscIds" in edit ? tx`channel_disc_ids = ${sql.array(edit.channelDiscIds, "TEXT")},` : tx``}
+              manually_written = manually_written OR ${edit.manuallyWritten},
               updated_at = NOW()
           WHERE server_memory_id = ${serverMemoryId}
-          RETURNING server_memory_id
+          RETURNING *
         `;
-        if (!updated) return false;
+        if (!updated) return null;
         await memoryDecayRepository.deleteVectorsForEdit(
           tx,
           { kind: "server", id: serverMemoryId },
           previous.content,
           content,
         );
-        await tx`
-          UPDATE legacy_channel_scope_tags SET resolved_at = NOW()
-          WHERE source_table = 'server_memories' AND row_id = ${serverMemoryId} AND resolved_at IS NULL
-        `;
-        return true;
+        if ("channelDiscIds" in edit) {
+          await tx`
+            UPDATE legacy_channel_scope_tags SET resolved_at = NOW()
+            WHERE source_table = 'server_memories' AND row_id = ${serverMemoryId} AND resolved_at IS NULL
+          `;
+        }
+        return serverMemorySchema.parse(updated);
       });
     } catch (error) {
       log.error(`Error editing server memory ${serverMemoryId}:`, error);
-      return false;
+      return null;
     }
   }
 
@@ -369,41 +390,13 @@ class ServerMemoryRepository implements IRepository<ServerMemoryExportShape> {
     content: string,
     taughtByUserId?: number,
   ): Promise<ServerMemoryRow | null> {
-    const contentValidation = validateMemoryContent(content);
-    if (!contentValidation.isValid) return null;
-
-    try {
-      const [updated] =
-        taughtByUserId === undefined
-          ? await sql`
-              UPDATE server_memories
-              SET content = ${content}, manually_written = true, updated_at = NOW()
-              WHERE server_memory_id = ${serverMemoryId}
-                AND server_id = ${serverId}
-                AND persona_lineage_id = ${personaLineageId}
-              RETURNING *
-            `
-          : await sql`
-              UPDATE server_memories
-              SET content = ${content}, manually_written = true, updated_at = NOW()
-              WHERE server_memory_id = ${serverMemoryId}
-                AND server_id = ${serverId}
-                AND persona_lineage_id = ${personaLineageId}
-                AND user_id = ${taughtByUserId}
-              RETURNING *
-            `;
-      if (!updated) return null;
-
-      const parsed = serverMemorySchema.safeParse(updated);
-      if (!parsed.success) {
-        log.warn(`Skipping invalid updated server memory row ${serverMemoryId}:`, parsed.error.flatten());
-        return null;
-      }
-      return parsed.data;
-    } catch (error) {
-      log.error(`Error updating scoped server memory ${serverMemoryId}:`, error);
-      return null;
-    }
+    if (!validateMemoryContent(content).isValid) return null;
+    return this.saveEdit(serverMemoryId, content, {
+      serverId,
+      personaLineageId,
+      taughtByUserId,
+      manuallyWritten: true,
+    });
   }
 
   async removeScoped(

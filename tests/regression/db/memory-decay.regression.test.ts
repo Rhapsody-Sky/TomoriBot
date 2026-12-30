@@ -445,6 +445,20 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("memory decay storage", () => {
     }
   });
 
+  it("refreshes voice reads after exact-owner edits and deletes, including global memories", async () => {
+    const { userId, personaLineageId } = refs;
+    const id = await insertPersonal(0, false, 0);
+    const read = () => personalMemoryRepository.loadForUserLineage(userId, personaLineageId, true, "voice");
+    expect(await read()).toMatchObject([{ personal_memory_id: id }]);
+    expect(await personalMemoryRepository.removeOwned(id, userId, personaLineageId)).toBe(false);
+    expect(await personalMemoryRepository.updateOwned(id, userId, 0, "new fact")).toMatchObject({
+      manually_written: true,
+    });
+    expect(await read()).toMatchObject([{ content: "new fact" }]);
+    expect(await personalMemoryRepository.removeOwned(id, userId, 0)).toBe(true);
+    expect(await read()).toEqual([]);
+  });
+
   it("edits preserve decay metadata on databases without vector storage", async () => {
     const server = await insertServer(9, true);
     const personal = await insertPersonal(11, true);
@@ -514,6 +528,44 @@ describe.skipIf(!DB_TESTS_AVAILABLE)("memory decay storage", () => {
       for (const key of ["decay_days", "decay_counted_on", "reinforced_on", "manually_written", "embedding"])
         expect(text).not.toContain(`"${key}"`);
     }
+  });
+
+  it("keeps vectors for tag edits and removes them for scoped content edits", async () => {
+    if (!rag) return;
+    await executeTestSqlFile(path.join(process.cwd(), "src/db/schema_rag.sql"));
+    const [model] = await testSql`SELECT embedding_model_id FROM embedding_models LIMIT 1`;
+    const { serverId, personaLineageId, userId } = refs;
+    const server = await insertServer();
+    const personal = await insertPersonal();
+    const candidates = { serverMemoryIds: [server], personalMemoryIds: [personal] };
+    const missing = () => memoryDecayRepository.findMissingVectors(candidates, "test-family");
+    for (const ref of [
+      { kind: "server", id: server },
+      { kind: "personal", id: personal },
+    ] as const) {
+      await memoryDecayRepository.upsertVector(
+        ref,
+        "test-family",
+        model.embedding_model_id,
+        [1, 0, 0],
+        ref.kind === "server" ? "stored fact" : "personal fact",
+      );
+    }
+    expect(
+      await serverMemoryRepository.updateScoped(server, serverId, personaLineageId, "foreign edit", userId + 1),
+    ).toBeNull();
+    expect(
+      await personalMemoryRepository.updateOwned(personal, userId, personaLineageId, "personal fact", ["topic"]),
+    ).toMatchObject({ tags: ["topic"] });
+    expect(await missing()).toEqual([]);
+    await serverMemoryRepository.updateScoped(server, serverId, personaLineageId, "new topic", userId);
+    await personalMemoryRepository.updateOwned(personal, userId, personaLineageId, "new topic");
+    expect(await missing()).toEqual(
+      expect.arrayContaining([
+        { kind: "server", id: server, content: "new topic" },
+        { kind: "personal", id: personal, content: "new topic" },
+      ]),
+    );
   });
 
   it("scores within one family, fills vectors once, and removes every family on content edits and deletion", async () => {
